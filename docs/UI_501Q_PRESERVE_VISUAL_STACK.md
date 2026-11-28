@@ -1,0 +1,3 @@
+# UI-501Q — preserve existing layers through non-temporal edits
+
+The saved graphic code is carried exactly across one compatible crop, soundtrack or dip-transition change at a time, keeping timeline, media identity, z-order and motion intact. No Cartesian expansion across temporal plans or all settings. Existing exact candidate/CAS flow, undo and reload retained; invalid combinations omitted. Temporal anchor rules remain intentionally unchanged. Focused API regression covers mixed layers through crop and soundtrack changes, readback and absent layer-preserving cuts. Synthetic only, no new dependencies, owner media, deployment or new routes. Exact-head CI.
