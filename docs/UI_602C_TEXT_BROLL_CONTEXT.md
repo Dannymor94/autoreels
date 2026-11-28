@@ -1,0 +1,3 @@
+# UI-602C — bounded text-only B-roll context
+
+Prepare a versioned prompt from reviewed sentences and numbered synthetic asset descriptions. Keep plan, review, clip and catalog bindings local; no media, paths, hashes or speech map in messages. Strict bounded JSON response ranks existing pairs or abstains. Reject stale context, unknown IDs, duplicate keys/pairs and extra fields. Existing review_inserts validates timing, retained speech, capacity, manual layers and placement; no mutation. Tests use synthetic protocol fixtures, not a model-quality evaluation. Provider invocation, cache integration, user asset catalogs and UI trigger are intentionally not enabled; no network, paid calls or new dependencies. Exact-head CI.
