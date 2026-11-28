@@ -1,5 +1,6 @@
 /** Explicit, bounded on-device codec experiment; not a renderer or target registration. */
-export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number};
+import {muxFixtureMp4} from "./fixtureMp4";
+export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob};
 
 export async function probeLocalCodec():Promise<CodecProbe>{
   const started=performance.now();
@@ -23,7 +24,7 @@ export async function probeLocalCodec():Promise<CodecProbe>{
   if(!ctx){clearTimeout(timer);return result("unsupported","Canvas 2D недоступен.");}
   try{
     const experiment=async():Promise<CodecProbe>=>{
-      const config:VideoEncoderConfig={codec:"avc1.42001f",width,height,framerate:30,bitrate:250_000};
+      const config:VideoEncoderConfig={codec:"avc1.42001f",width,height,framerate:30,bitrate:250_000,latencyMode:"realtime",avc:{format:"avc"}};
       const support=await VideoEncoder.isConfigSupported(config);
       if(stopped)throw new Error("timeout");
       if(!support.supported)return result("unsupported","Кодирование H.264 не поддерживается.");
@@ -61,7 +62,21 @@ export async function probeLocalCodec():Promise<CodecProbe>{
       for(const chunk of chunks)decoder.decode(chunk);
       await decoder.flush();
       if(stopped||codecError||seen.size!==count)throw new Error("decoder");
-      return result("pass","Локальное кодирование и декодирование H.264 подтверждено.",seen.size);
+      // Only a fixed no-reordering fixture is accepted by the minimal muxer.
+      const description=decoderConfig.description;
+      if(!description||chunks.some((chunk,i)=>chunk.timestamp!==timestamps[i]))
+        throw new Error("unsupported fixture sample layout");
+      const avcc=ArrayBuffer.isView(description)?
+        new Uint8Array(description.buffer,description.byteOffset,description.byteLength):
+        new Uint8Array(description);
+      const samples=chunks.map(chunk=>{
+        const data=new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        return {data,key:chunk.type==="key"};
+      });
+      const mp4=muxFixtureMp4(samples,avcc);
+      return {...result("pass","Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
+        mp4:new Blob([mp4],{type:"video/mp4"})};
     };
     return await Promise.race([experiment(),deadline]);
   }catch{return result("failed","Кодек не завершил проверку кадров. Рендер не подтверждён.");}
