@@ -505,7 +505,33 @@ async function main() {
           await probe.waitFor({timeout:12000});
           const codecResult=await probe.getAttribute("data-result");
           assert.ok(["pass","unsupported","failed"].includes(codecResult));
-          if(codecResult==="pass")await probe.getByText(/Проверено кадров: 6/).waitFor();
+          if(codecResult==="pass"){
+            await probe.getByText(/Проверено кадров: 6/).waitFor();
+            const file=probe.getByRole("link",{name:"Сохранить тестовый MP4",exact:true});
+            const [download]=await Promise.all([page.waitForEvent("download"),file.click()]);
+            const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+            const temp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-codec-"));
+            try{
+              const output=path.join(temp,"fixture.mp4");
+              await download.saveAs(output);
+              const exec=require("node:child_process").execFileSync;
+              const info=JSON.parse(exec("ffprobe",["-v","error","-show_streams","-of","json",output],{encoding:"utf8"}));
+              assert.equal(info.streams.length,1);
+              const stream=info.streams[0];
+              assert.equal(stream.codec_name,"h264");
+              assert.equal(stream.width,96);
+              assert.equal(stream.height,160);
+              assert.equal(Number(stream.nb_frames),6);
+              assert.ok(Math.abs(Number(stream.duration)-0.2)<0.001);
+              const rgb=exec("ffmpeg",["-v","error","-xerror","-i",output,"-f","rawvideo","-pix_fmt","rgb24","-threads","1","-"],{maxBuffer:1024*1024});
+              assert.equal(rgb.length,6*96*160*3);
+              for(let i=0;i<6;i++){
+                const offset=(i*96*160+80*96+48)*3;
+                assert.ok(i<3?rgb[offset]-rgb[offset+2]>100:rgb[offset+2]-rgb[offset]>100);
+              }
+              console.log("PASS browser-generated MP4 decoded by FFmpeg: 6 frames, 0.2s");
+            }finally{fs.rmSync(temp,{recursive:true,force:true});}
+          }
           console.log("Local codec probe result (not mobile readiness): "+codecResult);
           assert.equal(await page.getByRole("button",{name:"Запустить рендер",exact:true}).isDisabled(),true);
           await page.getByLabel("Число роликов для пробной настройки").fill("7");
