@@ -1,9 +1,9 @@
 /** Explicit, bounded on-device codec experiment; not a renderer or target registration. */
 import {muxFixtureMp4} from "./fixtureMp4";
 import {fixtureTone} from "./fixtureAudio";
-export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob;av?:boolean};
+export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob;av?:boolean;montage?:boolean};
 
-export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
+export async function probeLocalCodec(withAudio=false,montage=false):Promise<CodecProbe>{
   const started=performance.now();
   const result=(status:CodecProbe["status"],detail:string,frames=0):CodecProbe=>
     ({status,detail,frames,elapsedMs:Math.round(performance.now()-started)});
@@ -14,7 +14,11 @@ export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
   let encoder:VideoEncoder|undefined,decoder:VideoDecoder|undefined;
   let timer:ReturnType<typeof setTimeout>|undefined;
   let stopped=false;
-  const count=6,width=96,height=160;
+  if(withAudio&&montage)return result("failed","Несовместимые тестовые режимы.");
+  // Source: three six-frame runs (red, green, blue). Keep blue then red.
+  const sourceFrames=montage?[12,13,14,15,16,17,0,1,2,3,4,5]:[0,1,2,3,4,5];
+  const count=sourceFrames.length,width=96,height=160;
+  const isRed=(i:number)=>montage?sourceFrames[i]<6:i<3;
   const timestamps=Array.from({length:count},(_,i)=>Math.round(i*1_000_000/30));
   const deadline=new Promise<never>((_,reject)=>{
     timer=setTimeout(()=>{stopped=true;reject(new Error("timeout"));},8000);
@@ -38,17 +42,17 @@ export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
       },error:()=>{codecError=true;}});
       encoder.configure(config);
       for(let i=0;i<count;i++){
-        ctx.fillStyle=i<3?"#ff0000":"#0000ff";
+        ctx.fillStyle=isRed(i)?"#ff0000":"#0000ff";
         ctx.fillRect(0,0,width,height);
-        if(withAudio){
+        if(withAudio||montage){
           // A fixed Russian subtitle is composited before encoding, not an external track.
           ctx.fillStyle="#000000";ctx.fillRect(0,126,width,26);
           ctx.fillStyle="#ffffff";ctx.font="bold 12px sans-serif";
           ctx.textAlign="center";ctx.textBaseline="middle";
-          ctx.fillText("Тест",width/2,139);
+          ctx.fillText(montage?(isRed(i)?"Первый":"Третий"):"Тест",width/2,139);
         }
         const frame=new VideoFrame(canvas,{timestamp:timestamps[i],duration:33333});
-        try{encoder.encode(frame,{keyFrame:i===0});}finally{frame.close();}
+        try{encoder.encode(frame,{keyFrame:i===0||(montage&&i===6)});}finally{frame.close();}
       }
       await encoder.flush();
       if(stopped||codecError||chunks.length!==count||!decoderConfig)throw new Error("encoder");
@@ -62,7 +66,7 @@ export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
           if(index<0||seen.has(index)||frame.displayWidth!==width||frame.displayHeight!==height){codecError=true;return;}
           ctx.drawImage(frame,0,0,width,height);
           const pixel=ctx.getImageData(width/2,height/2,1,1).data;
-          if(index<3?pixel[0]-pixel[2]<100:pixel[2]-pixel[0]<100){codecError=true;return;}
+          if(isRed(index)?pixel[0]-pixel[2]<100:pixel[2]-pixel[0]<100){codecError=true;return;}
           seen.add(index);
         }catch{codecError=true;}finally{frame.close();}
       },error:()=>{codecError=true;}});
@@ -83,8 +87,8 @@ export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
         return {data,key:chunk.type==="key"};
       });
       const mp4=muxFixtureMp4(samples,avcc,withAudio?fixtureTone():undefined);
-      return {...result("pass",withAudio?"Локальный MP4 с тестовым звуком и текстом сформирован.":"Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
-        av:withAudio,mp4:new Blob([mp4],{type:"video/mp4"})};
+      return {...result("pass",montage?"Локальная тестовая нарезка сформирована.":withAudio?"Локальный MP4 с тестовым звуком и текстом сформирован.":"Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
+        av:withAudio,montage,mp4:new Blob([mp4],{type:"video/mp4"})};
     };
     return await Promise.race([experiment(),deadline]);
   }catch{return result("failed","Кодек не завершил проверку кадров. Рендер не подтверждён.");}

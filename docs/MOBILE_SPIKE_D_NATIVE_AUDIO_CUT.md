@@ -1,0 +1,3 @@
+# MOBILE-SPIKE D — native AAC probe and fixed reordered video cut
+
+Two explicit bounded experiments. Native AudioEncoder/AudioDecoder encode a generated 440 Hz tone to AAC-LC and decode back to PCM, check sample count/energy/frequency, report unsupported without fallback. Separately, a fixed three-fragment synthetic source is mapped to twelve output frames (third then first, omit second), with burned labels and an independently decoded silent MP4. Earlier six-frame modes are unchanged. No general source decoding, audio mux from native encoder, project export, new dependency, network, owner media, deployment or device readiness claim. CI distinguishes unsupported AAC from a real pass.

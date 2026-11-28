@@ -1,4 +1,4 @@
-/** Minimal ISO BMFF writer for the fixed six-frame AVC experiment only.
+/** Minimal ISO BMFF writer for the fixed six- or twelve-frame AVC experiments only.
  * Optional fixed AAC-LC tone only. Not a general muxer: no B-frame composition
  * offsets, arbitrary formats, edit lists, fragmented output, or long clips. */
 type Sample={data:Uint8Array;key:boolean};
@@ -50,7 +50,7 @@ export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:r
   if(audio&&(audio.length!==9||audio.some(s=>!s.length||s.length>4096)))
     throw new Error("unsupported fixture audio");
   // Restrict input to the generated fixture and length-prefixed 4-byte AVC NAL units.
-  if(samples.length!==6||!samples[0].key||avcc.length<7||avcc.length>65536||
+  if(![6,12].includes(samples.length)||(audio&&samples.length!==6)||!samples[0].key||avcc.length<7||avcc.length>65536||
       avcc[0]!==1||(avcc[4]&3)!==3)throw new Error("unsupported AVC configuration");
   for(const {data} of samples){
     if(!data.length||data.length>1024*1024)throw new Error("fixture sample too large");
@@ -64,7 +64,7 @@ export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:r
       offset+=size;
     }
   }
-  const timescale=30000,duration=6000,width=96,height=160;
+  const timescale=30000,duration=samples.length*1000,width=96,height=160;
   const ftyp=box("ftyp",ascii("isom"),u32(0x200),ascii("isomiso2avc1mp41"));
   const audioOffset=ftyp.length+8+samples.reduce((n,s)=>n+s.data.length,0);
   const mdat=box("mdat",...samples.map(s=>s.data),...(audio??[]));
