@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ModuleDraft, type ModuleSettingsView } from "../api/client";
+import {readModulePresets,writeModulePresets,makeModulePreset,type ModulePreset} from "../lib/modulePresets";
 
 const labels = {
   hook_rescue:"Подбор хуков (резервный поиск)",
@@ -21,6 +22,10 @@ export function ModuleSettingsPanel() {
   const [result,setResult] = useState<ModuleSettingsView|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState(false);
+  const [presets,setPresets] = useState<ModulePreset[]>(()=>readModulePresets());
+  const [presetName,setPresetName] = useState("");
+  const [selectedPreset,setSelectedPreset] = useState("");
+  const [presetError,setPresetError] = useState(false);
   const changed=Object.keys(draft).length>0;
   const ready=data?.schema_version===1 && data.status==="configured" && !q.isError && !q.isFetching;
   const stale=!!result && result.base_sha256!==data?.base_sha256;
@@ -36,6 +41,27 @@ export function ModuleSettingsPanel() {
   }
   function reset(){
     setDraft({});setResult(null);setError(false);void q.refetch();
+  }
+  function savePreset(){
+    if(!changed||busy)return;
+    try{
+      const preset=makeModulePreset(presetName,draft);
+      if(presets.length>=12||presets.some(p=>p.name.toLowerCase()===preset.name.toLowerCase()))throw Error("duplicate or full");
+      const next=[...presets,preset];writeModulePresets(next);
+      setPresets(next);setSelectedPreset(preset.name);setPresetName("");setPresetError(false);
+    }catch{setPresetError(true);}
+  }
+  function loadPreset(){
+    const preset=presets.find(p=>p.name===selectedPreset);
+    if(!ready||busy||!preset)return;
+    setDraft({...preset.draft});setResult(null);setError(false);setPresetError(false);
+  }
+  function deletePreset(){
+    if(busy||!selectedPreset)return;
+    try{
+      const next=presets.filter(p=>p.name!==selectedPreset);writeModulePresets(next);
+      setPresets(next);setSelectedPreset("");setPresetError(false);
+    }catch{setPresetError(true);}
   }
   return <section className="pipeline-settings module-settings">
     <h2>Модули автомонтажа</h2>
@@ -56,6 +82,21 @@ export function ModuleSettingsPanel() {
         </select></label>
         <p className="secondary">{m.kind==="automation"?"Только новые предложения, не принятые правки.":"Влияет на будущий результат."} {!m.available?"Исполнение пока недоступно.":""}</p>
       </div>)}
+      <section aria-label="Личные пресеты модулей">
+        <h3>Личные пресеты</h3>
+        <p className="secondary">Сохраняются только выбранные переключатели. При HTTPS — в текущей вкладке; при локальном HTTP — в этом браузере. Загрузка пресета заполняет черновик, не меняет проект.</p>
+        <label>Название пресета<input aria-label="Название пресета" maxLength={40} value={presetName} disabled={busy}
+          onChange={e=>{setPresetName(e.target.value);setPresetError(false);}}/></label>
+        <button type="button" disabled={busy||!changed||!presetName.trim()||presets.length>=12} onClick={savePreset}>Сохранить пресет</button>
+        <label>Мои пресеты<select aria-label="Мои пресеты" value={selectedPreset} disabled={busy||!presets.length}
+          onChange={e=>{setSelectedPreset(e.target.value);setPresetError(false);}}>
+          <option value="">Выбрать пресет</option>
+          {presets.map(p=><option key={p.name} value={p.name}>{p.name}</option>)}
+        </select></label>
+        <button type="button" disabled={busy||!selectedPreset} onClick={loadPreset}>Загрузить пресет в черновик</button>
+        <button type="button" disabled={busy||!selectedPreset} onClick={deletePreset}>Удалить пресет</button>
+        {presetError&&<p role="alert">Пресет не сохранён или не удалён. Проверьте название, лимит и доступность хранилища.</p>}
+      </section>
       <button disabled={!changed||busy} onClick={()=>void check()}> {busy?"Проверка…":"Показать изменения"}</button>
       <button disabled={busy||!changed&&!result} onClick={reset}>Сбросить пробные изменения</button>
       {error&&<p role="alert">Не удалось проверить изменения.</p>}
@@ -65,6 +106,6 @@ export function ModuleSettingsPanel() {
         {result.modules.filter(m=>m.configured!==m.proposed).map(m=><p key={m.module}>{labels[m.module]}: {word(m.configured)} → {word(m.proposed)}</p>)}
       </section>}
     </>}
-    <p className="secondary">Применение не подключено. Защита принятых правок будет проверяться на ревизии проекта; сейчас ничего не сохраняется и не запускается.</p>
+    <p className="secondary">Применение не подключено. Защита принятых правок будет проверяться на ревизии проекта; сейчас настройки проекта не сохраняются и обработка не запускается.</p>
   </section>;
 }
