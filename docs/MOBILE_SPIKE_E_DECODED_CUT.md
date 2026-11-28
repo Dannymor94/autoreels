@@ -1,0 +1,3 @@
+# MOBILE-SPIKE E — decoded source to reordered local MP4
+
+Extend only the explicit silent montage experiment. Independently encode three six-frame source runs (red, green, blue), decode and verify all eighteen source frames, retain only the twelve selected pixel buffers, compose burned labels and re-encode on the output clock (blue then red). Close source codecs before the output pass; existing deadline and sample bounds; no hidden fallback. Existing independent FFmpeg smoke verifies actual twelve-frame output. No user media, arbitrary MP4 demux, audio editing, project export, new dependencies or device readiness claim. Exact-head CI.

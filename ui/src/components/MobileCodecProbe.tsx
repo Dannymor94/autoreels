@@ -42,10 +42,11 @@ export function MobileCodecProbe(){
     {result&&<div role="status" data-testid="local-codec-result" data-result={result.status}>
       <p>{result.detail}</p>
       <p>Проверено кадров: {result.frames} · {result.elapsedMs} мс</p>
+      {result.decodedSourceFrames!==undefined&&<p>Декодировано исходных кадров: {result.decodedSourceFrames}</p>}
       {url&&result.mp4&&<><video src={url} controls playsInline preload="metadata" width={96} height={160} aria-label="Локальный тестовый MP4"/>
         <p>MP4 · {result.mp4.size} байт · {result.montage?"0,4":"0,2"} с · {result.av?"тестовый AAC и субтитр":"без звука"}</p>
         <a href={url} download={result.montage?"autoreels-local-cut-fixture.mp4":result.av?"autoreels-local-av-fixture.mp4":"autoreels-local-fixture.mp4"}>Сохранить тестовый MP4</a></>}
     </div>}
-    <p className="secondary">Это локальный тестовый MP4, не экспорт проекта. Нарезка — двенадцать синтетических кадров: третий фрагмент, затем первый; второй исключён. Режим со звуком использует заранее закодированный синтетический тон 440 Гц и один вшитый тестовый субтитр. Нативный AAC проверяется отдельно, без подмены заранее закодированным звуком. Экспорт проекта, потребление памяти и физические смартфоны ещё не подтверждены. Рендер проекта остаётся отключён.</p>
+    <p className="secondary">Это локальный тестовый MP4, не экспорт проекта. Нарезка декодирует 18 кадров тестового исходника H.264, затем кодирует 12 выбранных кадров: третий фрагмент, затем первый; второй исключён. Режим со звуком использует заранее закодированный синтетический тон 440 Гц и один вшитый тестовый субтитр. Нативный AAC проверяется отдельно, без подмены заранее закодированным звуком. Экспорт проекта, потребление памяти и физические смартфоны ещё не подтверждены. Рендер проекта остаётся отключён.</p>
   </section>;
 }

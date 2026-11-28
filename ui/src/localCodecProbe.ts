@@ -1,7 +1,7 @@
 /** Explicit, bounded on-device codec experiment; not a renderer or target registration. */
 import {muxFixtureMp4} from "./fixtureMp4";
 import {fixtureTone} from "./fixtureAudio";
-export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob;av?:boolean;montage?:boolean};
+export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob;av?:boolean;montage?:boolean;decodedSourceFrames?:number};
 
 export async function probeLocalCodec(withAudio=false,montage=false):Promise<CodecProbe>{
   const started=performance.now();
@@ -33,8 +33,56 @@ export async function probeLocalCodec(withAudio=false,montage=false):Promise<Cod
       const support=await VideoEncoder.isConfigSupported(config);
       if(stopped)throw new Error("timeout");
       if(!support.supported)return result("unsupported","Кодирование H.264 не поддерживается.");
+      let codecError=false;
+      const selected=new Map<number,ImageData>();
+      let decodedSourceFrames=0;
+      if(montage){
+        // Materialize an encoded source independently of the output order.
+        const sourceTimes=Array.from({length:18},(_,i)=>Math.round(i*1_000_000/30));
+        const sourceChunks:EncodedVideoChunk[]=[];
+        let sourceConfig:VideoDecoderConfig|undefined;
+        encoder=new VideoEncoder({output:(chunk,metadata)=>{
+          if(stopped)return;
+          if(sourceChunks.length>=18||!chunk.byteLength||chunk.byteLength>1024*1024){codecError=true;return;}
+          sourceChunks.push(chunk);
+          if(metadata?.decoderConfig)sourceConfig=metadata.decoderConfig;
+        },error:()=>{codecError=true;}});
+        encoder.configure(config);
+        for(let i=0;i<18;i++){
+          ctx.fillStyle=["#ff0000","#00ff00","#0000ff"][Math.floor(i/6)];
+          ctx.fillRect(0,0,width,height);
+          const frame=new VideoFrame(canvas,{timestamp:sourceTimes[i],duration:33333});
+          try{encoder.encode(frame,{keyFrame:i%6===0});}finally{frame.close();}
+        }
+        await encoder.flush();
+        if(stopped||codecError||sourceChunks.length!==18||!sourceConfig||
+           sourceChunks.some((chunk,i)=>chunk.timestamp!==sourceTimes[i]))throw Error("source encode");
+        encoder.close();encoder=undefined;
+        const sourceSupport=await VideoDecoder.isConfigSupported(sourceConfig);
+        if(stopped)throw Error("timeout");
+        if(!sourceSupport.supported)return result("unsupported","Декодирование исходного H.264 не поддерживается.");
+        const seenSource=new Set<number>();
+        decoder=new VideoDecoder({output:frame=>{
+          try{
+            if(stopped)return;
+            const index=sourceTimes.indexOf(frame.timestamp);
+            if(index<0||seenSource.has(index)||frame.displayWidth!==width||frame.displayHeight!==height){codecError=true;return;}
+            ctx.drawImage(frame,0,0,width,height);
+            const rgb=ctx.getImageData(width/2,height/2,1,1).data,channel=Math.floor(index/6);
+            if(rgb[channel]-Math.max(rgb[(channel+1)%3],rgb[(channel+2)%3])<100){codecError=true;return;}
+            seenSource.add(index);
+            if(sourceFrames.includes(index))selected.set(index,ctx.getImageData(0,0,width,height));
+          }catch{codecError=true;}finally{frame.close();}
+        },error:()=>{codecError=true;}});
+        decoder.configure(sourceConfig);
+        for(const chunk of sourceChunks)decoder.decode(chunk);
+        await decoder.flush();
+        if(stopped||codecError||seenSource.size!==18||selected.size!==count)throw Error("source decode");
+        decodedSourceFrames=seenSource.size;
+        decoder.close();decoder=undefined;
+      }
       const chunks:EncodedVideoChunk[]=[];
-      let decoderConfig:VideoDecoderConfig|undefined,codecError=false;
+      let decoderConfig:VideoDecoderConfig|undefined;
       encoder=new VideoEncoder({output:(chunk,metadata)=>{
         if(chunks.length>=count||chunk.byteLength>1024*1024){codecError=true;return;}
         chunks.push(chunk);
@@ -42,8 +90,15 @@ export async function probeLocalCodec(withAudio=false,montage=false):Promise<Cod
       },error:()=>{codecError=true;}});
       encoder.configure(config);
       for(let i=0;i<count;i++){
-        ctx.fillStyle=isRed(i)?"#ff0000":"#0000ff";
-        ctx.fillRect(0,0,width,height);
+        if(montage){
+          const source=selected.get(sourceFrames[i]);
+          if(!source)throw Error("missing decoded source frame");
+          ctx.putImageData(source,0,0);
+          selected.delete(sourceFrames[i]);
+        }else{
+          ctx.fillStyle=isRed(i)?"#ff0000":"#0000ff";
+          ctx.fillRect(0,0,width,height);
+        }
         if(withAudio||montage){
           // A fixed Russian subtitle is composited before encoding, not an external track.
           ctx.fillStyle="#000000";ctx.fillRect(0,126,width,26);
@@ -88,7 +143,7 @@ export async function probeLocalCodec(withAudio=false,montage=false):Promise<Cod
       });
       const mp4=muxFixtureMp4(samples,avcc,withAudio?fixtureTone():undefined);
       return {...result("pass",montage?"Локальная тестовая нарезка сформирована.":withAudio?"Локальный MP4 с тестовым звуком и текстом сформирован.":"Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
-        av:withAudio,montage,mp4:new Blob([mp4],{type:"video/mp4"})};
+        av:withAudio,montage,...(montage?{decodedSourceFrames}:{}),mp4:new Blob([mp4],{type:"video/mp4"})};
     };
     return await Promise.race([experiment(),deadline]);
   }catch{return result("failed","Кодек не завершил проверку кадров. Рендер не подтверждён.");}
