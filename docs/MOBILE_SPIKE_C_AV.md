@@ -1,0 +1,3 @@
+# MOBILE-SPIKE C — fixed local H.264/AAC MP4 and burned subtitle
+
+Separate explicit browser probe, preserving silent spike B. Six generated 96x160 frames at 30 fps, one burned Russian test subtitle, nine fixed pre-encoded synthetic 440 Hz AAC-LC packets (48 kHz mono, 0.192 s; video 0.2 s). The browser composes and encodes video and locally muxes both tracks; it does not yet encode arbitrary audio, mix user media or export a project. No network, upload, new dependencies or fallback. Existing browser smoke downloads and independently checks video pixels, subtitle glyphs, audio packet count, PCM and approximate tone frequency using FFmpeg/FFprobe. Physical phone and general editing parity still unverified. Exact-head CI.

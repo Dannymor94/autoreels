@@ -539,6 +539,48 @@ async function main() {
               }
               console.log("PASS browser-generated MP4 decoded by FFmpeg: 6 frames, 0.2s");
             }finally{fs.rmSync(temp,{recursive:true,force:true});}
+            await page.getByRole("button",{name:"Проверить MP4 со звуком и субтитром",exact:true}).click();
+            await probe.getByText("Локальный MP4 с тестовым звуком и текстом сформирован.",{exact:true}).waitFor({timeout:12000});
+            assert.equal(await probe.getAttribute("data-result"),"pass");
+            const [avDownload]=await Promise.all([page.waitForEvent("download"),probe.getByRole("link",{name:"Сохранить тестовый MP4",exact:true}).click()]);
+            const avTemp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-av-"));
+            try{
+              const output=path.join(avTemp,"fixture-av.mp4");
+              await avDownload.saveAs(output);
+              const exec=require("node:child_process").execFileSync;
+              const info=JSON.parse(exec("ffprobe",["-v","error","-show_streams","-of","json",output],{encoding:"utf8"}));
+              assert.equal(info.streams.length,2);
+              const video=info.streams.find(s=>s.codec_type==="video"),audio=info.streams.find(s=>s.codec_type==="audio");
+              assert.equal(video.codec_name,"h264");assert.equal(Number(video.nb_frames),6);
+              assert.equal(audio.codec_name,"aac");assert.equal(Number(audio.sample_rate),48000);
+              assert.equal(audio.channels,1);assert.equal(Number(audio.nb_frames),9);
+              assert.ok(Math.abs(Number(audio.duration)-0.192)<0.001);
+              const pcm=exec("ffmpeg",["-v","error","-xerror","-i",output,"-map","0:a:0","-f","s16le","-"],{maxBuffer:1024*1024});
+              assert.equal(pcm.length,9216*2);
+              let energy=0, crossings=0,prev=0;
+              for(let i=2048;i<pcm.length;i+=2){
+                const v=pcm.readInt16LE(i);
+                energy+=v*v;
+                if(i>2048&&((v<0&&prev>=0)||(v>=0&&prev<0)))crossings++;
+                prev=v;
+              }
+              assert.ok(Math.sqrt(energy/(8192))>100,"audible tone");
+              assert.ok(crossings>110&&crossings<190,"approximately 440 Hz");
+              const rgb=exec("ffmpeg",["-v","error","-xerror","-i",output,"-map","0:v:0","-f","rawvideo","-pix_fmt","rgb24","-threads","1","-"],{maxBuffer:1024*1024});
+              assert.equal(rgb.length,6*96*160*3);
+              for(let i=0;i<6;i++){
+                const px=(x,y)=>(i*96*160+y*96+x)*3;
+                const edge=px(4,130),center=px(48,80);
+                assert.ok(rgb[edge]<25&&rgb[edge+1]<25&&rgb[edge+2]<25,"subtitle background");
+                assert.ok(i<3?rgb[center]-rgb[center+2]>100:rgb[center+2]-rgb[center]>100);
+                let white=0;
+                for(let y=132;y<146;y++)for(let x=20;x<76;x++){
+                  const p=px(x,y);if(rgb[p]>180&&rgb[p+1]>180&&rgb[p+2]>180)white++;
+                }
+                assert.ok(white>10,"burned subtitle glyphs");
+              }
+              console.log("PASS browser-generated H.264/AAC MP4 with burned text");
+            }finally{fs.rmSync(avTemp,{recursive:true,force:true});}
           }
           console.log("Local codec probe result (not mobile readiness): "+codecResult);
           assert.equal(await page.getByRole("button",{name:"Запустить рендер",exact:true}).isDisabled(),true);

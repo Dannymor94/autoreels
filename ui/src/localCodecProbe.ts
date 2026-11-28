@@ -1,8 +1,9 @@
 /** Explicit, bounded on-device codec experiment; not a renderer or target registration. */
 import {muxFixtureMp4} from "./fixtureMp4";
-export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob};
+import {fixtureTone} from "./fixtureAudio";
+export type CodecProbe = {status:"pass"|"unsupported"|"failed";detail:string;frames:number;elapsedMs:number;mp4?:Blob;av?:boolean};
 
-export async function probeLocalCodec():Promise<CodecProbe>{
+export async function probeLocalCodec(withAudio=false):Promise<CodecProbe>{
   const started=performance.now();
   const result=(status:CodecProbe["status"],detail:string,frames=0):CodecProbe=>
     ({status,detail,frames,elapsedMs:Math.round(performance.now()-started)});
@@ -39,6 +40,13 @@ export async function probeLocalCodec():Promise<CodecProbe>{
       for(let i=0;i<count;i++){
         ctx.fillStyle=i<3?"#ff0000":"#0000ff";
         ctx.fillRect(0,0,width,height);
+        if(withAudio){
+          // A fixed Russian subtitle is composited before encoding, not an external track.
+          ctx.fillStyle="#000000";ctx.fillRect(0,126,width,26);
+          ctx.fillStyle="#ffffff";ctx.font="bold 12px sans-serif";
+          ctx.textAlign="center";ctx.textBaseline="middle";
+          ctx.fillText("Тест",width/2,139);
+        }
         const frame=new VideoFrame(canvas,{timestamp:timestamps[i],duration:33333});
         try{encoder.encode(frame,{keyFrame:i===0});}finally{frame.close();}
       }
@@ -74,9 +82,9 @@ export async function probeLocalCodec():Promise<CodecProbe>{
         chunk.copyTo(data);
         return {data,key:chunk.type==="key"};
       });
-      const mp4=muxFixtureMp4(samples,avcc);
-      return {...result("pass","Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
-        mp4:new Blob([mp4],{type:"video/mp4"})};
+      const mp4=muxFixtureMp4(samples,avcc,withAudio?fixtureTone():undefined);
+      return {...result("pass",withAudio?"Локальный MP4 с тестовым звуком и текстом сформирован.":"Локальное кодирование и декодирование H.264 подтверждено.",seen.size),
+        av:withAudio,mp4:new Blob([mp4],{type:"video/mp4"})};
     };
     return await Promise.race([experiment(),deadline]);
   }catch{return result("failed","Кодек не завершил проверку кадров. Рендер не подтверждён.");}
