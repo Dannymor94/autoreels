@@ -1,0 +1,3 @@
+# UI-603A — named local module draft presets
+
+Use the existing read-only module preview. Save up to twelve named, allowlisted on/off override sets, preserving explicit off and inherited omission. Reuse the UI privacy boundary: HTTPS sessionStorage (reload in the same tab, not persistent across sessions), local HTTP localStorage. Load into an unsaved draft, compare through the existing API, delete explicitly. Bounded and validated storage, no project identifiers, no manifest or config write, no new route or dependencies. Browser smoke covers save/reload/load/preview/delete. Not a complete cross-device or project preset; UI-203A scoped persistence remains separate.
