@@ -477,7 +477,7 @@ export function SyntheticCutPreview() {
     <div className="cut-track cut-music" role="img" aria-label="Графический слой на таймлайне">
       {layers.map((layer,i)=><span key={i} style={{left:layer[4]/1000/plan.duration*100+"%",width:(layer[5]-layer[4])/1000/plan.duration*100+"%"}}/>)}
     </div>
-    <p className="secondary">До четырёх слоёв, снизу вверх. В одном наборе — не более одного фото и одного видео. Для других изменений монтажа сначала убери слои. Отмена и повтор сохраняют набор.</p>
+    <p className="secondary">До четырёх слоёв, снизу вверх. В одном наборе — не более одного фото и одного видео. Кадрирование, музыка и переходы сохраняют слои. Для изменения нарезки или скорости сначала убери слои. Отмена и повтор сохраняют набор.</p>
     <h3>Звуковые дорожки</h3>
     <div className="cut-track-label"><strong>Фоновая дорожка</strong><span>{music?seconds(plan.duration):"Нет"}</span></div>
     <div className="cut-track cut-music" role="img" aria-label="Фоновая дорожка на таймлайне">

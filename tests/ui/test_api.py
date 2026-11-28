@@ -924,3 +924,34 @@ def test_demo_insert_option_requires_explicit_current_revision_commit(client,tmp
     assert saved["revision"]==1 and saved["history"][0]["graphic"]==option["graphic"]
     assert all(o["asset_number"]!=3 for o in saved["insert_options"])
     assert client.get(path+"/graphic-preview",params=params).status_code==409
+
+def test_visual_stack_survives_non_temporal_edits(client,tmp_root):
+    import autoreels.orchestr.settings as settings
+    from autoreels.orchestr.settings import Settings
+    settings.settings=Settings.from_env(root_override=str(tmp_root),synthetic_editor=True)
+    path="/api/synthetic-cut"
+    initial=client.get(path).json()
+    code=[10,10,25,25,0,500,3,40,10,25,25,0,500,4]
+    params=dict(base_revision=0,base_plan_sha256=initial["plan_sha256"],
+                clip_uid=initial["clip_uid"],graphic=",".join(map(str,code)))
+    candidate=client.get(path+"/graphic-preview",params=params)
+    assert candidate.status_code==200,candidate.text
+    def save(state,plan,op):
+        order=plan["order"]
+        response=client.put(path,json=dict(op_id=op,base_revision=state["revision"],
+            base_plan_sha256=state["plan_sha256"],clip_uid=state["clip_uid"],
+            candidate_plan_sha256=plan["plan_sha256"],removed=plan["removed"],
+            order=order if order!=sorted(order) else None,trim=plan["trim"],rates=plan["rates"],
+            crop=plan["crop"],music=plan["music"],dip_ms=plan["dip_ms"],graphic=plan["graphic"]))
+        assert response.status_code==200,response.text
+        return response.json()
+    state=save(initial,candidate.json(),"layers")
+    for field,value,op in (("crop",[18,30,60,100],"crop"),("music",[1,20,0,0],"music")):
+        current=next(p for p in state["plans"] if p["plan_sha256"]==state["plan_sha256"])
+        target=next(p for p in state["plans"] if p[field]==value and
+            all(p[k]==current[k] for k in ("removed","order","trim","rates","crop","music","dip_ms","graphic") if k!=field))
+        state=save(state,target,op)
+        assert state["history"][0]["graphic"]==code
+        assert client.get(path).json()==state
+    # Duration-changing alternatives must not pretend to preserve source anchors.
+    assert not any(p["graphic"]==code and p["removed"] for p in state["plans"])

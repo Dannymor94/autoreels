@@ -488,8 +488,22 @@ def _view(store, fixture):
                 _dipped(fixture,parent,dip_ms)
             except revisions.Conflict:
                 continue
-        # Materialize graphic choices only for the active underlying montage.
-        # Other edits require explicitly removing the graphic first.
+        # Preserve the exact saved visual stack for one non-temporal setting
+        # change at a time. Never multiply every crop/music/dip/layer choice.
+        # Temporal edits require separate explicit layer-anchor semantics.
+        if active.graphic is not None:
+            code=tuple(active.graphic)
+            for p in list(plans):
+                if p.graphic is not None or _key(p.removed,p.order,p.trim,p.rates)!=_key(active.removed,active.order,active.trim,active.rates):
+                    continue
+                changes=sum(a!=b for a,b in ((p.crop,active.crop),(p.music,active.music),(p.dip_ms,active.dip_ms)))
+                if changes!=1:
+                    continue
+                try:
+                    _graphic(fixture,p,code)
+                except revisions.Conflict:
+                    continue
+        # Materialize alternative graphic choices only for the active montage.
         parent = _dipped(fixture,parent,active.dip_ms)
         for code in revisions.FIXTURE_GRAPHICS:
             try:
