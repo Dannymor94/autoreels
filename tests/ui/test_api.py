@@ -897,6 +897,14 @@ def test_custom_solid_stack_preview_save_reload_undo_redo(client,tmp_root):
     saved_ease=choose(restored_motion,target,"ease")
     assert saved_ease["history"][0]["graphic"]==eased
     assert client.get(path).json()==saved_ease
+    scaled=[1002,10,10,25,25,0,500,3,60,10,1,150,40,10,25,25,0,1000,4,100,100,0,100]
+    scale_params={**params,"base_revision":saved_ease["revision"],"base_plan_sha256":saved_ease["plan_sha256"],
+                  "graphic":",".join(map(str,scaled))}
+    candidate=client.get(path+"/graphic-preview",params=scale_params)
+    assert candidate.status_code==200,candidate.text
+    saved_scale=choose(saved_ease,candidate.json(),"scale")
+    assert saved_scale["history"][0]["graphic"]==scaled
+    assert client.get(path).json()==saved_scale
 
 def test_register_bundled_media_in_local_library(tmp_path):
     from autoreels.orchestr.synthetic_asset_catalog import register_fixture_assets, VISUAL_ASSETS

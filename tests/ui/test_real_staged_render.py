@@ -405,7 +405,7 @@ def test_framed_render_uses_saved_source_rectangle(tmp_path, monkeypatch):
     assert base.setup.crop.model_dump()==dict(x=0,y=0,w=96,h=160)
 
 
-@pytest.mark.parametrize("dip,kind", [(None,"none"),(200,"solid"),(200,"image"),(200,"video"),(200,"stack"),(200,"mixed"),(200,"motion"),(200,"smooth")])
+@pytest.mark.parametrize("dip,kind", [(None,"none"),(200,"solid"),(200,"image"),(200,"video"),(200,"stack"),(200,"mixed"),(200,"motion"),(200,"smooth"),(200,"scale"),(200,"video-scale")])
 def test_bound_soundtrack_mixes_with_retimed_speech(tmp_path, monkeypatch, dip, kind):
     import numpy as np
     from autoreels.core.models import AudioAsset, BackgroundTrack, GraphicLayer, ImageAsset, Segment, VideoAsset
@@ -436,7 +436,7 @@ def test_bound_soundtrack_mixes_with_retimed_speech(tmp_path, monkeypatch, dip, 
     assert resolve_audio_asset(assets,asset)==path
     track=BackgroundTrack(asset=asset,volume=0.25,fade_seconds=0.0,ducking=False,final_normalize=False)
     image = video = None
-    if kind in ("image","mixed","motion","smooth"):
+    if kind in ("image","mixed","motion","smooth","scale"):
         png = assets/"test.png"
         run("-v","error","-f","lavfi","-i","color=red:s=36x64",
             "-vf","drawbox=x=18:y=0:w=18:h=64:color=blue:t=fill",
@@ -445,7 +445,7 @@ def test_bound_soundtrack_mixes_with_retimed_speech(tmp_path, monkeypatch, dip, 
                            rights="synthetic",rights_note="generated in CI")
         image_path = assets/(image.sha256+".png")
         png.rename(image_path)
-    if kind in ("video","mixed"):
+    if kind in ("video","mixed","video-scale"):
         clip = assets/"test.mp4"
         run("-v","error","-f","lavfi","-i","color=red:s=36x64:r=30:d=0.5",
             "-f","lavfi","-i","color=blue:s=36x64:r=30:d=0.5",
@@ -465,6 +465,9 @@ def test_bound_soundtrack_mixes_with_retimed_speech(tmp_path, monkeypatch, dip, 
         from autoreels.core.models import LayerMotion
         graphic=graphic.model_copy(update={"motion":LayerMotion(end_x_pct=70,end_y_pct=10,
             easing="smoothstep" if kind=="smooth" else "linear")})
+    if kind in ("scale","video-scale"):
+        from autoreels.core.models import LayerMotion
+        graphic=graphic.model_copy(update={"motion":LayerMotion(end_x_pct=10,end_y_pct=10,end_scale_pct=150)})
     layers = None
     if kind=="stack":
         layers=[graphic,GraphicLayer(x_pct=20,y_pct=10,width_pct=20,height_pct=20,
@@ -556,6 +559,15 @@ def test_bound_soundtrack_mixes_with_retimed_speech(tmp_path, monkeypatch, dip, 
                     assert min(moving_patch(t,x))>0.95
                 assert min(moving_patch(1.8,36))<0.7
                 assert min(moving_patch(2.5,252))<0.7
+            elif kind in ("scale","video-scale"):
+                def edge_share(t):
+                    frame=run("-v","error","-ss",str(t),"-i",output,"-frames:v","1",
+                              "-pix_fmt","rgb24","-threads","1","-f","rawvideo","-")
+                    patch=np.frombuffer(frame,dtype=np.uint8).reshape(640,360,3)[90:150,120:126].astype(float)
+                    return float((np.abs(patch[:,:,0]-patch[:,:,2])>120).mean())
+                assert edge_share(1.1)<0.2
+                assert edge_share(1.8)>0.9
+                assert edge_share(2.5)<0.2
             elif video:
                 assert white_share(1.2)[0]>0.95
                 assert white_share(1.7)[1]>0.95
