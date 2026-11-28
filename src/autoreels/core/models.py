@@ -190,17 +190,20 @@ class BackgroundTrack(BaseModel):
 
 
 class LayerMotion(BaseModel):
-    """Second position keyframe, reached at the exclusive layer end time."""
+    """Second position/scale keyframe, reached at the exclusive layer end time."""
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     end_x_pct: int = Field(ge=0, lt=100)
     end_y_pct: int = Field(ge=0, lt=100)
     easing: Literal["linear", "smoothstep"] = "linear"
+    end_scale_pct: int = Field(default=100, ge=50, le=200)
 
     @model_serializer(mode="wrap")
     def _serialize_easing(self, handler):
         data = handler(self)
         if self.easing == "linear":
             data.pop("easing", None)
+        if self.end_scale_pct == 100:
+            data.pop("end_scale_pct", None)
         return data
 
 
@@ -240,8 +243,8 @@ class GraphicLayer(BaseModel):
                 or self.end_ms <= self.start_ms):
             raise ValueError("invalid graphic rectangle or interval")
         if self.motion is not None and (self.color is not None
-                or self.motion.end_x_pct+self.width_pct>100
-                or self.motion.end_y_pct+self.height_pct>100):
+                or self.motion.end_x_pct*100+self.width_pct*self.motion.end_scale_pct>10000
+                or self.motion.end_y_pct*100+self.height_pct*self.motion.end_scale_pct>10000):
             raise ValueError("motion requires media and an in-frame endpoint")
         return self
 

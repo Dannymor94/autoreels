@@ -344,3 +344,17 @@ def test_media_motion_is_opt_in_and_bounded():
         GraphicLayer(**base,color="white",motion=LayerMotion(end_x_pct=20,end_y_pct=10))
     with pytest.raises(ValueError):
         LayerMotion(end_x_pct=1.5,end_y_pct=10)
+
+def test_media_scale_is_opt_in_and_bounded():
+    import pytest
+    from autoreels.core.models import GraphicLayer, LayerMotion, ImageAsset
+    asset=ImageAsset(sha256="b"*64,label="test",width=10,height=10,rights="synthetic",rights_note="test")
+    base=dict(x_pct=10,y_pct=10,width_pct=20,height_pct=20,start_ms=1000,end_ms=2000,image=asset)
+    old=LayerMotion(end_x_pct=70,end_y_pct=30)
+    assert "end_scale_pct" not in old.model_dump()
+    scaled=GraphicLayer(**base,motion=LayerMotion(end_x_pct=60,end_y_pct=30,end_scale_pct=150))
+    assert GraphicLayer.model_validate_json(scaled.model_dump_json())==scaled
+    with pytest.raises(ValueError):
+        GraphicLayer(**base,motion=LayerMotion(end_x_pct=71,end_y_pct=30,end_scale_pct=150))
+    with pytest.raises(ValueError):
+        LayerMotion(end_x_pct=10,end_y_pct=10,end_scale_pct=201)

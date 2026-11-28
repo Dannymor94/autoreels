@@ -2951,7 +2951,7 @@ def _graphic_layer_filter(layer: GraphicLayer) -> str:
     )
 
 
-def _image_layer_filter(layer: GraphicLayer, size, filename: str, index: int = 0) -> str:
+def _image_layer_filter(layer: GraphicLayer, size, filename: str, index: int = 0, fps: float = 30.0) -> str:
     """Compose the trusted local still, keeping aspect ratio inside the box."""
     sw, sh = size
     x, y = sw*layer.x_pct//100, sh*layer.y_pct//100
@@ -2972,10 +2972,32 @@ def _image_layer_filter(layer: GraphicLayer, size, filename: str, index: int = 0
             progress = f"({progress}*{progress}*(3-2*{progress}))"
         x_expr = f"'{x}+({end_x-x})*{progress}'"
         y_expr = f"'{y}+({end_y-y})*{progress}'"
+    # Keep the existing fixed-size filter byte-for-byte when scale is unchanged.
+    resize = ""
+    if layer.motion is not None and layer.motion.end_scale_pct != 100:
+        factor = layer.motion.end_scale_pct
+        if min(w, h, w*factor//100, h*factor//100) < 2:
+            raise RenderError("animated image box too small for output frame")
+        duration = (layer.end_ms-layer.start_ms)/1000
+        # The secondary stream uses a local clock, then shifts onto output time.
+        # Repeat only the still frame and bound it to the layer interval.
+        rate = f"{fps:.6f}"
+        if layer.video is None:
+            resize = f",loop=loop=-1:size=1:start=0,settb=AVTB,setpts=N/({rate}*TB)"
+        else:
+            resize = f",setpts=PTS-STARTPTS,fps={rate},settb=AVTB"
+        p = f"clip(t/{duration:.3f},0,1)"
+        if layer.motion.easing == "smoothstep":
+            p = f"({p}*{p}*(3-2*{p}))"
+        ratio = f"(1+({factor-100}/100)*{p})"
+        resize += (f",trim=duration={duration:.3f},"
+                   f"scale=w='2*trunc({w}*{ratio}/2)':h='2*trunc({h}*{ratio}/2)':eval=frame,setsar=1")
+        shift = f",setpts=PTS-STARTPTS+{layer.start_ms/1000:.3f}/TB"
+        eof = "pass:repeatlast=0"
     return (
         f"[graphicbase{index}];movie=filename={filename}:format_name={demux}:dec_threads=1,"
         f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1{shift}[graphicimage{index}];"
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1{resize}{shift}[graphicimage{index}];"
         f"[graphicbase{index}][graphicimage{index}]overlay=x={x_expr}:y={y_expr}:eof_action={eof}:"
         f"enable='gte(t,{layer.start_ms/1000:.3f})*lt(t,{layer.end_ms/1000:.3f})'"
     )
@@ -3437,7 +3459,8 @@ def _render_segments(
                         filename = f"layer_{idx}_{index}.png"
                         _stage_graphic_image(ffmpeg_bin,image_path,layer,tmp_ass_dir/filename)
                     reel_vf = (reel_vf or "null") + _image_layer_filter(
-                        layer,_reel_setup.scale,filename,index)
+                        layer,_reel_setup.scale,filename,index,
+                        _fps() if layer.motion and layer.motion.end_scale_pct != 100 else 30.0)
                     ass_cwd = str(tmp_ass_dir)
                 else:
                     graphic_vf = _graphic_layer_filter(layer)
