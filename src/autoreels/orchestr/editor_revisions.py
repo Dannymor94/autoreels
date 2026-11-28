@@ -70,12 +70,12 @@ FIXTURE_GRAPHICS = (
 def graphic_for(code):
     if code is None:
         return None
-    if len(code) not in (7,9,10) or any(type(n) is not int for n in code):
+    if len(code) not in (7,9,10,11) or any(type(n) is not int for n in code):
         raise Conflict("invalid fixture graphic")
     x, y, w, h, start, end, color = code[:7]
     if color not in (1,2,3,4) or min(w,h)<5 or end>6000:
         raise Conflict("invalid fixture graphic")
-    if len(code)==10 and code[9] not in (0,1):
+    if len(code)>=10 and code[9] not in (0,1):
         raise Conflict("invalid fixture easing")
     try:
         return GraphicLayer(x_pct=x, y_pct=y, width_pct=w, height_pct=h,
@@ -83,7 +83,8 @@ def graphic_for(code):
                             image=_VISUALS[3] if color==3 else None,
                             video=_VISUALS[4] if color==4 else None,
                             motion=LayerMotion(end_x_pct=code[7],end_y_pct=code[8],
-                                easing="smoothstep" if len(code)==10 and code[9]==1 else "linear")
+                                easing="smoothstep" if len(code)>=10 and code[9]==1 else "linear",
+                                end_scale_pct=code[10] if len(code)==11 else 100)
                             if len(code)>=9 else None)
     except ValueError as exc:
         raise Conflict("invalid fixture graphic") from exc
@@ -92,7 +93,17 @@ def graphic_for(code):
 def graphic_fields(code):
     """Preserve the legacy single layer; flatten only the bounded ordered stack."""
     # Prefix 1000 cannot be a valid legacy X. Static groups use 100,100.
-    if code is not None and code[:1]==(1001,):
+    if code is not None and code[:1]==(1002,):
+        body=code[1:]
+        if len(body) not in (11,22,33,44):
+            raise Conflict("invalid fixture scale stack")
+        groups=[body[i:i+11] for i in range(0,len(body),11)]
+        if (not any(group[10]!=100 for group in groups)
+                or any(group[9] not in (0,1) or
+                       (group[7:9]==(100,100) and group[9:]!=(0,100)) for group in groups)):
+            raise Conflict("noncanonical fixture scale stack")
+        layers=[graphic_for(group[:7] if group[7:9]==(100,100) else group) for group in groups]
+    elif code is not None and code[:1]==(1001,):
         body=code[1:]
         if len(body) not in (10,20,30,40):
             raise Conflict("invalid fixture easing stack")
