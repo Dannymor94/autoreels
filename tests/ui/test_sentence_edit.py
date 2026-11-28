@@ -284,3 +284,35 @@ def test_grounded_insert_proposals_use_retained_output_clock():
     assert conflict.rejected[0][1]=="conflict with existing or proposed layer"
     unknown=review_inserts(manifest,**{**args,"suggestions":[InsertSuggestion(sentence=1,asset_sha256="0"*64)]})
     assert unknown.accepted==() and unknown.rejected[0][1]=="asset unavailable or not enabled"
+
+    # Protocol fixture only; no model invocation or semantic quality claim.
+    from autoreels.orchestr.broll_text_proposals import prepare_text_inserts, review_text_inserts
+    import json
+    prompt_args={k:args[k] for k in ("clip_id","plan_sha256","review_sha256","sentences","source_duration_ms","catalog")}
+    context=prepare_text_inserts(manifest,**prompt_args)
+    assert prepare_text_inserts(manifest,**{**prompt_args,"catalog":[video,image]})==context
+    payload=json.loads(context.messages()[1]["content"])
+    assert set(payload)=={"sentences","assets"}
+    assert payload["assets"]==[{"asset":1,"description":"test still","kind":"image"},
+                              {"asset":2,"description":"test movie","kind":"video"}]
+    assert manifest.source not in context.payload and image.sha256 not in context.payload
+    assert "start_ms" not in context.payload and "end_ms" not in context.payload
+    response='{"suggestions":[{"sentence":3,"asset":2},{"sentence":1,"asset":1},{"sentence":2,"asset":1}]}'
+    call_args={k:v for k,v in args.items() if k!="suggestions"}
+    ranked=review_text_inserts(context,response,manifest,**call_args)
+    assert ranked.accepted==review.accepted
+    assert ranked.rejected==review.rejected[:1]
+    assert not review_text_inserts(context,'{"suggestions":[]}',manifest,**call_args).accepted
+    for invalid in (
+        '{"suggestions":[{"sentence":1,"asset":3}]}',
+        '{"suggestions":[{"sentence":true,"asset":1}]}',
+        '{"suggestions":[{"sentence":1,"asset":1,"time":5}]}',
+        '{"suggestions":[{"sentence":1,"asset":1},{"sentence":1,"asset":1}]}',
+        '{"suggestions":[],"suggestions":[]}',
+    ):
+        with pytest.raises(edit.Unavailable,match="invalid text insert response"):
+            review_text_inserts(context,invalid,manifest,**call_args)
+    changed=image.model_copy(update={"label":"different visual description"})
+    with pytest.raises(edit.Unavailable,match="context changed"):
+        review_text_inserts(context,response,manifest,**{**call_args,"catalog":[changed,video]})
+    assert manifest.model_dump_json()==before
