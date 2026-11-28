@@ -590,6 +590,31 @@ async function main() {
               console.log("PASS browser-generated H.264/AAC MP4 with burned text");
             }finally{fs.rmSync(avTemp,{recursive:true,force:true});}
           }
+          if(codecResult==="pass"){
+            await page.getByRole("button",{name:"Проверить локальную нарезку",exact:true}).click();
+            await probe.getByText("Локальная тестовая нарезка сформирована.",{exact:true}).waitFor({timeout:12000});
+            const [cutDownload]=await Promise.all([page.waitForEvent("download"),probe.getByRole("link",{name:"Сохранить тестовый MP4",exact:true}).click()]);
+            const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),exec=require("node:child_process").execFileSync;
+            const temp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-local-cut-"));
+            try{
+              const output=path.join(temp,"cut.mp4");await cutDownload.saveAs(output);
+              const info=JSON.parse(exec("ffprobe",["-v","error","-show_streams","-of","json",output],{encoding:"utf8"}));
+              assert.equal(info.streams.length,1);assert.equal(Number(info.streams[0].nb_frames),12);
+              assert.ok(Math.abs(Number(info.streams[0].duration)-0.4)<0.001);
+              const rgb=exec("ffmpeg",["-v","error","-xerror","-i",output,"-f","rawvideo","-pix_fmt","rgb24","-threads","1","-"],{maxBuffer:1024*1024});
+              assert.equal(rgb.length,12*96*160*3);
+              for(let i=0;i<12;i++){
+                const p=(i*96*160+80*96+48)*3;
+                assert.ok(i<6?rgb[p+2]-rgb[p]>100:rgb[p]-rgb[p+2]>100,"reordered frame");
+              }
+              console.log("PASS local twelve-frame reordered cut, middle source fragment omitted");
+            }finally{fs.rmSync(temp,{recursive:true,force:true});}
+          }
+          await page.getByRole("button",{name:"Проверить кодирование AAC",exact:true}).click();
+          const native=page.getByTestId("native-aac-result");await native.waitFor({timeout:12000});
+          const nativeResult=await native.getAttribute("data-result");
+          assert.ok(["pass","unsupported"].includes(nativeResult),"native AAC failed: "+await native.innerText());
+          console.log("Native AAC encode/decode result: "+nativeResult);
           console.log("Local codec probe result (not mobile readiness): "+codecResult);
           assert.equal(await page.getByRole("button",{name:"Запустить рендер",exact:true}).isDisabled(),true);
           await page.getByLabel("Число роликов для пробной настройки").fill("7");
