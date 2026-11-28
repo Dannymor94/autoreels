@@ -194,6 +194,14 @@ class LayerMotion(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     end_x_pct: int = Field(ge=0, lt=100)
     end_y_pct: int = Field(ge=0, lt=100)
+    easing: Literal["linear", "smoothstep"] = "linear"
+
+    @model_serializer(mode="wrap")
+    def _serialize_easing(self, handler):
+        data = handler(self)
+        if self.easing == "linear":
+            data.pop("easing", None)
+        return data
 
 
 class GraphicLayer(BaseModel):

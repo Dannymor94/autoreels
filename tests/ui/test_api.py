@@ -884,7 +884,19 @@ def test_custom_solid_stack_preview_save_reload_undo_redo(client,tmp_root):
     moved=choose(mixed_saved,response.json(),"motion")
     assert client.get(path).json()==moved
     assert moved["history"][0]["graphic"]==motion
-    assert choose(moved,mixed_result.json(),"motion-undo","undo")["plan_sha256"]==mixed_saved["plan_sha256"]
+    restored_motion=choose(moved,mixed_result.json(),"motion-undo","undo")
+    assert restored_motion["plan_sha256"]==mixed_saved["plan_sha256"]
+    eased=[1001,10,10,25,25,0,500,3,60,10,1,40,10,25,25,0,1000,4,100,100,0]
+    ease_params={**params,"base_revision":restored_motion["revision"],
+                 "base_plan_sha256":restored_motion["plan_sha256"],"graphic":",".join(map(str,eased))}
+    candidate=client.get(path+"/graphic-preview",params=ease_params)
+    assert candidate.status_code==200,candidate.text
+    target=candidate.json()
+    assert target["graphic"]==eased and target["plan_sha256"]!=moved["plan_sha256"]
+    assert client.get(path).json()==restored_motion
+    saved_ease=choose(restored_motion,target,"ease")
+    assert saved_ease["history"][0]["graphic"]==eased
+    assert client.get(path).json()==saved_ease
 
 def test_register_bundled_media_in_local_library(tmp_path):
     from autoreels.orchestr.synthetic_asset_catalog import register_fixture_assets, VISUAL_ASSETS

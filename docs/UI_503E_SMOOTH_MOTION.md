@@ -1,0 +1,3 @@
+# UI-503E — per-layer smooth position easing
+
+Opt-in smoothstep (3t²−2t³) on existing two-keyframe image/video motion. Linear default and old serialized bytes unchanged, including old numeric selection keys. New 1001 prefix encodes per-layer easing; static or linear-only stacks retain previous representations. Exact candidate/CAS, saved history, contextual insert append and browser output-clock preview preserved. Actual FFmpeg fixture checks positions at three times; API/browser regression covers saved easing and reload. Fixed size, no scaling animation yet. Synthetic only, no owner media, deployment, dependency, new routes or external calls. Exact-head CI.
