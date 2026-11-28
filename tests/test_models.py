@@ -332,6 +332,12 @@ def test_media_motion_is_opt_in_and_bounded():
     moved=GraphicLayer(**base,image=asset,motion=LayerMotion(end_x_pct=70,end_y_pct=30))
     assert GraphicLayer.model_validate_json(moved.model_dump_json())==moved
     assert moved.model_dump_json()!=still.model_dump_json()
+    assert "easing" not in moved.motion.model_dump()
+    eased=GraphicLayer(**base,image=asset,motion=LayerMotion(end_x_pct=70,end_y_pct=30,easing="smoothstep"))
+    assert GraphicLayer.model_validate_json(eased.model_dump_json())==eased
+    assert eased.model_dump_json()!=moved.model_dump_json()
+    with pytest.raises(ValueError):
+        LayerMotion(end_x_pct=70,end_y_pct=30,easing="unknown")
     with pytest.raises(ValueError):
         GraphicLayer(**base,image=asset,motion=LayerMotion(end_x_pct=81,end_y_pct=10))
     with pytest.raises(ValueError):

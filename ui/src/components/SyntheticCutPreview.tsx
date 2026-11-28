@@ -253,20 +253,24 @@ export function SyntheticCutPreview() {
   const customGraphic=graphicDraft??graphic;
   const splitLayers=(code:number[]|null|undefined)=>{
     if(!code)return [];
-    if(code[0]===1000){
+    if(code[0]===1000||code[0]===1001){
+      const size=code[0]===1001?10:9;
       const body=code.slice(1);
-      return Array.from({length:body.length/9},(_,i)=>{
-        const layer=body.slice(i*9,i*9+9);
-        return layer[7]===100&&layer[8]===100?layer.slice(0,7):layer;
+      return Array.from({length:body.length/size},(_,i)=>{
+        const layer=body.slice(i*size,i*size+size);
+        return layer[7]===100&&layer[8]===100?layer.slice(0,7):layer[9]===1?layer:layer.slice(0,9);
       });
     }
     return Array.from({length:code.length/7},(_,i)=>code.slice(i*7,i*7+7));
   };
-  const joinLayers=(items:number[][])=>items.some(layer=>layer.length===9)?
-    [1000,...items.flatMap(layer=>layer.length===9?layer:[...layer,100,100])]:items.flat();
+  const joinLayers=(items:number[][])=>items.some(layer=>layer[9]===1)?
+    [1001,...items.flatMap(layer=>layer.length===10?layer:layer.length===9?[...layer,0]:[...layer,100,100,0])]:
+    items.some(layer=>layer.length>=9)?
+    [1000,...items.flatMap(layer=>layer.length>=9?layer.slice(0,9):[...layer,100,100])]:items.flat();
   function layerPosition(layer:number[],axis:0|1){
-    const progress=Math.max(0,Math.min(1,(position*1000-layer[4])/(layer[5]-layer[4])));
-    return layer.length===9?layer[axis]+(layer[7+axis]-layer[axis])*progress:layer[axis];
+    const t=Math.max(0,Math.min(1,(position*1000-layer[4])/(layer[5]-layer[4])));
+    const progress=layer[9]===1?t*t*(3-2*t):t;
+    return layer.length>=9?layer[axis]+(layer[7+axis]-layer[axis])*progress:layer[axis];
   }
   const layers=splitLayers(graphic);
   const draftLayers=splitLayers(customGraphic);
@@ -283,7 +287,7 @@ export function SyntheticCutPreview() {
     finally{guard.current=false;setPreviewBusy(false);}
     if(next)changePlan(next);
   }
-  const graphicNames=(code:number[]|null|undefined)=>!code?"Без графики":code[0]===1000?("Слои с движением: "+splitLayers(code).length):code.length>7?("Графические слои: "+code.length/7):
+  const graphicNames=(code:number[]|null|undefined)=>!code?"Без графики":(code[0]===1000||code[0]===1001)?("Слои с движением: "+splitLayers(code).length):code.length>7?("Графические слои: "+code.length/7):
     (code[6]===4?"Тестовый B-roll":code[6]===3?"Тестовое изображение":code[6]===1?"Белый":"Синий")+" · "+code[0]+"%, "+code[1]+"% · "+code[2]+"×"+code[3]+"% · "+seconds(code[4]/1000)+" – "+seconds(code[5]/1000);
   const dip=plan.dip_ms??0;
   const opacity=dip?Math.max(0,...plan.windows.slice(0,-1).map(w=>1-Math.abs(position-w.output_end)/(dip/1000))):0;
@@ -451,16 +455,23 @@ export function SyntheticCutPreview() {
           onChange={e=>editLayers(draftLayers.map((item,j)=>j===index?item.map((n,k)=>k===6?Number(e.currentTarget.value):n):item))}>
           <option value={1}>Белый</option><option value={2}>Синий</option></select></label>}
         {layer[6]>=3&&<>
-          <label><input type="checkbox" checked={layer.length===9} disabled={locked}
+          <label><input type="checkbox" checked={layer.length>=9} disabled={locked}
             aria-label={"Движение слоя "+(index+1)}
             onChange={e=>editLayers(draftLayers.map((item,j)=>j!==index?item:e.target.checked?
               [...item.slice(0,7),item[0],item[1]]:item.slice(0,7)))}/> Движение между ключевыми кадрами</label>
-          {layer.length===9&&["Конечный X, %","Конечный Y, %"].map((label,i)=><label key={label}>{label}
+          {layer.length>=9&&["Конечный X, %","Конечный Y, %"].map((label,i)=><label key={label}>{label}
             <input type="number" step={1} min={0} max={100-layer[2+i]} value={layer[7+i]} disabled={locked}
               aria-label={label+" слоя "+(index+1)}
               onChange={e=>editLayers(draftLayers.map((item,j)=>j===index?
                 item.map((n,k)=>k===7+i?e.currentTarget.valueAsNumber||0:n):item))}/></label>)}
-          {layer.length===9&&<p className="secondary">Первый кадр — начало слоя, второй — конец. Линейное движение, размер неизменен.</p>}
+          {layer.length>=9&&<>
+            <label>Плавность движения<select aria-label={"Плавность слоя "+(index+1)} value={layer[9]===1?1:0} disabled={locked}
+              onChange={e=>editLayers(draftLayers.map((item,j)=>j===index?
+                (e.target.value==="1"?[...item.slice(0,9),1]:item.slice(0,9)):item))}>
+              <option value={0}>Линейно</option><option value={1}>Плавное начало и конец</option>
+            </select></label>
+            <p className="secondary">Первый кадр — начало слоя, второй — конец. Размер неизменен.</p>
+          </>}
         </>}
         {draftLayers.length>1&&<>
           <button type="button" disabled={locked||index===0} onClick={()=>{const next=[...draftLayers];[next[index-1],next[index]]=[next[index],next[index-1]];editLayers(next);}}>Слой {index+1} ниже</button>

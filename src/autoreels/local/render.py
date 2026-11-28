@@ -2968,6 +2968,8 @@ def _image_layer_filter(layer: GraphicLayer, size, filename: str, index: int = 0
         end_x = sw*layer.motion.end_x_pct//100
         end_y = sh*layer.motion.end_y_pct//100
         progress = f"clip((t-{layer.start_ms/1000:.3f})/{(layer.end_ms-layer.start_ms)/1000:.3f},0,1)"
+        if layer.motion.easing == "smoothstep":
+            progress = f"({progress}*{progress}*(3-2*{progress}))"
         x_expr = f"'{x}+({end_x-x})*{progress}'"
         y_expr = f"'{y}+({end_y-y})*{progress}'"
     return (
