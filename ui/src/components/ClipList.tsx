@@ -16,6 +16,7 @@ export function ClipList({ groups, current, onPick }: Props) {
         return (
           <li key={g.clip}>
             <button
+              aria-current={active?"true":undefined}
               onClick={() => onPick(g.clip)}
               style={{
                 width: "100%", display: "flex", justifyContent: "space-between", gap: 8,

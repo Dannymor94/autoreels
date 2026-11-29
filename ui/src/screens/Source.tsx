@@ -167,13 +167,18 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
   if (!groups.length) return <p style={{ padding: 16 }}>{L.noClips}</p>;
 
   return (
-    <main className="workspace">
+    <main className="workspace review-workspace">
       <div className="workspace-heading review-heading">
         <button onClick={onBack} style={{ cursor: "pointer", background: "none", border: "none", color: "var(--accent)" }}>
           {L.backToOverview}
         </button>
         <h2>{stem}</h2>
         <span style={{ marginLeft: "auto", color: "var(--fg2)", fontSize: 13 }}>{L.helpHint}</span>
+        <div className="review-clip-switch" role="group" aria-label="Переключение клипов">
+          <button className="v2-button" disabled={!clip||groups[0]?.clip===clip} onClick={()=>step(-1)}>← Предыдущий</button>
+          <span className="secondary">{Math.max(0,groups.findIndex(g=>g.clip===clip)+1)} / {groups.length}</span>
+          <button className="v2-button" disabled={!clip||groups[groups.length-1]?.clip===clip} onClick={()=>step(1)}>Следующий →</button>
+        </div>
       </div>
 
       <div className="review-layout">
