@@ -1,0 +1,3 @@
+# UI-603B — atomic internal batch admission
+
+Extend existing execution ledger with bounded trusted 1–16 request admission. Revalidate immutable requests, reject duplicate IDs and target/output keys, reserve all in one transaction, roll back on any conflict. Exact retries return current jobs even after restart; no auto requeue, worker, new table, migration, HTTP endpoint or actual media processing. Preserve single-submit and fencing semantics. Synthetic isolated SQLite regression covers replay, conflicts, rollback and limits. Real batch scheduling, project selection and execution remain gated. Exact-head CI.
