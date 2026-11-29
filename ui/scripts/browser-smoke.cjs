@@ -921,9 +921,12 @@ async function main() {
           console.log("PASS revision-bound text plan, repeated hook occurrence and mobile layout");
           await page.getByRole("button",{name:"Следующий →",exact:true}).click();
           await page.waitForURL(/\/r02/);
+          await page.locator('video.review-video[src^="/api/media/DEMO/r02?"]').waitFor();
           await page.getByRole("button",{name:"← Предыдущий",exact:true}).click();
           await page.waitForURL(/\/r01/);
-          await page.locator(".review-video").waitFor();
+          await page.locator('video.review-video[src^="/api/media/DEMO/r01?"]').waitFor();
+          await page.locator('video.review-video[src^="/api/media/DEMO/r02?"]').waitFor({state:"detached"});
+          console.log("PASS V2 previous/next clip and exact media identity");
           await page.getByLabel("Комментарий (необязательно)").fill("Синтетическая оценка");
           await page.getByRole("button", {name: "Оставить", exact: true}).click();
           await page.getByText("Сохранено: Оставить", {exact:true}).waitFor();
