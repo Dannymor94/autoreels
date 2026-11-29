@@ -259,9 +259,31 @@ async function main() {
           assert.equal(await cut.getByRole("checkbox",{name:"Убрать фразу 2",exact:true}).isChecked(),false);
           await cut.getByText("Длинное видео: пример поиска дублей",{exact:true}).click();
           await cut.getByText("Ревизия нарезки: 0",{exact:true}).waitFor();
+          await cut.getByText("Примерить своё изображение локально",{exact:true}).click();
+          const localShelf=cut.getByRole("region",{name:"Локальная библиотека медиа"});
+          const localPng=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/synthetic-graphic-image.png"));
+          const localWrites=[];
+          const onLocalWrite=req=>{if(!["GET","HEAD"].includes(req.method()))localWrites.push(req.url());};
+          page.on("request",onLocalWrite);
+          try{
+            await localShelf.getByLabel("Выбрать локальные файлы",{exact:true}).setInputFiles({name:"test-image.png",mimeType:"image/png",buffer:localPng});
+            await localShelf.getByRole("button",{name:"Примерить PNG test-image.png",exact:true}).click();
+            const overlay=cut.getByTestId("local-image-overlay");
+            await overlay.locator('canvas').waitFor();
+            await page.waitForFunction(()=>document.querySelector('[data-testid="local-image-overlay"]')?.getAttribute("data-state")==="ready");
+            assert.equal(await overlay.locator("canvas").evaluate(c=>c.width>0&&c.height>0),true);
+            const scrubLocal=cut.locator('input[type="range"]');
+            await scrubLocal.fill("2");
+            await overlay.waitFor({state:"hidden"});
+            await scrubLocal.fill("0");
+            await overlay.waitFor({state:"visible"});
+            assert.deepEqual(localWrites,[]);
+          }finally{page.off("request",onLocalWrite);}
           await cut.getByRole("button",{name:"Лишнее.",exact:true}).click();
           await cut.getByRole("button",{name:"Убрать выбранное",exact:true}).click();
           await cut.getByText("1.80 с · убрано 1.20 с",{exact:true}).waitFor();
+          assert.equal(await cut.getByTestId("local-image-overlay").count(),0);
+          console.log("PASS browser-local PNG trial, output clock, no upload, revision invalidation");
           await cut.getByRole("button",{name:"Смотреть нарезку",exact:true}).click();
           await page.waitForFunction(()=>{const v=document.querySelector(".cut-preview-video");return v && v.currentTime>=2.1 && v.currentTime<2.8;});
           await page.reload();

@@ -3,6 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CutPreview, type CutCommand } from "../api/client";
 import type { components } from "../api/types.gen";
 import { WholeSourceControls } from "./WholeSourceControls";
+import { LocalMediaShelf } from "./LocalMediaShelf";
+import { LocalImageOverlay } from "./LocalImageOverlay";
+import type { SelectedMedia } from "../lib/localMedia";
+import { navigate as goToRoute } from "../lib/route";
 type Selection=components["schemas"]["CutSelectionEvent"];
 
 const queryKey = ["synthetic-cut"];
@@ -57,6 +61,7 @@ export function SyntheticCutPreview() {
   const pending=useRef<CutCommand|null>(null);
   const guard=useRef(false);
   const [position,setPosition]=useState(0);
+  const [localImage,setLocalImage]=useState<{asset:SelectedMedia;revision:number;sha:string;start:number;end:number}|null>(null);
   const [ready,setReady]=useState(false);
   const [playing,setPlaying]=useState(false);
   const [error,setError]=useState(false);
@@ -184,6 +189,7 @@ export function SyntheticCutPreview() {
     return ()=>cancelAnimationFrame(frame);
   },[playing,plan,usable]);
 
+  useEffect(()=>{setLocalImage(null);},[q.data?.revision,plan?.plan_sha256,q.data?.enabled]);
   if(!q.data?.enabled || !plan || !baseline)return null;
   function toggle(n:number) {
     setDraft(prev=>{const current=prev??removed;return current.includes(n)?current.filter(x=>x!==n):[...current,n].sort((a,b)=>a-b);});
@@ -303,6 +309,7 @@ export function SyntheticCutPreview() {
   const at=sourceTime(plan,position);
   const cue=q.data.sentences.find(s=>!removed.includes(s.number)&&s.start<=at&&at<s.end);
   const duration=q.data.source_duration;
+  const localDraft=localImage&&localImage.sha===plan.plan_sha256&&localImage.revision===q.data.revision?localImage:null;
   return <section className="pipeline-settings synthetic-cut" aria-label="Демонстрационная нарезка предложений">
     <h2>Удаление предложений</h2>
     <p className="secondary">Отдельное тестовое видео без речи. Выбери соседние предложения. Нарезка сохраняется только в демонстрационном проекте.</p>
@@ -370,6 +377,7 @@ export function SyntheticCutPreview() {
         {graphic[6]===3&&<img src="/synthetic-graphic-image.png" alt="" style={{width:"100%",height:"100%",objectFit:"contain",display:"block"}}/>}
         {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
       </div>)}
+      {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
       {!error&&<div className="synthetic-preview-cue">{cue?.text??""}</div>}
     </div>
     <h3>Кадрирование</h3>
@@ -411,6 +419,20 @@ export function SyntheticCutPreview() {
     </div>)}
     <h3>Библиотека медиа</h3>
     <p className="secondary">Встроенные тестовые материалы. Личные файлы не загружаются.</p>
+    <details><summary>Примерить своё изображение локально</summary>
+      <LocalMediaShelf onPreviewImage={asset=>{
+        if(locked||!usable||plan.duration<0.1)return;
+        video.current?.pause();stopMusic();
+        const start=Math.max(0,Math.min(position,plan.duration-0.1));
+        move(start);
+        setLocalImage({asset,revision:q.data!.revision,sha:plan.plan_sha256,start,end:Math.min(plan.duration,start+1)});
+      }} onRemove={sha=>setLocalImage(old=>old?.asset.sha256===sha?null:old)} onClear={()=>setLocalImage(null)}/>
+      {localDraft&&<div>
+        <p role="status">Локальная примерка: {localDraft.asset.file.name} · {seconds(localDraft.start)} – {seconds(localDraft.end)}</p>
+        <p className="secondary">Черновик поверх тестового кадра, не часть манифеста или экспорта. Любая сохранённая правка монтажа сбрасывает примерку.</p>
+        <button type="button" onClick={()=>setLocalImage(null)}>Убрать локальную примерку</button>
+      </div>}
+    </details>
     <div className="media-catalog">
       {q.data.visual_assets.map(asset=>{
         const target=graphics.find(p=>p.graphic?.length===7&&p.graphic[6]===asset.number);
@@ -593,6 +615,8 @@ export function SyntheticCutPreview() {
     }}>{playing?"Пауза":"Смотреть нарезку"}</button>
     {error&&<p role="alert">Видео недоступно; план нарезки можно посмотреть без воспроизведения.</p>}
     <p className="secondary">Предпросмотр пропускает вырезанные интервалы на исходном видео. Стыки приблизительные, без финального рендера.</p>
+    <button type="button" disabled={busy||previewBusy||writeError} onClick={()=>goToRoute({name:"export"})}>Перейти к настройкам экспорта</button>
+    <p className="secondary">Переход открывает настройки и тесты устройства, не запускает экспорт этой ревизии.</p>
     {q.data.longform_review&&<details>
       <summary>Длинное видео: пример поиска дублей</summary>
       <p className="secondary">Отдельный синтетический текст без видео. Длительность исходника: {seconds(q.data.longform_review.source_duration_ms/1000)}. Ничего не удаляется автоматически.</p>
