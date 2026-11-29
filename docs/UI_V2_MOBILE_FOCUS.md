@@ -1,0 +1,3 @@
+# UI V2 mobile focus and timeline gestures
+
+Explicit app-fullscreen toggle, same editor instance (no plan reset), hidden global chrome, visualViewport height, safe-area padding, compact controls and collapsible sticky lower tools. Two-finger discrete 1/2/4 zoom on timeline only, with one-finger scroll and accessible +/- alternatives; no global browser zoom restriction. Small heights retain vertical scrolling, not guaranteed single viewport. Browser touch simulation verifies focus, sheet, gesture and unchanged revision. Physical iOS/Android, keyboard/landscape and ergonomics still require owner acceptance. No new media or backend operations.

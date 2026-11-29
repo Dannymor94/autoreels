@@ -8,6 +8,34 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
   const [zoom,setZoom]=useState(1);
   const scroll=useRef<HTMLDivElement>(null),clock=useRef<HTMLDivElement>(null);
   const duration=plan.duration;
+  // Native two-finger gesture, restricted to the timeline. One finger retains
+  // normal scrolling; +/- controls and browser zoom elsewhere remain available.
+  useEffect(()=>{
+    const box=scroll.current;if(!box)return;
+    let distance=0,used=false,suppressClick=false;
+    const gap=(e:TouchEvent)=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    const start=(e:TouchEvent)=>{
+      if(e.touches.length===1){distance=0;used=false;suppressClick=false;}
+      if(e.touches.length===2){distance=gap(e);used=false;suppressClick=true;if(e.cancelable)e.preventDefault();}
+    };
+    const move=(e:TouchEvent)=>{
+      if(e.touches.length!==2||distance<12)return;
+      if(e.cancelable)e.preventDefault();
+      if(used)return;
+      const ratio=gap(e)/distance;
+      if(ratio>=1.25||ratio<=0.8){used=true;setZoom(z=>ratio>=1.25?Math.min(4,z*2):Math.max(1,z/2));}
+    };
+    const end=(e:TouchEvent)=>{if(e.touches.length<2){distance=0;if(suppressClick&&e.cancelable)e.preventDefault();}};
+    const pointerDown=(e:PointerEvent)=>{if(e.pointerType!=="touch")suppressClick=false;};
+    const click=(e:MouseEvent)=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopPropagation();suppressClick=false;}};
+    box.addEventListener("touchstart",start,{passive:false});
+    box.addEventListener("touchmove",move,{passive:false});
+    box.addEventListener("touchend",end,{passive:false});
+    box.addEventListener("touchcancel",end,{passive:false});
+    box.addEventListener("pointerdown",pointerDown,true);
+    box.addEventListener("click",click,true);
+    return()=>{box.removeEventListener("touchstart",start);box.removeEventListener("touchmove",move);box.removeEventListener("touchend",end);box.removeEventListener("touchcancel",end);box.removeEventListener("pointerdown",pointerDown,true);box.removeEventListener("click",click,true);};
+  },[]);
   const text=outputTextSpans(plan,sentences);
   const videos=plan.windows.map((w,i)=>({start:w.output_start,end:w.output_end,label:"Фрагмент "+(i+1),key:String(i)}));
   const overlays=layers.map((l,i)=>({start:l[4]/1000,end:l[5]/1000,label:l[6]===4?"B-roll":l[6]===3?"Фото":"Графика",key:String(i)}));
