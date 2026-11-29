@@ -337,3 +337,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .editor-tool-panel [data-reorder-number] span { flex:1;min-width:0; }
   .editor-tool-panel [data-reorder-number] button { flex:0 0 auto;min-width:44px;padding:4px; }
 }
+
+/* Keep the transport beside the portrait preview on phones, with one full-width clock. */
+@media (max-width:700px){
+ .editor-stage { grid-template-columns:minmax(0,130px) minmax(0,1fr);align-items:center; }
+ .editor-preview-stage .synthetic-preview { width:min(100%,114px); }
+ .editor-transport { display:flex;flex-direction:column;align-items:stretch;gap:6px; }
+ .editor-stage>.cut-track-label,.editor-stage>.editor-timeline { grid-column:1 / -1; }
+ .timeline-video,.timeline-labels>div:nth-child(2) { height:46px!important; }
+ .timeline-video .timeline-block { min-height:40px;height:40px; }
+ .editor-command-actions { flex:1 1 100%; }
+ .editor-command-actions button { flex:1 1 0; }
+}

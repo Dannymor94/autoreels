@@ -329,7 +329,8 @@ export function SyntheticCutPreview() {
       onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}>Перейти к настройкам экспорта</button>
 
     </div>
-    <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":draft||graphicDraft||localDraft?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
+    <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":q.isFetching?"Проверяем ревизию…":draft||graphicDraft||localDraft?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
+    {(draft||graphicDraft||localDraft)&&<div><button type="button" disabled={locked} onClick={()=>{setDraft(null);setGraphicDraft(null);setGraphicError(false);setLocalImage(null);}}>Сбросить несохранённый черновик</button></div>}
     {busy&&<p role="status">Сохранение нарезки…</p>}
     {writeError&&<div role="alert">
       <p>Сохранение не подтверждено или ревизия изменилась.</p>
