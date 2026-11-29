@@ -7,7 +7,9 @@ import { LocalMediaShelf } from "./LocalMediaShelf";
 import { LocalImageOverlay } from "./LocalImageOverlay";
 import { SavedCutExport } from "./SavedCutExport";
 import { EditorTimeline } from "./EditorTimeline";
-import {persist,type EditorTool} from "../lib/persist";
+import {persist,type EditorTool,type EditingMode} from "../lib/persist";
+import {outputTextSpans} from "../lib/outputTextSpans";
+import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
 type Selection=components["schemas"]["CutSelectionEvent"];
@@ -65,6 +67,11 @@ export function SyntheticCutPreview() {
   const guard=useRef(false);
   const [position,setPosition]=useState(0);
   const [tool,setTool]=useState<EditorTool>(()=>persist.editorTool());
+  const [mode,setMode]=useState<EditingMode>(()=>persist.editingMode());
+  const [textOpen,setTextOpen]=useState(false);
+  const [modulesOpen,setModulesOpen]=useState(false);
+  const [dismissed,setDismissed]=useState<string[]>([]);
+  useEffect(()=>setDismissed([]),[q.data?.revision,q.data?.plan_sha256]);
   const [focusedWindow,setFocusedWindow]=useState<number|null>(null);
   function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);}
   useEffect(()=>setFocusedWindow(null),[q.data?.revision]);
@@ -317,6 +324,10 @@ export function SyntheticCutPreview() {
   const cue=q.data.sentences.find(s=>!removed.includes(s.number)&&s.start<=at&&at<s.end);
   const duration=q.data.source_duration;
   const localDraft=localImage&&localImage.sha===plan.plan_sha256&&localImage.revision===q.data.revision?localImage:null;
+  const textSpans=outputTextSpans(plan,q.data.sentences);
+  const textLocked=locked||!!plan.rates||!!plan.trim||!!graphicDraft||!!localDraft;
+  const proposalKey=(o:typeof q.data.insert_options[number])=>o.sentence+":"+o.asset_number+":"+o.start_ms+":"+o.end_ms;
+  const proposals=q.data.insert_options.filter(o=>!dismissed.includes(proposalKey(o)));
   return <section className="pipeline-settings synthetic-cut editor-shell" aria-label="Демонстрационная нарезка предложений">
     <div className="editor-command-bar"><div><h2>Монтаж видео</h2>
     <p className="secondary">Демо · встроенный исходник без речи.</p>
@@ -339,6 +350,13 @@ export function SyntheticCutPreview() {
     </div>}
     {q.isError&&<p role="alert">Нарезка недоступна. <button onClick={()=>void q.refetch()}>Обновить нарезку</button></p>}
     {q.data.revision>=100&&<p>Лимит демонстрационных ревизий достигнут.</p>}
+    <div className="editor-mode-bar">
+      <div role="group" aria-label="Режим монтажа" className="editor-mode-buttons">
+        {(["auto","manual"] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>{setMode(m);persist.setEditingMode(m);}}>{m==="auto"?"Автомонтаж":"Ручной монтаж"}</button>)}
+      </div>
+      <button type="button" className="editor-text-toggle" aria-pressed={textOpen} aria-controls="editor-text-panel" onClick={()=>setTextOpen(v=>!v)}>Работа с текстом</button>
+      <p className="secondary">{mode==="auto"?"Предложения можно принять вручную. Ничего не применяется само.":"Все ручные инструменты доступны; предложения скрыты."}</p>
+    </div>
     <div className="editor-workbench">
       <div className="editor-stage">
         <div className="editor-preview-stage">
@@ -398,6 +416,20 @@ export function SyntheticCutPreview() {
             onClick={()=>openTool(id)}>{label}</button>)}
         </div>
         <div className="editor-tool-content">
+          <section id="editor-text-panel" className="editor-text-panel" hidden={!textOpen} aria-label="Текст текущей нарезки">
+            <div className="v2-inline"><h3>Текст текущей нарезки</h3><span className="secondary">Ревизия {q.data.revision}</span></div>
+            <p className="secondary">Нажмите фразу для перехода. Удаление и возврат меняют видео; сначала выберите, затем сохраните.</p>
+            {textSpans.map(s=><div key={s.key} className="editor-text-row" data-active={position>=s.start&&position<s.end}>
+              <button type="button" className="editor-text-seek" aria-label={"Перейти к фразе: "+s.label} aria-current={position>=s.start&&position<s.end?"true":undefined} disabled={!usable}
+                onClick={()=>{video.current?.pause();stopMusic();move(s.start+Math.min(.02,(s.end-s.start)/2));}}><small>{seconds(s.start)}</small><strong>{s.label}</strong></button>
+              <button type="button" aria-label={(selected.includes(s.sentence)?"Снять удаление: ":"Отметить удаление: ")+s.label} aria-pressed={selected.includes(s.sentence)} disabled={textLocked} onClick={()=>toggle(s.sentence)}>{selected.includes(s.sentence)?"Вернуть":"Убрать"}</button>
+            </div>)}
+            {q.data.sentences.filter(s=>removed.includes(s.number)).map(s=><div key={"removed:"+s.number} className="editor-text-row removed-text"><span><small>Вырезано</small><strong>{s.text}</strong></span>
+              <button type="button" aria-label={"Вернуть вырезанную фразу: "+s.text} aria-pressed={!selected.includes(s.number)} disabled={textLocked} onClick={()=>toggle(s.number)}>{selected.includes(s.number)?"Вернуть":"Не возвращать"}</button></div>)}
+            {draft&&!candidate&&<p role="status">Такое сочетание пока недоступно для тестового плана.</p>}
+            <button type="button" className="v2-primary" disabled={textLocked||!candidate||equal(removed,selected)} onClick={()=>candidate&&changePlan(candidate)}>Сохранить правки текста и видео</button>
+            <p className="secondary">Исправление написания слов пока доступно в отдельной демонстрации ниже; здесь меняется только состав фрагментов.</p>
+          </section>
           <section className="editor-tool-panel" id="editor-panel-cut" hidden={tool!=="cut"} aria-label="Инструменты: Монтаж">
     <h3>Нарезка и порядок</h3>
     {focusedWindow!==null&&<p className="secondary">Выбран фрагмент {focusedWindow+1}</p>}
@@ -539,15 +571,21 @@ export function SyntheticCutPreview() {
     </>}
           </section>
           <section className="editor-tool-panel" id="editor-panel-visual" hidden={tool!=="visual"} aria-label="Инструменты: Слои">
+    {mode==="auto"&&<section className="editor-proposals" aria-label="Предложения вставок">
     <h3>Предложения вставок</h3>
     <p className="secondary">Фиксированные тестовые предложения, не результат ИИ. Интервал рассчитан по карте речи текущего монтажа.</p>
-    {!q.data.insert_options.length&&<p className="secondary">Нет совместимых предложений.</p>}
-    {q.data.insert_options.map(option=><div key={option.asset_number}>
+    {!proposals.length&&<p className="secondary">Нет совместимых предложений.</p>}
+    {proposals.map(option=><article className="v2-panel" key={proposalKey(option)}>
       <strong>{option.asset_number===3?"Фото":"B-roll"} · фраза {option.sentence}</strong>
       <p>{q.data!.sentences.find(s=>s.number===option.sentence)?.text} · {seconds(option.start_ms/1000)} – {seconds(option.end_ms/1000)}</p>
-      <button disabled={locked||!!graphicDraft} onClick={()=>void applyGraphic(option.graphic)}>
+      <div className="v2-inline"><button disabled={locked||!!graphicDraft||!!draft||!!localDraft} onClick={()=>void applyGraphic(option.graphic)}>
         Принять вставку · {option.asset_number===3?"PNG":"MP4"}</button>
-    </div>)}
+      <button type="button" disabled={locked||!!graphicDraft||!!draft||!!localDraft} onClick={()=>{setGraphicDraft([...option.graphic]);setGraphicError(false);}}>Настроить вставку</button>
+      <button type="button" disabled={locked} onClick={()=>setDismissed(old=>[...old,proposalKey(option)])}>Скрыть предложение</button></div>
+    </article>)}
+    {!!dismissed.length&&<button type="button" onClick={()=>setDismissed([])}>Показать скрытые предложения</button>}
+    <details onToggle={e=>setModulesOpen(e.currentTarget.open)}><summary>Настроить модули автомонтажа</summary>{modulesOpen&&<ModuleSettingsPanel/>}</details>
+    </section>}
     <h3>Библиотека медиа</h3>
     <p className="secondary">Встроенные тестовые материалы. Личные файлы не загружаются.</p>
     <details><summary>Примерить своё изображение локально</summary>

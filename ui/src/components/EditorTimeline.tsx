@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import type {CutDemoView,CutPreview} from "../api/client";
-type Span={start:number;end:number;label:string;key:string};
+import {outputTextSpans} from "../lib/outputTextSpans";
 type Props={plan:CutPreview;sentences:CutDemoView["sentences"];layers:number[][];position:number;selected:number|null;ready:boolean;onSelect:(index:number)=>void;onSeek:(time:number)=>void};
 const pct=(time:number,duration:number)=>Math.max(0,Math.min(100,time/duration*100));
 const fmt=(n:number)=>n.toFixed(2)+" с";
@@ -8,13 +8,7 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
   const [zoom,setZoom]=useState(1);
   const scroll=useRef<HTMLDivElement>(null),clock=useRef<HTMLDivElement>(null);
   const duration=plan.duration;
-  const text:Span[]=plan.windows.flatMap((w,i)=>sentences.flatMap(s=>{
-    if(plan.removed.includes(s.number))return [];
-    const start=Math.max(s.start,w.source_start),end=Math.min(s.end,w.source_end);
-    if(end<=start)return [];
-    const ratio=(w.output_end-w.output_start)/(w.source_end-w.source_start);
-    return [{start:w.output_start+(start-w.source_start)*ratio,end:w.output_start+(end-w.source_start)*ratio,label:s.text,key:i+":"+s.number}];
-  }));
+  const text=outputTextSpans(plan,sentences);
   const videos=plan.windows.map((w,i)=>({start:w.output_start,end:w.output_end,label:"Фрагмент "+(i+1),key:String(i)}));
   const overlays=layers.map((l,i)=>({start:l[4]/1000,end:l[5]/1000,label:l[6]===4?"B-roll":l[6]===3?"Фото":"Графика",key:String(i)}));
   const dip=(plan.dip_ms??0)/1000;

@@ -322,6 +322,27 @@ async function main() {
           await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
           console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
+          const modeGroup=cut.getByRole("group",{name:"Режим монтажа"});
+          const textToggle=cut.getByRole("button",{name:"Работа с текстом",exact:true});
+          const transcript=cut.getByRole("region",{name:"Текст текущей нарезки"});
+          const modeWrites=[];const modeObserve=req=>{if(!["GET","HEAD"].includes(req.method()))modeWrites.push(req.url());};
+          page.on("request",modeObserve);
+          try{
+            await textToggle.click();
+            await modeGroup.getByRole("button",{name:"Ручной монтаж",exact:true}).click();
+            await transcript.getByRole("button",{name:"Перейти к фразе: Продолжение.",exact:true}).click();
+            await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.22)<0.05);
+            await transcript.getByRole("button",{name:"Отметить удаление: Лишнее.",exact:true}).click();
+            await modeGroup.getByRole("button",{name:"Автомонтаж",exact:true}).click();
+            assert.equal(await transcript.getByRole("button",{name:"Снять удаление: Лишнее.",exact:true}).getAttribute("aria-pressed"),"true");
+            await transcript.getByRole("button",{name:"Снять удаление: Лишнее.",exact:true}).click();
+            await cut.getByRole("button",{name:"Сбросить несохранённый черновик",exact:true}).click();
+            await captureV2(page,"390-editor-text-mode");
+            await textToggle.click();
+            await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
+            assert.deepEqual(modeWrites,[]);
+          }finally{page.off("request",modeObserve);}
+          console.log("PASS independent mode and transcript seek, draft preserved, no writes");
           await cut.getByText("Длинное видео: пример поиска дублей",{exact:true}).click();
           await cut.getByText("Возможные повторы: 2",{exact:true}).waitFor();
           await cut.getByText("Повтор текста",{exact:true}).waitFor();
@@ -366,6 +387,11 @@ async function main() {
           await cut.getByText("Выбран фрагмент 2",{exact:true}).waitFor();
           await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.1)<0.08);
           await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
+          await textToggle.click();
+          await transcript.getByRole("button",{name:"Вернуть вырезанную фразу: Лишнее.",exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Продолжение.",exact:true}).click();
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.22)<0.05);
+          await textToggle.click();
           await captureV2(page,"390-editor-trimmed");
           console.log("PASS V2 fragment selection maps retained output to source after cut");
           await cut.getByRole("button",{name:"Перейти к настройкам экспорта",exact:true}).click();
