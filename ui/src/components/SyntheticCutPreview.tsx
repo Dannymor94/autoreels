@@ -49,7 +49,7 @@ function BrollPreview({time,playing}:{time:number;playing:boolean}) {
 
 export function SyntheticCutPreview() {
   const qc=useQueryClient();
-  const q=useQuery({queryKey,queryFn:api.syntheticCut,retry:false,
+  const q=useQuery({queryKey,queryFn:()=>api.syntheticCut(),retry:false,
     refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [draft,setDraft]=useState<number[]|null>(null);
   const removed=q.data?.current_removed??[];

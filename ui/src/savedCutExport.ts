@@ -59,6 +59,14 @@ function waitVideo(video:HTMLVideoElement,event:string,signal:AbortSignal,action
     try{action();}catch{bad();}
   });
 }
+export function abortable<T>(work:Promise<T>,signal:AbortSignal):Promise<T>{
+  return new Promise((resolve,reject)=>{
+    const cleanup=()=>signal.removeEventListener("abort",stop);
+    const stop=()=>{cleanup();reject(Error("Экспорт отменён или превышен лимит времени."));};
+    work.then(value=>{cleanup();resolve(value);},error=>{cleanup();reject(error);});
+    if(signal.aborted)stop();else signal.addEventListener("abort",stop,{once:true});
+  });
+}
 export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onProgress:(done:number)=>void):Promise<Blob>{
   if(!isSecureContext||typeof VideoEncoder==="undefined"||typeof VideoDecoder==="undefined"||typeof VideoFrame==="undefined")
     throw Error("Локальный H.264 недоступен в этом браузере.");
@@ -75,7 +83,7 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
     live();
     const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas недоступен.");
     const config:VideoEncoderConfig={codec:"avc1.42001f",width:W,height:H,framerate:FPS,bitrate:250000,latencyMode:"realtime",avc:{format:"avc"}};
-    const supported=await VideoEncoder.isConfigSupported(config);live();
+    const supported=await abortable(VideoEncoder.isConfigSupported(config),controller.signal);live();
     if(!supported.supported)throw Error("Кодирование H.264 не поддерживается.");
     await waitVideo(video,"loadeddata",controller.signal,()=>{video.src="/synthetic-editor-preview.mp4";video.load();});
     live();
@@ -102,14 +110,14 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
       }
       const vf=new VideoFrame(canvas,{timestamp:stamps[i],duration:Math.round((i+1)*1e6/FPS)-stamps[i]});
       try{encoder.encode(vf,{keyFrame:i===0||frame.window!==plan.frames[i-1].window});}finally{vf.close();}
-      if(encoder.encodeQueueSize>8)await encoder.flush();
+      if(encoder.encodeQueueSize>8)await abortable(encoder.flush(),controller.signal);
       if((i+1)%10===0||i+1===plan.frames.length)onProgress(i+1);
     }
-    await encoder.flush();live();
+    await abortable(encoder.flush(),controller.signal);live();
     if(codecError||!description||chunks.length!==stamps.length||chunks.some((c,i)=>c.timestamp!==stamps[i]))
       throw Error("Неподдерживаемый порядок H.264.");
     const dc=description;
-    const decSupport=await VideoDecoder.isConfigSupported(dc);live();
+    const decSupport=await abortable(VideoDecoder.isConfigSupported(dc),controller.signal);live();
     if(!decSupport.supported||!dc.description)throw Error("Проверка H.264 недоступна.");
     const seen=new Set<number>();
     decoder=new VideoDecoder({output:frame=>{
@@ -120,7 +128,7 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
     },error:()=>{codecError=true;}});
     decoder.configure(dc);
     for(const c of chunks)decoder.decode(c);
-    await decoder.flush();live();
+    await abortable(decoder.flush(),controller.signal);live();
     if(codecError||seen.size!==stamps.length)throw Error("Проверка выходных кадров не пройдена.");
     const raw=dc.description;
     const avcc=ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):new Uint8Array(raw);

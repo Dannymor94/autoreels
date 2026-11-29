@@ -307,6 +307,14 @@ async function main() {
             assert.equal(stream.width,96);assert.equal(stream.height,160);
             assert.ok(Math.abs(Number(stream.duration)-1.8)<0.001);
             cutExec("ffmpeg",["-v","error","-xerror","-i",output,"-f","null","-"]);
+            const source=cutPath.join(__dirname,"../public/synthetic-editor-preview.mp4");
+            const pixel=(file,t)=>cutExec("ffmpeg",["-v","error","-ss",String(t),"-i",file,"-frames:v","1","-vf","crop=32:32:32:48,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","-threads","1","-"]);
+            const distance=(a,b)=>{assert.equal(a.length,3);assert.equal(b.length,3);return Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);};
+            const first=pixel(source,0.3),middle=pixel(source,1.3),last=pixel(source,2.4);
+            assert.ok(distance(first,middle)>80&&distance(last,middle)>80,"source fragments distinguishable");
+            assert.ok(distance(pixel(output,0.3),first)<45,"first retained color");
+            assert.ok(distance(pixel(output,1.2),last)<45,"last retained color");
+            console.log("PASS saved cut retained source colors, omitted middle");
             console.log("PASS saved revision 1 local MP4, 54 decoded frames, 1.8s");
           }finally{cutFs.rmSync(cutTemp,{recursive:true,force:true});}
           await cut.getByRole("button",{name:"Смотреть нарезку",exact:true}).click();

@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {api,type CutDemoView} from "../api/client";
-import {savedCutPlan,renderSavedCut,type CutExportPlan} from "../savedCutExport";
+import {abortable,savedCutPlan,renderSavedCut,type CutExportPlan} from "../savedCutExport";
 
 export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolean}){
   let plan:CutExportPlan|undefined,reason="";
@@ -15,14 +15,15 @@ export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolea
     if(!plan||disabled||current.current)return;
     const expected=plan,controller=new AbortController();current.current=controller;
     setBusy(true);setDone(0);setFile(null);setMessage("");
+    const timer=setTimeout(()=>controller.abort(),35000);
     try{
-      if(!same(await api.syntheticCut(),expected))throw Error("Ревизия изменилась. Обновите редактор.");
-      if(controller.signal.aborted)return;
+      if(!same(await abortable(api.syntheticCut(controller.signal),controller.signal),expected))throw Error("Ревизия изменилась. Обновите редактор.");
+      if(controller.signal.aborted)throw Error("Экспорт отменён.");
       const mp4=await renderSavedCut(expected,controller.signal,n=>{if(alive.current)setDone(n);});
-      if(!same(await api.syntheticCut(),expected))throw Error("Ревизия изменилась во время экспорта. Результат отброшен.");
+      if(!same(await abortable(api.syntheticCut(controller.signal),controller.signal),expected))throw Error("Ревизия изменилась во время экспорта. Результат отброшен.");
       if(alive.current&&!controller.signal.aborted){setFile(mp4);setMessage("Тестовый MP4 сформирован.");}
     }catch(e){if(alive.current)setMessage(controller.signal.aborted?"Экспорт отменён.":e instanceof Error?e.message:"Экспорт не выполнен.");}
-    finally{current.current=null;if(alive.current)setBusy(false);}
+    finally{clearTimeout(timer);current.current=null;if(alive.current)setBusy(false);}
   }
   return <section aria-label="Экспорт сохранённой тестовой нарезки">
     <h3>Локальный экспорт тестовой нарезки</h3>
