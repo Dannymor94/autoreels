@@ -14,6 +14,13 @@ const clips = [clip("r01"), clip("r01", "_gate/variant_b"), clip("r02")];
 // No owner media and no new runtime asset.
 const fixture = Buffer.from("AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMxbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlx0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAACAAAAAwAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAHUbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABf21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAT9zdGJsAAAAv3N0c2QAAAAAAAAAAQAAAK9hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAACAAMABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANWF2Y0MBZAAK/+EAGGdkAAqs2UnsBEAAAAMAQAAAAwEDxIllgAEABmjr48siwP34+AAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAABSAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAAgAAIAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAAAgAAAAEAAAAcc3RzegAAAAAAAAAAAAAAAgAAABwAAAANAAAAFHN0Y28AAAAAAAAAAQAAA2EAAABhdWR0YQAAAFltZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYxLjcuMTAzAAAACGZyZWUAAAAxbWRhdAAAABhliIQAFP/+98dPwKbq3CLLnEkAf2UdKeEAAAAJQZohbEEv/rVY", "base64");
 
+async function captureV2(page,name){
+  const dir=process.env.ARL_V2_SCREENSHOTS;
+  if(!dir)return;
+  const fs=require("node:fs"),path=require("node:path");
+  fs.mkdirSync(dir,{recursive:true});
+  await page.screenshot({path:path.join(dir,name+".png"),fullPage:true,animations:"disabled"});
+}
 async function layout(page, label) {
   const size = await page.evaluate(() => ({width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth}));
   assert.ok(size.scroll <= size.width + 1, label + ": page overflow " + JSON.stringify(size));
@@ -217,7 +224,7 @@ async function mock(page, mode = "normal") {
 async function main() {
   const browser = await chromium.launch({channel: "chrome", headless: true});
   try {
-    for (const width of [360, 390, 430, 1280]) {
+    for (const width of [360, 390, 430, 768, 1440]) {
       const ctx = await browser.newContext({viewport: {width, height: 850}, hasTouch: width < 701});
       try {
         const page = await ctx.newPage();
@@ -226,9 +233,44 @@ async function main() {
         await mock(page);
         await page.goto(base + "/#/");
         await page.locator(".source-row").first().waitFor();
+        await captureV2(page,width+"-projects-dark");
         assert.equal(await page.getByRole("button", {name: /Задания/}).isDisabled(), false);
-        assert.equal(await page.getByRole("button", {name: /Экспорт/}).isDisabled(), false);
+        assert.equal(await page.getByRole("button", {name: "Настройки",exact:true}).isDisabled(), false);
         if (width === 390) {
+          const theme=page.getByLabel("Тема оформления");
+          await theme.selectOption("light");assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
+          await captureV2(page,"390-projects-light");
+          await page.reload();await page.locator(".source-row").first().waitFor();assert.equal(await theme.inputValue(),"light");
+          await theme.selectOption("system");assert.equal(await page.locator("html").getAttribute("data-theme"),null);
+          await theme.selectOption("dark");
+          assert.equal(await page.getByRole("region",{name:"Демонстрационная нарезка предложений"}).count(),0);
+          await page.getByLabel("Поиск",{exact:true}).fill("Новый исходник");
+          await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
+          await page.getByLabel("Поиск",{exact:true}).fill("");
+          await page.getByLabel("Фильтр проектов").selectOption("ready");
+          await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
+          await page.getByLabel("Фильтр проектов").selectOption("all");
+          {
+          const wizardWrites=[];const observeWizard=req=>{if(!["GET","HEAD"].includes(req.method()))wizardWrites.push(req.url());};
+          page.on("request",observeWizard);
+          try{
+            await page.getByRole("button",{name:"Новый проект",exact:true}).click();
+            const wizard=page.getByRole("region",{name:"Создание проекта"});
+            await wizard.getByLabel("Выбрать видео",{exact:true}).setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
+            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
+            await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
+            await captureV2(page,"390-wizard-mode");
+            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
+            await wizard.getByText("Локальный черновик",{exact:true}).waitFor();
+            await captureV2(page,"390-wizard-draft");
+            assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
+            await wizard.getByRole("button",{name:"Закрыть черновик",exact:true}).click();
+            assert.deepEqual(wizardWrites,[]);
+          }finally{page.off("request",observeWizard);}
+          }
+          console.log("PASS V2 theme persistence, project search/filter, local wizard without writes");
+          await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
+          await page.waitForURL(/#\/editor$/);
           const demo=page.getByRole("region",{name:"Демонстрационный текстовый редактор"});
           await demo.locator("video").waitFor();
           await page.waitForFunction(()=>document.querySelector(".synthetic-preview-video")?.readyState>=1);
@@ -632,7 +674,7 @@ async function main() {
           await page.reload();
           await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
           console.log("PASS sequential synthetic batch, lost reply, same-ID retry, reload");
-          await page.getByRole("button",{name:/Экспорт/}).click();
+          await page.getByRole("button",{name:"Настройки",exact:true}).click();
           await page.getByRole("radio",{name:/На телефоне/}).waitFor();
           assert.equal(await page.getByRole("radio",{name:/Мой компьютер/}).isChecked(),false);
           await page.getByRole("radio",{name:/На телефоне/}).check();
@@ -803,7 +845,7 @@ async function main() {
         }
         await page.getByRole("button", {name: "L", exact: true}).click();
         await layout(page, width + " projects");
-        assert.equal(await page.getByText("Не обработан", {exact: true}).count(), 1);
+        assert.equal(await page.locator(".source-row").getByText("Не обработан", {exact: true}).count(), 1);
         assert.equal(await page.getByRole("button", {name: "Новый исходник", exact: true}).last().isDisabled(), true);
         const project = page.locator(".source-name button").first();
         if (width < 701) await project.tap(); else await project.click();

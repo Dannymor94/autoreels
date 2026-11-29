@@ -12,6 +12,7 @@ export interface Position {
 }
 
 export type ViewMode = "grid" | "list";
+export type ThemeMode="dark"|"light"|"system";
 
 /** Thumbnail scale for lists and grids. One setting for the whole app. */
 export type SizeMode = "s" | "m" | "l";
@@ -37,6 +38,9 @@ function write(key: string, value: unknown): void {
 }
 
 export const persist = {
+  theme: ():ThemeMode => {const t=read<ThemeMode>("arl.theme");return t==="light"||t==="system"?t:"dark";},
+  setTheme: (theme:ThemeMode) => write("arl.theme",theme),
+  applyTheme: (theme:ThemeMode) => {if(theme==="system")delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme;},
   lastRoute: () => read<string>(LAST_ROUTE),
   setLastRoute: (hash: string) => write(LAST_ROUTE, hash),
   view: (): ViewMode => (read<ViewMode>(VIEW) === "list" ? "list" : "grid"),

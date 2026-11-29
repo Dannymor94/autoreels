@@ -16,7 +16,7 @@ export function SizePicker({ value, onChange }: { value: SizeMode; onChange: (v:
             onClick={() => onChange(v)}
             aria-pressed={active}
             style={{
-              width: 30, height: 26, borderRadius: 6, cursor: "pointer", fontSize: 12,
+              width: 44, height: 44, borderRadius: 6, cursor: "pointer", fontSize: 12,
               background: "transparent", color: active ? "var(--accent)" : "var(--fg2)",
               border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
             }}

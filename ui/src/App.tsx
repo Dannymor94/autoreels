@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TopBar } from "./components/TopBar";
 import { Navigation } from "./components/Navigation";
@@ -7,11 +7,13 @@ import { Overview } from "./screens/Overview";
 import { Source } from "./screens/Source";
 import { ExportSetup } from "./screens/ExportSetup";
 import { Jobs } from "./screens/Jobs";
+import { DemoWorkspace } from "./screens/DemoWorkspace";
 import { persist } from "./lib/persist";
-import { formatRoute, navigate, useRoute } from "./lib/route";
+import { formatRoute, navigate, useRoute, type Route } from "./lib/route";
 import "./theme.css";
 
 const queryClient = new QueryClient();
+persist.applyTheme(persist.theme());
 
 // Opening the app without an address → go back to where the owner was.
 if (!location.hash || location.hash === "#") {
@@ -21,15 +23,18 @@ if (!location.hash || location.hash === "#") {
 
 function Router() {
   const route = useRoute();
-  useEffect(() => persist.setLastRoute(formatRoute(route)), [route]);
+  const lastReview=useRef<Extract<Route,{name:"review"}>|null>(null);
+  useEffect(()=>{persist.setLastRoute(formatRoute(route));if(route.name==="review")lastReview.current=route;},[route]);
 
   return (
     <div className="app-shell">
       <TopBar />
-      <Navigation route={route} />
+      <Navigation route={route} onEditor={()=>navigate(lastReview.current??{name:"editor"})} />
       <div className="app-content">
       {route.name === "export" && <ExportSetup key={formatRoute(route)} route={route} />}
       {route.name === "jobs" && <Jobs />}
+      {route.name === "settings" && <ExportSetup route={{name:"export"}} settings />}
+      {route.name === "editor" && <DemoWorkspace />}
       {route.name === "sources" && <Sources onSelect={(stem) => navigate({ name: "overview", stem })} />}
       {route.name === "overview" && (
         <Overview

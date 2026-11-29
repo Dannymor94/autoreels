@@ -1,40 +1,52 @@
+import {useState} from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api,type ProjectItem } from "../api/client";
 import { L } from "../labels";
 import { SourceRow } from "../components/SourceRow";
 import { SizePicker } from "../components/SizePicker";
-import { SyntheticEditor } from "../components/SyntheticEditor";
-import { SyntheticCutPreview } from "../components/SyntheticCutPreview";
-import { SIZES, useSize } from "../lib/size";
+import { ProjectWizard } from "../components/ProjectWizard";
+import { UiIcon } from "../components/UiIcon";
+import { SIZES,useSize } from "../lib/size";
+import { navigate } from "../lib/route";
 
-interface Props {
-  onSelect: (stem: string) => void;
-}
-
-export function Sources({ onSelect }: Props) {
-  const { data, isLoading, error } = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const [size, setSize] = useSize();
-
-  if (isLoading) return <p style={{ padding: 16 }}>{L.loading}</p>;
-  if (error) return <p style={{ padding: 16, color: "red" }}>{L.error}: {String(error)}</p>;
-
-
-  return (
-    <main className="workspace">
-      <div className="workspace-heading">
-        <div><h1>Проекты</h1><p className="secondary">Исходники, черновики и готовые клипы</p></div>
-        <div style={{ marginLeft: "auto" }}>
-          <SizePicker value={size} onChange={setSize} />
-        </div>
+export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
+  const q=useQuery({queryKey:["projects"],queryFn:api.projects,retry:false});
+  const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+  const [size,setSize]=useSize();
+  const [search,setSearch]=useState(""),[status,setStatus]=useState("all"),[sort,setSort]=useState("default"),[creating,setCreating]=useState(false);
+  const items=q.data??[];
+  const term=search.trim().toLocaleLowerCase("ru");
+  let visible=items.filter(s=>(status==="all"||s.status===status)&&(!term||[s.display_name??"",s.stem].some(v=>v.toLocaleLowerCase("ru").includes(term))));
+  if(sort==="name")visible=[...visible].sort((a,b)=>(a.display_name??a.stem).localeCompare(b.display_name??b.stem,"ru"));
+  if(sort==="clips")visible=[...visible].sort((a,b)=>b.clip_count-a.clip_count);
+  const ready=items.filter(x=>x.status==="ready").length;
+  return <main className="workspace project-home">
+    <div className="workspace-heading"><div><h1>Проекты</h1><p className="secondary">Продолжите монтаж или подготовьте новое видео</p></div>
+      <button type="button" className="v2-primary" aria-expanded={creating} onClick={()=>setCreating(v=>!v)}><UiIcon name="plus"/>{creating?"Закрыть создание":"Новый проект"}</button>
+    </div>
+    {creating&&<ProjectWizard onClose={()=>setCreating(false)}/>}
+    {q.isLoading&&<section className="v2-panel" role="status">Загрузка проектов…</section>}
+    {q.isError&&<section className="v2-panel" role="alert"><h2 className="v2-alert">Ошибка: не удалось загрузить проекты</h2><p className="secondary">Проверьте подключение к локальному серверу.</p><div><button className="v2-button" onClick={()=>void q.refetch()}>Повторить загрузку</button></div></section>}
+    {q.isSuccess&&<>
+      <section className="project-stats" aria-label="Сводка проектов">
+        <div className="project-stat"><strong>{items.length}</strong><span>Всего проектов</span></div>
+        <div className="project-stat"><strong>{ready}</strong><span>Есть ролики</span></div>
+        <div className="project-stat"><strong>{items.filter(s=>s.status==="unprocessed"||s.status==="draft").length}</strong><span>Не завершены</span></div>
+      </section>
+      <div className="project-toolbar">
+        <label>Поиск<input className="v2-input" value={search} maxLength={120} placeholder="Название проекта" onChange={e=>setSearch(e.target.value)}/></label>
+        <label>Статус<select className="v2-input" value={status} onChange={e=>setStatus(e.target.value)} aria-label="Фильтр проектов">
+          <option value="all">Все проекты</option>{(Object.entries({ready:"Есть ролики",unprocessed:"Не обработан",draft:"Черновик",failed:"Ошибка",empty:"Нет роликов",unknown:"Неясный статус"}) as [ProjectItem["status"],string][]).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+        </select></label>
+        <label>Сортировка<select className="v2-input" value={sort} onChange={e=>setSort(e.target.value)}>
+          <option value="default">По умолчанию</option><option value="name">По названию</option><option value="clips">По числу клипов</option></select></label>
+        <SizePicker value={size} onChange={setSize}/>
       </div>
-      <SyntheticEditor />
-      <SyntheticCutPreview />
-      {!data?.length && <p>{L.noSources}</p>}
-      <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: size === "s" ? 4 : 8 }}>
-        {(data ?? []).map((s) => (
-          <SourceRow key={s.stem} source={s} thumbH={SIZES[size].thumbH} onOpen={() => onSelect(s.stem)} />
-        ))}
-      </ul>
-    </main>
-  );
+      {!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите видео в мастере создания проекта или попробуйте деморедактор.</p></section>}
+      {!!items.length&&!visible.length&&<section className="v2-panel"><h2>Ничего не найдено</h2><div><button className="v2-button" onClick={()=>{setSearch("");setStatus("all");}}>Сбросить фильтры</button></div></section>}
+      <ul className="project-list">{visible.map(s=><SourceRow key={s.stem} source={s} thumbH={SIZES[size].thumbH} onOpen={()=>onSelect(s.stem)}/>)}</ul>
+    </>}
+    {demo.data?.enabled&&!demo.isError&&<section className="v2-panel demo-entry"><div><h2>Попробуйте редактор</h2><p className="secondary">Учебный проект: нарезка, текст, эффекты и локальный тестовый MP4. Реальные видео не используются.</p></div>
+      <button className="v2-button" onClick={()=>navigate({name:"editor"})}>Открыть деморедактор</button></section>}
+  </main>;
 }
