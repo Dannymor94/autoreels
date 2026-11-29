@@ -588,7 +588,10 @@ async function main() {
             // occupies the right side before its exclusive 500 ms end.
             const moved=pixel(13,72,36),after=pixel(16,72,36);
             assert.ok(moved.reduce((n,v,i)=>n+Math.abs(v-after[i]),0)>80,"moving image must alter right-side pixels");
-            assert.ok(blue(pixel(5,35,20)),"ordered blue solid layer");
+            // At frame 5 the moving PNG occludes this part of the blue solid.
+            // At frame 13 the PNG has moved right; x=36 is beyond the B-roll box
+            // (right edge 33.6) but within the blue solid (right edge 38.4).
+            assert.ok(blue(pixel(13,36,32)),"unoccluded ordered blue solid layer");
           });
           console.log("PASS saved stacked layer export, B-roll time, moving/scaling PNG and solid stacking");
 
