@@ -250,8 +250,9 @@ async function main() {
           await page.getByLabel("Фильтр проектов").selectOption("ready");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Фильтр проектов").selectOption("all");
-          const writes=[];const observe=req=>{if(!["GET","HEAD"].includes(req.method()))writes.push(req.url());};
-          page.on("request",observe);
+          {
+          const wizardWrites=[];const observeWizard=req=>{if(!["GET","HEAD"].includes(req.method()))wizardWrites.push(req.url());};
+          page.on("request",observeWizard);
           try{
             await page.getByRole("button",{name:"Новый проект",exact:true}).click();
             const wizard=page.getByRole("region",{name:"Создание проекта"});
@@ -264,8 +265,9 @@ async function main() {
             await captureV2(page,"390-wizard-draft");
             assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
             await wizard.getByRole("button",{name:"Закрыть черновик",exact:true}).click();
-            assert.deepEqual(writes,[]);
-          }finally{page.off("request",observe);}
+            assert.deepEqual(wizardWrites,[]);
+          }finally{page.off("request",observeWizard);}
+          }
           console.log("PASS V2 theme persistence, project search/filter, local wizard without writes");
           await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
           await page.waitForURL(/#\/editor$/);
