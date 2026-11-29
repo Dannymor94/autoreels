@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { L } from "../labels";
@@ -91,6 +91,7 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
       if (play) v.play().catch(() => {});
       return;
     }
+    v?.pause();
     setComparing(false);
     pending.current = { t: 0, play };
     setLoadedVersion(null);
@@ -103,6 +104,7 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
     setComparing(false);
     const v = video.current;
     pending.current = { t: v?.currentTime ?? 0, play: v ? !v.paused : false };
+    v?.pause();
     setLoadedVersion(null);
     setVariant(next);
   }
@@ -135,7 +137,8 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
   }
   useHotkeys(onAction);
 
-  function onLoaded() {
+  function onLoaded(event:SyntheticEvent<HTMLVideoElement>) {
+    if(event.currentTarget!==video.current)return;
     setLoadedVersion(mediaUrl);
     const v = video.current;
     const p = pending.current;
@@ -145,7 +148,8 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
     if (p.play) v.play().catch(() => {});
   }
 
-  function onTime() {
+  function onTime(event:SyntheticEvent<HTMLVideoElement>) {
+    if(event.currentTarget!==video.current)return;
     const v = video.current;
     if (!v || !clip) return;
     const now = Date.now();
@@ -167,13 +171,18 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
   if (!groups.length) return <p style={{ padding: 16 }}>{L.noClips}</p>;
 
   return (
-    <main className="workspace">
+    <main className="workspace review-workspace">
       <div className="workspace-heading review-heading">
         <button onClick={onBack} style={{ cursor: "pointer", background: "none", border: "none", color: "var(--accent)" }}>
           {L.backToOverview}
         </button>
         <h2>{stem}</h2>
         <span style={{ marginLeft: "auto", color: "var(--fg2)", fontSize: 13 }}>{L.helpHint}</span>
+        <div className="review-clip-switch" role="group" aria-label="Переключение клипов">
+          <button className="v2-button" disabled={!clip||groups[0]?.clip===clip} onClick={()=>step(-1)}>← Предыдущий</button>
+          <span className="secondary">{Math.max(0,groups.findIndex(g=>g.clip===clip)+1)} / {groups.length}</span>
+          <button className="v2-button" disabled={!clip||groups[groups.length-1]?.clip===clip} onClick={()=>step(1)}>Следующий →</button>
+        </div>
       </div>
 
       <div className="review-layout">
@@ -183,7 +192,7 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
               <VariantTabs variants={group.variants} current={variant} onPick={switchVariant} />
               {group.variants.length > 1 && !comparing && <button className="compare-open" onClick={() => { video.current?.pause(); setComparing(true); }}>Сравнить варианты</button>}
               {comparing && group.variants.length > 1 && <ComparisonPanel key={group.clip + variant} stem={stem} clip={group.clip} variants={group.variants} active={variant} onClose={() => setComparing(false)} />}
-              <div hidden={comparing}>
+              <div key={JSON.stringify([group.clip,variant])} hidden={comparing}>
               {review.isLoading && <p role="status">Проверка версии видео…</p>}
               {review.isError && <p role="alert">Версия недоступна. <button onClick={refreshReview}>Повторить</button></p>}
               {state && mediaUrl && (

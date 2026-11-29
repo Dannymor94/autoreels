@@ -13,6 +13,7 @@ export interface Position {
 
 export type ViewMode = "grid" | "list";
 export type ThemeMode="dark"|"light"|"system";
+export type EditorTool="cut"|"frame"|"sound"|"visual"|"transition"|"history"|"export";
 
 /** Thumbnail scale for lists and grids. One setting for the whole app. */
 export type SizeMode = "s" | "m" | "l";
@@ -38,6 +39,8 @@ function write(key: string, value: unknown): void {
 }
 
 export const persist = {
+  editorTool: ():EditorTool => {const t=read<EditorTool>("arl.editorTool");return t&&["cut","frame","sound","visual","transition","history","export"].includes(t)?t:"cut";},
+  setEditorTool: (tool:EditorTool) => write("arl.editorTool",tool),
   theme: ():ThemeMode => {const t=read<ThemeMode>("arl.theme");return t==="light"||t==="system"?t:"dark";},
   setTheme: (theme:ThemeMode) => write("arl.theme",theme),
   applyTheme: (theme:ThemeMode) => {if(theme==="system")delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme;},

@@ -271,14 +271,16 @@ async function main() {
           console.log("PASS V2 theme persistence, project search/filter, local wizard without writes");
           await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
           await page.waitForURL(/#\/editor$/);
+          const textDemo=page.getByText("Текст · отдельная демонстрация",{exact:true});
+          await textDemo.click();
           const demo=page.getByRole("region",{name:"Демонстрационный текстовый редактор"});
           await demo.locator("video").waitFor();
-          await page.waitForFunction(()=>document.querySelector(".synthetic-preview-video")?.readyState>=1);
+          await page.waitForFunction(()=>document.querySelector(".synthetic-editor .synthetic-preview-video")?.readyState>=1);
           await demo.getByRole("button",{name:"друзья!",exact:true}).click();
-          await page.waitForFunction(()=>Math.abs(document.querySelector(".synthetic-preview-video")?.currentTime-1.02)<0.08);
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".synthetic-editor .synthetic-preview-video")?.currentTime-1.02)<0.08);
           await demo.getByLabel("Текущий субтитр демо").getByText("друзья!",{exact:true}).waitFor();
           await demo.getByRole("button",{name:"Превет",exact:true}).click();
-          await page.waitForFunction(()=>Math.abs(document.querySelector(".synthetic-preview-video")?.currentTime-0.12)<0.08);
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".synthetic-editor .synthetic-preview-video")?.currentTime-0.12)<0.08);
           await demo.getByLabel("Исправить написание").fill("Привет");
           await demo.getByRole("button",{name:"Сохранить слово",exact:true}).click();
           await demo.getByRole("button",{name:"Привет",exact:true}).waitFor();
@@ -288,13 +290,38 @@ async function main() {
           await demo.getByRole("button",{name:"Повторить правку",exact:true}).click();
           await demo.getByRole("button",{name:"Привет",exact:true}).waitFor();
           await page.reload();
+          await textDemo.click();
           await demo.getByRole("button",{name:"Привет",exact:true}).waitFor();
           await demo.getByText("История правок (3)",{exact:true}).click();
           await demo.getByText("#3 · Повтор: Превет → Привет",{exact:true}).waitFor();
           await layout(page,"390 synthetic editor");
           console.log("PASS synthetic editor word seek, corrected cue, undo/redo, reload and history");
+          await textDemo.click();
           const cut=page.getByRole("region",{name:"Демонстрационная нарезка предложений"});
+          const tool=async name=>cut.getByRole("group",{name:"Инструменты монтажа"}).getByRole("button",{name,exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.readyState>=1);
+          await tool("Монтаж");
+          const timeline=cut.getByRole("region",{name:"Многодорожечный таймлайн"});
+          const tlClock=timeline.locator(".timeline-clock");
+          assert.equal(await timeline.locator("[data-track]").count(),5);
+          const trackWidths=await timeline.locator("[data-track]").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().width));
+          assert.ok(trackWidths.every(w=>Math.abs(w-trackWidths[0])<0.5));
+          await timeline.getByRole("button",{name:"Увеличить масштаб таймлайна",exact:true}).click();
+          assert.equal(await tlClock.getAttribute("data-zoom"),"2");
+          assert.equal(await timeline.getByRole("button",{name:/Выбрать фрагмент .* на таймлайне/}).count(),1);
+          await timeline.getByRole("button",{name:"Уменьшить масштаб таймлайна",exact:true}).click();
+          await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.08);
+          await captureV2(page,"390-editor-workbench");
+          await page.evaluate(()=>window.scrollTo(0,0));
+          if(process.env.ARL_V2_SCREENSHOTS)await page.screenshot({path:require("node:path").join(process.env.ARL_V2_SCREENSHOTS,"390-editor-viewport.png"),animations:"disabled"});
+          const tabSizes=await cut.getByRole("group",{name:"Инструменты монтажа"}).getByRole("button").evaluateAll(bs=>bs.map(b=>b.getBoundingClientRect().height));
+          assert.ok(tabSizes.every(h=>h>=44),"mobile tool buttons at least 44 px");
+          await cut.getByRole("button",{name:"На 0,1 секунды вперёд",exact:true}).click();
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
+          await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
           await cut.getByText("Длинное видео: пример поиска дублей",{exact:true}).click();
           await cut.getByText("Возможные повторы: 2",{exact:true}).waitFor();
           await cut.getByText("Повтор текста",{exact:true}).waitFor();
@@ -308,6 +335,7 @@ async function main() {
           assert.equal(await cut.getByRole("checkbox",{name:"Убрать фразу 2",exact:true}).isChecked(),false);
           await cut.getByText("Длинное видео: пример поиска дублей",{exact:true}).click();
           await cut.getByText("Ревизия нарезки: 0",{exact:true}).waitFor();
+          await tool("Слои");
           await cut.getByText("Примерить своё изображение локально",{exact:true}).click();
           const localShelf=cut.getByRole("region",{name:"Локальная библиотека медиа"});
           const localPng=require("node:fs").readFileSync(require("node:path").join(__dirname,"../public/synthetic-graphic-image.png"));
@@ -328,11 +356,18 @@ async function main() {
             await overlay.waitFor({state:"visible"});
             assert.deepEqual(localWrites,[]);
           }finally{page.off("request",onLocalWrite);}
+          await tool("Монтаж");
           await cut.getByRole("button",{name:"Лишнее.",exact:true}).click();
           await cut.getByRole("button",{name:"Убрать выбранное",exact:true}).click();
           await cut.getByText("1.80 с · убрано 1.20 с",{exact:true}).waitFor();
           assert.equal(await cut.getByTestId("local-image-overlay").count(),0);
           console.log("PASS browser-local PNG trial, output clock, no upload, revision invalidation");
+          await timeline.getByRole("button",{name:"Выбрать фрагмент 2 на таймлайне",exact:true}).click();
+          await cut.getByText("Выбран фрагмент 2",{exact:true}).waitFor();
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.1)<0.08);
+          await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
+          await captureV2(page,"390-editor-trimmed");
+          console.log("PASS V2 fragment selection maps retained output to source after cut");
           await cut.getByRole("button",{name:"Перейти к настройкам экспорта",exact:true}).click();
           const boundCut=page.getByRole("region",{name:"Выбранный демонстрационный монтаж"});
           await boundCut.getByText("Запрошена ревизия: 1",{exact:true}).waitFor();
@@ -384,8 +419,10 @@ async function main() {
           await cut.getByText("3.00 с · убрано 0.00 с",{exact:true}).waitFor();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.08);
           await layout(page,"390 cut timeline");
+          await tool("История");
           await cut.getByText("История нарезки (2)",{exact:true}).click();
           await cut.getByText("#2 · Исходное восстановлено",{exact:true}).waitFor();
+          await tool("Монтаж");
           console.log("PASS synthetic sentence cut persistence, playback skip, restore, history and timeline");
           // A backward jump must follow output order, not source time.
           await cut.getByRole("button",{name:"Выше: Продолжение.",exact:true}).click();
@@ -458,6 +495,7 @@ async function main() {
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.playbackRate===1);
           await layout(page,"390 speed controls");
           console.log("PASS synthetic speed control, reload, playbackRate and reset");
+          await tool("Кадр");
           const framing=cut.getByRole("combobox",{name:"Кадрирование",exact:true});
           await framing.selectOption("1");
           await cut.getByText("Ревизия нарезки: 14",{exact:true}).waitFor();
@@ -476,6 +514,7 @@ async function main() {
           assert.equal(await cut.getByRole("button",{name:"Повторить монтаж",exact:true}).isDisabled(),true);
           await layout(page,"390 framing and history");
           console.log("PASS synthetic framing preview, reload, undo and redo");
+          await tool("Звук");
           const music=cut.getByRole("combobox",{name:"Фоновый звук",exact:true});
           assert.deepEqual(await music.locator("option").allTextContents(),["Без фонового звука","Tone A","Tone B"]);
           await cut.getByText("Библиотека звуков (2)",{exact:true}).click();
@@ -505,8 +544,10 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 21",{exact:true}).waitFor();
           await layout(page,"390 music controls");
           console.log("PASS synthetic soundtrack selection, synchronized preview, pause, volume, reload, undo and removal");
+          await tool("Монтаж");
           await cut.getByRole("button",{name:"Выше: Продолжение.",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 22",{exact:true}).waitFor();
+          await tool("Переходы");
           const transition=cut.getByRole("combobox",{name:"Переход на стыках",exact:true});
           await transition.selectOption("200");
           await cut.getByText("Ревизия нарезки: 23",{exact:true}).waitFor();
@@ -522,6 +563,7 @@ async function main() {
           });
           await page.waitForFunction(()=>Number(document.querySelector(".cut-dip-overlay")?.style.opacity)>0.9);
           async function checkEffectExport(revision,check){
+            await tool("Экспорт");
             const region=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
             await region.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
             await region.getByText("Тестовый MP4 сформирован.",{exact:true}).waitFor({timeout:30000});
@@ -548,9 +590,11 @@ async function main() {
           console.log("PASS saved transition export, both sides of seam dark, unchanged duration");
           await cut.getByRole("button",{name:"Отменить монтаж",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 24",{exact:true}).waitFor();
+          await tool("Переходы");
           assert.equal(await transition.inputValue(),"0");
           await layout(page,"390 transition controls");
           console.log("PASS synthetic dip controls, preview, reload and undo");
+          await tool("Слои");
           const graphic=cut.getByRole("combobox",{name:"Графический слой",exact:true});
           await graphic.selectOption("[10,10,20,20,0,500,1]");
           await cut.getByText("Ревизия нарезки: 25",{exact:true}).waitFor();
@@ -652,6 +696,8 @@ async function main() {
             assert.ok(blue(pixel(13,36,32)),"unoccluded ordered blue solid layer");
           });
           console.log("PASS saved stacked layer export, B-roll time, moving/scaling PNG and solid stacking");
+          await tool("Слои");
+          await captureV2(page,"390-editor-layers");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
@@ -845,6 +891,15 @@ async function main() {
         }
         await page.getByRole("button", {name: "L", exact: true}).click();
         await layout(page, width + " projects");
+        if(width===1440){
+          await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
+          await page.getByRole("region",{name:"Многодорожечный таймлайн"}).waitFor();
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.readyState>=1);
+          await layout(page,"1440 editor");
+          await captureV2(page,"1440-editor-workbench");
+          await page.getByRole("button",{name:"Проекты",exact:true}).click();
+          await page.locator(".source-row").first().waitFor();
+        }
         assert.equal(await page.locator(".source-row").getByText("Не обработан", {exact: true}).count(), 1);
         assert.equal(await page.getByRole("button", {name: "Новый исходник", exact: true}).last().isDisabled(), true);
         const project = page.locator(".source-name button").first();
@@ -864,6 +919,14 @@ async function main() {
           await layout(page,"390 text plan");
           await page.getByRole("button",{name:"Скрыть текст плана",exact:true}).click();
           console.log("PASS revision-bound text plan, repeated hook occurrence and mobile layout");
+          await page.getByRole("button",{name:"Следующий →",exact:true}).click();
+          await page.waitForURL(/\/r02/);
+          await page.locator('video.review-video[src^="/api/media/DEMO/r02?"]').waitFor();
+          await page.getByRole("button",{name:"← Предыдущий",exact:true}).click();
+          await page.waitForURL(/\/r01/);
+          await page.locator('video.review-video[src^="/api/media/DEMO/r01?"]').waitFor();
+          await page.locator('video.review-video[src^="/api/media/DEMO/r02?"]').waitFor({state:"detached"});
+          console.log("PASS V2 previous/next clip and exact media identity");
           await page.getByLabel("Комментарий (необязательно)").fill("Синтетическая оценка");
           await page.getByRole("button", {name: "Оставить", exact: true}).click();
           await page.getByText("Сохранено: Оставить", {exact:true}).waitFor();

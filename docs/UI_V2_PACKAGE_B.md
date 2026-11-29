@@ -1,0 +1,5 @@
+# UI V2 — пакет B
+
+V2-201–207: synthetic editor workbench with persistent preview and transport, shared output-time clock for video, transcript intersections, soundtrack, visual layers and transitions, zoom and scroll, segment selection/seek, context inspector, visible saved/draft status, undo/redo and exact revision export. Existing typed operations and API reused unchanged. Review screen has explicit previous/next clip controls; real project remains review-only. Separate word-editor demo is explicitly a different plan, not merged into cut revision. Existing synthetic boundaries and reorder (pointer and arrow) reused; no new timeline editing contract. Browser acceptance tests at 390/1440, existing all-width layout and saved MP4 regressions. Native pinch/physical phone acceptance and fully unified real project editing remain pending; no real media, dependencies or backend changes.
+
+Mobile refinement: larger portrait preview, 44px tool buttons in two rows, no tool-strip horizontal scrolling, fine +/- 0.1s seek buttons, and a real 390px viewport screenshot. The editor remains scrollable; true fixed mobile workbench and physical gesture acceptance are separate.

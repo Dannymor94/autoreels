@@ -6,6 +6,8 @@ import { WholeSourceControls } from "./WholeSourceControls";
 import { LocalMediaShelf } from "./LocalMediaShelf";
 import { LocalImageOverlay } from "./LocalImageOverlay";
 import { SavedCutExport } from "./SavedCutExport";
+import { EditorTimeline } from "./EditorTimeline";
+import {persist,type EditorTool} from "../lib/persist";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
 type Selection=components["schemas"]["CutSelectionEvent"];
@@ -62,6 +64,10 @@ export function SyntheticCutPreview() {
   const pending=useRef<CutCommand|null>(null);
   const guard=useRef(false);
   const [position,setPosition]=useState(0);
+  const [tool,setTool]=useState<EditorTool>(()=>persist.editorTool());
+  const [focusedWindow,setFocusedWindow]=useState<number|null>(null);
+  function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);}
+  useEffect(()=>setFocusedWindow(null),[q.data?.revision]);
   const [localImage,setLocalImage]=useState<{asset:SelectedMedia;revision:number;sha:string;start:number;end:number}|null>(null);
   const [ready,setReady]=useState(false);
   const [playing,setPlaying]=useState(false);
@@ -311,14 +317,90 @@ export function SyntheticCutPreview() {
   const cue=q.data.sentences.find(s=>!removed.includes(s.number)&&s.start<=at&&at<s.end);
   const duration=q.data.source_duration;
   const localDraft=localImage&&localImage.sha===plan.plan_sha256&&localImage.revision===q.data.revision?localImage:null;
-  return <section className="pipeline-settings synthetic-cut" aria-label="Демонстрационная нарезка предложений">
-    <h2>Удаление предложений</h2>
-    <p className="secondary">Отдельное тестовое видео без речи. Выбери соседние предложения. Нарезка сохраняется только в демонстрационном проекте.</p>
-    <p>Ревизия нарезки: {q.data.revision}</p>
-    <div className="synthetic-word-list">
+  return <section className="pipeline-settings synthetic-cut editor-shell" aria-label="Демонстрационная нарезка предложений">
+    <div className="editor-command-bar"><div><h2>Монтаж видео</h2>
+    <p className="secondary">Демо · встроенный исходник без речи.</p>
+    <p className="secondary">Ревизия нарезки: {q.data.revision}</p></div>
+    <div className="editor-command-actions synthetic-word-list">
       <button disabled={locked||undo.length<2} onClick={()=>navigate("undo")}>Отменить монтаж</button>
       <button disabled={locked||!redo.length} onClick={()=>navigate("redo")}>Повторить монтаж</button>
     </div>
+        <button className="v2-primary editor-export" type="button" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
+      onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}>Перейти к настройкам экспорта</button>
+
+    </div>
+    <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":q.isFetching?"Проверяем ревизию…":draft||graphicDraft||localDraft?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
+    {(draft||graphicDraft||localDraft)&&<div><button type="button" disabled={locked} onClick={()=>{setDraft(null);setGraphicDraft(null);setGraphicError(false);setLocalImage(null);}}>Сбросить несохранённый черновик</button></div>}
+    {busy&&<p role="status">Сохранение нарезки…</p>}
+    {writeError&&<div role="alert">
+      <p>Сохранение не подтверждено или ревизия изменилась.</p>
+      <button disabled={busy} onClick={()=>{if(pending.current)void send(pending.current);}}>Повторить нарезку</button>
+      <button disabled={busy} onClick={()=>{pending.current=null;setDraft(null);setWriteError(false);void q.refetch();}}>Обновить нарезку</button>
+    </div>}
+    {q.isError&&<p role="alert">Нарезка недоступна. <button onClick={()=>void q.refetch()}>Обновить нарезку</button></p>}
+    {q.data.revision>=100&&<p>Лимит демонстрационных ревизий достигнут.</p>}
+    <div className="editor-workbench">
+      <div className="editor-stage">
+        <div className="editor-preview-stage">
+    <div className="synthetic-preview framing-preview">
+      <video ref={video} className="cut-preview-video synthetic-preview-video" playsInline muted preload="metadata"
+        style={{width:96/cw*100+"%",height:160/ch*100+"%",left:-cx/cw*100+"%",top:-cy/ch*100+"%"}}
+        src="/synthetic-editor-preview.mp4" aria-label="Предпросмотр пробной нарезки"
+        onLoadedMetadata={()=>{const v=video.current;if(v&&Math.abs(v.duration-duration)<0.05){v.currentTime=sourceTime(plan,0);setReady(true);}else setError(true);}}
+        onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);if(audioMode.current==="montage")stopMusic();}}
+        onEnded={()=>{
+          const v=video.current,next=plan.windows[activeWindow.current+1];
+          if(v&&next){activeWindow.current++;v.playbackRate=rateAt(plan,activeWindow.current);v.currentTime=next.source_start;setPosition(next.output_start);
+            startMusic(plan,next.output_start,"montage");
+            void v.play().catch(()=>{stopMusic();setError(true);setPlaying(false);});}
+          else{stopMusic();setPlaying(false);setPosition(plan.duration);}
+        }}
+        onError={()=>{stopMusic();setError(true);setPlaying(false);}} />
+      {dip>0&&<div className="cut-dip-overlay" aria-hidden="true" style={{opacity}}/>}
+      {layers.map((graphic,i)=>position>=graphic[4]/1000&&position<graphic[5]/1000&&<div key={i} className="cut-graphic-overlay" aria-hidden="true"
+        style={{position:"absolute",left:layerPosition(graphic,0)+"%",top:layerPosition(graphic,1)+"%",width:layerSize(graphic,2)+"%",height:layerSize(graphic,3)+"%",background:graphic[6]>=3?"black":graphic[6]===1?"white":"blue",pointerEvents:"none"}}>
+        {graphic[6]===3&&<img src="/synthetic-graphic-image.png" alt="" style={{width:"100%",height:"100%",objectFit:"contain",display:"block"}}/>}
+        {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
+      </div>)}
+      {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
+      {!error&&<div className="synthetic-preview-cue">{cue?.text??""}</div>}
+    </div>
+        </div>
+        <div className="editor-transport">
+    <label>Позиция монтажа
+      <input type="range" min={0} max={plan.duration} step={0.01} value={position} disabled={!usable}
+        onChange={e=>{video.current?.pause();stopMusic();move(Number(e.target.value));}} />
+    </label>
+    <p className="secondary">Монтаж: {seconds(position)} / {seconds(plan.duration)}</p>
+    <div className="editor-step-controls" role="group" aria-label="Точная позиция монтажа">
+      <button type="button" aria-label="На 0,1 секунды назад" disabled={!usable||position<=0} onClick={()=>{video.current?.pause();stopMusic();move(position-0.1);}}>−0,1 с</button>
+      <button type="button" aria-label="На 0,1 секунды вперёд" disabled={!usable||position>=plan.duration} onClick={()=>{video.current?.pause();stopMusic();move(position+0.1);}}>+0,1 с</button>
+    </div>
+    <button disabled={!usable} onClick={()=>{
+      const v=video.current;if(!v)return;
+      if(!v.paused){v.pause();stopMusic();return;}
+      const start=position>=plan.duration-0.01?0:position;
+      if(start===0)move(0);
+      startMusic(plan,start,"montage");
+      void v.play().catch(()=>{stopMusic();setError(true);setPlaying(false);});
+    }}>{playing?"Пауза":"Смотреть нарезку"}</button>
+    {error&&<p role="alert">Видео недоступно; план нарезки можно посмотреть без воспроизведения.</p>}
+
+        </div>
+            <div className="cut-track-label"><strong>Монтаж</strong><span>{seconds(plan.duration)}{plan.rates?" · скорость изменена":" · убрано "+seconds(Math.max(0,baseline.duration-plan.duration))}</span></div>
+
+        <EditorTimeline plan={plan} sentences={q.data.sentences} layers={layers} position={position} selected={focusedWindow} ready={usable}
+          onSelect={index=>{setFocusedWindow(index);openTool("cut");}} onSeek={t=>{video.current?.pause();stopMusic();move(t);}}/>
+      </div>
+      <div className="editor-inspector">
+        <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
+          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Экспорт"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
+            onClick={()=>openTool(id)}>{label}</button>)}
+        </div>
+        <div className="editor-tool-content">
+          <section className="editor-tool-panel" id="editor-panel-cut" hidden={tool!=="cut"} aria-label="Инструменты: Монтаж">
+    <h3>Нарезка и порядок</h3>
+    {focusedWindow!==null&&<p className="secondary">Выбран фрагмент {focusedWindow+1}</p>}
     <div className="synthetic-word-list">
       {q.data.sentences.map(s=><button type="button" key={s.number}
         aria-pressed={selected.includes(s.number)} className={removed.includes(s.number)?"cut-removed":""}
@@ -350,37 +432,62 @@ export function SyntheticCutPreview() {
       })}
     </div>
     {!!selected.length&&!candidate&&<p role="status">Выбери один непрерывный диапазон, оставив хотя бы одно предложение.</p>}
-    {busy&&<p role="status">Сохранение нарезки…</p>}
-    {writeError&&<div role="alert">
-      <p>Сохранение не подтверждено или ревизия изменилась.</p>
-      <button disabled={busy} onClick={()=>{if(pending.current)void send(pending.current);}}>Повторить нарезку</button>
-      <button disabled={busy} onClick={()=>{pending.current=null;setDraft(null);setWriteError(false);void q.refetch();}}>Обновить нарезку</button>
-    </div>}
-    {q.isError&&<p role="alert">Нарезка недоступна. <button onClick={()=>void q.refetch()}>Обновить нарезку</button></p>}
-    {q.data.revision>=100&&<p>Лимит демонстрационных ревизий достигнут.</p>}
-    <div className="synthetic-preview framing-preview">
-      <video ref={video} className="cut-preview-video synthetic-preview-video" playsInline muted preload="metadata"
-        style={{width:96/cw*100+"%",height:160/ch*100+"%",left:-cx/cw*100+"%",top:-cy/ch*100+"%"}}
-        src="/synthetic-editor-preview.mp4" aria-label="Предпросмотр пробной нарезки"
-        onLoadedMetadata={()=>{const v=video.current;if(v&&Math.abs(v.duration-duration)<0.05){v.currentTime=sourceTime(plan,0);setReady(true);}else setError(true);}}
-        onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);if(audioMode.current==="montage")stopMusic();}}
-        onEnded={()=>{
-          const v=video.current,next=plan.windows[activeWindow.current+1];
-          if(v&&next){activeWindow.current++;v.playbackRate=rateAt(plan,activeWindow.current);v.currentTime=next.source_start;setPosition(next.output_start);
-            startMusic(plan,next.output_start,"montage");
-            void v.play().catch(()=>{stopMusic();setError(true);setPlaying(false);});}
-          else{stopMusic();setPlaying(false);setPosition(plan.duration);}
-        }}
-        onError={()=>{stopMusic();setError(true);setPlaying(false);}} />
-      {dip>0&&<div className="cut-dip-overlay" aria-hidden="true" style={{opacity}}/>}
-      {layers.map((graphic,i)=>position>=graphic[4]/1000&&position<graphic[5]/1000&&<div key={i} className="cut-graphic-overlay" aria-hidden="true"
-        style={{position:"absolute",left:layerPosition(graphic,0)+"%",top:layerPosition(graphic,1)+"%",width:layerSize(graphic,2)+"%",height:layerSize(graphic,3)+"%",background:graphic[6]>=3?"black":graphic[6]===1?"white":"blue",pointerEvents:"none"}}>
-        {graphic[6]===3&&<img src="/synthetic-graphic-image.png" alt="" style={{width:"100%",height:"100%",objectFit:"contain",display:"block"}}/>}
-        {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
-      </div>)}
-      {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
-      {!error&&<div className="synthetic-preview-cue">{cue?.text??""}</div>}
+    <div className="cut-track-label"><strong>Исходник</strong><span>{seconds(duration)}</span></div>
+    <div className="cut-track" role="img" aria-label="Сохранённые участки исходного видео">
+      {plan.windows.map((w,i)=><span key={i} style={{left:(w.source_start/duration*100)+"%",width:((w.source_end-w.source_start)/duration*100)+"%"}}/>)}
     </div>
+    <h3>Границы фрагментов</h3>
+    <p className="secondary">Выбирай безопасные границы по карте речи. Пока можно изменять одну границу за раз; для другой границы, удаления или перестановки сначала сбрось это изменение.</p>
+    {plan.windows.map((w,index)=><div key={index} className={"synthetic-word-list trim-row"+(focusedWindow===index?" is-focused":"")}>
+      <strong>Фрагмент {index+1}</strong>
+      {[1,2].map(edge=>{
+        const options=edgeOptions(index,edge);
+        const active=plan.trim?.[0]===index&&plan.trim?.[1]===edge;
+        const label=(edge===1?"Начало":"Конец")+" фрагмента "+(index+1);
+        const original=untrimmed?.windows[index];
+        return <label key={edge}>{label}
+          <select aria-label={label} value={active?plan.plan_sha256:untrimmed?.plan_sha256??""}
+            disabled={locked||!!plan.rates||!untrimmed||!options.length||!!plan.trim&&!active}
+            onChange={e=>{const next=[untrimmed,...options].find(p=>p?.plan_sha256===e.target.value);if(next)changePlan(next);}}>
+            <option value={untrimmed?.plan_sha256??""}>{seconds((edge===1?original?.source_start:original?.source_end)??(edge===1?w.source_start:w.source_end))} · исходная</option>
+            {options.map(p=><option key={p.plan_sha256} value={p.plan_sha256}>{seconds(p.trim![2]/1000)}</option>)}
+          </select>
+        </label>;
+      })}
+    </div>)}
+    {plan.trim&&<button disabled={locked||!!plan.rates||!untrimmed} onClick={()=>untrimmed&&changePlan(untrimmed)}>Сбросить изменение границы</button>}
+    <h3>Скорость фрагментов</h3>
+    <p className="secondary">Скорость сохраняется вместе с монтажом. Для изменения границ, удаления или перестановки сначала сбрось скорость. Предпросмотр приблизительный.</p>
+    {plan.windows.map((_,index)=><label key={index}>Скорость фрагмента {index+1}
+      <select aria-label={"Скорость фрагмента "+(index+1)} value={plan.rates?.[index]??100}
+        disabled={locked||!normalSpeed||!q.data?.plans.some(p=>p.rates&&sameCrop(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&equal(p.trim??[],plan.trim??[]))}
+        onChange={e=>changeRate(index,Number(e.target.value))}>
+        {[50,100,200].map(n=>{
+          const rates=plan.rates?[...plan.rates]:plan.windows.map(()=>100);rates[index]=n;
+          const available=q.data?.plans.some(p=>sameCrop(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&
+            equal(p.trim??[],plan.trim??[])&&equal(p.rates??p.windows.map(()=>100),rates));
+          return <option key={n} value={n} disabled={!available}>{n/100}×</option>;
+        })}
+      </select>
+    </label>)}
+    {plan.rates&&<button disabled={locked||!normalSpeed} onClick={()=>normalSpeed&&changePlan(normalSpeed)}>Сбросить скорость</button>}
+    {q.data.longform_review&&<details>
+      <summary>Длинное видео: пример поиска дублей</summary>
+      <p className="secondary">Отдельный синтетический текст без видео. Длительность исходника: {seconds(q.data.longform_review.source_duration_ms/1000)}. Ничего не удаляется автоматически.</p>
+      <p>Возможные повторы: {q.data.longform_review.candidates.length}</p>
+      {q.data.longform_review.candidates.map(candidate=><div key={candidate.earlier+":"+candidate.later}>
+        <strong>{candidate.kind==="exact_text"?"Повтор текста":"Возможный повторный дубль"}</strong>
+        {[candidate.earlier,candidate.later].map(n=>{
+          const s=q.data?.longform_review?.sentences.find(item=>item.number===n);
+          return s?<p key={n}>#{n} · {seconds(s.start_ms/1000)} – {seconds(s.end_ms/1000)} · {s.text}</p>:null;
+        })}
+        <p className="secondary">Совпавших слов: {candidate.matched_tokens}. Проверь смысл обеих фраз перед удалением.</p>
+      </div>)}
+      <p className="secondary">Таймкоды транскрипта, не границы вырезания.</p>
+      <WholeSourceControls/>
+    </details>}
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-frame" hidden={tool!=="frame"} aria-label="Инструменты: Кадр">
     <h3>Кадрирование</h3>
     <label>Масштаб и положение кадра
       <select aria-label="Кадрирование" value={frameIndex} disabled={locked}
@@ -389,26 +496,49 @@ export function SyntheticCutPreview() {
       </select>
     </label>
     <p className="secondary">Настройка кадра сохраняет нарезку, порядок, границы и скорость. Субтитры остаются поверх кадра.</p>
-    <div className="cut-track-label"><strong>Исходник</strong><span>{seconds(duration)}</span></div>
-    <div className="cut-track" role="img" aria-label="Сохранённые участки исходного видео">
-      {plan.windows.map((w,i)=><span key={i} style={{left:(w.source_start/duration*100)+"%",width:((w.source_end-w.source_start)/duration*100)+"%"}}/>)}
-    </div>
-    <div className="cut-track-label"><strong>Монтаж</strong><span>{seconds(plan.duration)}{plan.rates?" · скорость изменена":" · убрано "+seconds(Math.max(0,baseline.duration-plan.duration))}</span></div>
-    <div className="cut-track cut-output" role="img" aria-label="Последовательность фрагментов после нарезки">
-      {plan.windows.map((w,i)=><span key={i} style={{left:(w.output_start/plan.duration*100)+"%",width:((w.output_end-w.output_start)/plan.duration*100)+"%"}}/>)}
-    </div>
-    <h3>Переходы</h3>
-    <label>Переход на стыках
-      <select aria-label="Переход на стыках" value={dip} disabled={locked||transitions.length<2}
-        onChange={e=>changeDip(Number(e.target.value))}>
-        <option value={0}>Без эффекта</option>
-        {[100,200,300].map(ms=><option key={ms} value={ms} disabled={!transitions.some(p=>p.dip_ms===ms)}>Затемнение · {ms} мс с каждой стороны</option>)}
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-sound" hidden={tool!=="sound"} aria-label="Инструменты: Звук">
+    <h3>Звуковые дорожки</h3>
+    <label>Фоновый звук
+      <select aria-label="Фоновый звук" value={music?.[0]??0} disabled={locked}
+        onChange={e=>{const n=Number(e.target.value);changeMusic(n?[n,...(music?.slice(1)??[20,1,1])]:[]);}}>
+        <option value={0}>Без фонового звука</option>
+        {q.data.soundtracks.map(asset=><option key={asset.number} value={asset.number}>{asset.label}</option>)}
       </select>
     </label>
-    <div className="cut-track cut-transition" role="img" aria-label="Переходы на таймлайне">
-      {dip>0&&plan.windows.slice(0,-1).map((w,i)=><span key={i} style={{left:((w.output_end-dip/1000)/plan.duration*100)+"%",width:(2*dip/1000/plan.duration*100)+"%"}}/>)}
-    </div>
-    <p className="secondary">Затемнение не меняет длительность, звук или время субтитров. Для несовместимых коротких фрагментов сначала отключи переход.</p>
+    <details>
+      <summary>Библиотека звуков ({q.data.soundtracks.length})</summary>
+      {q.data.soundtracks.map(asset=><div key={asset.number}>
+        <strong>{asset.label}</strong>
+        <p className="secondary">Формат: {asset.format.toUpperCase()} · {asset.rights==="synthetic"?"Синтетический ассет":asset.rights}</p>
+        <p className="secondary">{asset.rights_note}</p>
+        <p className="secondary">SHA-256: <code style={{overflowWrap:"anywhere"}}>{asset.sha256}</code></p>
+      </div>)}
+      <p className="secondary">Только встроенные тестовые файлы; импорт пользовательских медиа отключён.</p>
+    </details>
+    {music&&soundtrack&&<>
+      <label>Громкость фона
+        <select aria-label="Громкость фона" value={music[1]} disabled={locked}
+          onChange={e=>changeMusic([music[0],Number(e.target.value),music[2],music[3]])}>
+          {[10,20,30].map(n=><option key={n} value={n}>{n}%</option>)}
+        </select>
+      </label>
+      <label><input type="checkbox" checked={!!music[2]} disabled={locked}
+        onChange={e=>changeMusic([music[0],music[1],Number(e.target.checked),music[3]])}/> Плавное появление и затухание (0,5 с)</label>
+      <label><input type="checkbox" checked={!!music[3]} disabled={locked}
+        onChange={e=>changeMusic([music[0],music[1],music[2],Number(e.target.checked)])}/> Приглушать фон под голос</label>
+      <audio key={music[0]} ref={audio} preload="metadata" src={"/synthetic-soundtrack-"+music[0]+".wav"}
+        aria-label="Тестовая звуковая дорожка" onLoadedMetadata={()=>syncMusic(plan,position,true)}
+        onEnded={()=>{if(audioMode.current==="audition")stopMusic();}}
+        onError={()=>{stopMusic();setAudioError(true);}}/>
+      <button disabled={locked||playing} onClick={()=>{
+        if(auditioning)stopMusic();else startMusic(plan,0,"audition");
+      }}>{auditioning?"Остановить фон":"Прослушать фон"}</button>
+      {audioError&&<p role="status">Фон не воспроизводится в этом браузере. Настройки монтажа сохранены.</p>}
+      <p className="secondary">«Смотреть нарезку» воспроизводит видео и фон вместе. Громкость и фейды приблизительные; приглушение под реальную речь и нормализация выполняются при рендере.</p>
+    </>}
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-visual" hidden={tool!=="visual"} aria-label="Инструменты: Слои">
     <h3>Предложения вставок</h3>
     <p className="secondary">Фиксированные тестовые предложения, не результат ИИ. Интервал рассчитан по карте речи текущего монтажа.</p>
     {!q.data.insert_options.length&&<p className="secondary">Нет совместимых предложений.</p>}
@@ -519,125 +649,31 @@ export function SyntheticCutPreview() {
       <button type="button" disabled={locked||!graphicDraft} onClick={()=>void applyGraphic()}>Применить параметры</button>
       {graphicError&&<p role="alert">Проверь положение, размеры и интервал слоя.</p>}
     </details>}
-    <div className="cut-track cut-music" role="img" aria-label="Графический слой на таймлайне">
-      {layers.map((layer,i)=><span key={i} style={{left:layer[4]/1000/plan.duration*100+"%",width:(layer[5]-layer[4])/1000/plan.duration*100+"%"}}/>)}
-    </div>
     <p className="secondary">До четырёх слоёв, снизу вверх. В одном наборе — не более одного фото и одного видео. Кадрирование, музыка и переходы сохраняют слои. Для изменения нарезки или скорости сначала убери слои. Отмена и повтор сохраняют набор.</p>
-    <h3>Звуковые дорожки</h3>
-    <div className="cut-track-label"><strong>Фоновая дорожка</strong><span>{music?seconds(plan.duration):"Нет"}</span></div>
-    <div className="cut-track cut-music" role="img" aria-label="Фоновая дорожка на таймлайне">
-      {music&&<span style={{left:0,width:"100%"}}/>}
-    </div>
-    <label>Фоновый звук
-      <select aria-label="Фоновый звук" value={music?.[0]??0} disabled={locked}
-        onChange={e=>{const n=Number(e.target.value);changeMusic(n?[n,...(music?.slice(1)??[20,1,1])]:[]);}}>
-        <option value={0}>Без фонового звука</option>
-        {q.data.soundtracks.map(asset=><option key={asset.number} value={asset.number}>{asset.label}</option>)}
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-transition" hidden={tool!=="transition"} aria-label="Инструменты: Переходы">
+    <h3>Переходы</h3>
+    <label>Переход на стыках
+      <select aria-label="Переход на стыках" value={dip} disabled={locked||transitions.length<2}
+        onChange={e=>changeDip(Number(e.target.value))}>
+        <option value={0}>Без эффекта</option>
+        {[100,200,300].map(ms=><option key={ms} value={ms} disabled={!transitions.some(p=>p.dip_ms===ms)}>Затемнение · {ms} мс с каждой стороны</option>)}
       </select>
     </label>
-    <details>
-      <summary>Библиотека звуков ({q.data.soundtracks.length})</summary>
-      {q.data.soundtracks.map(asset=><div key={asset.number}>
-        <strong>{asset.label}</strong>
-        <p className="secondary">Формат: {asset.format.toUpperCase()} · {asset.rights==="synthetic"?"Синтетический ассет":asset.rights}</p>
-        <p className="secondary">{asset.rights_note}</p>
-        <p className="secondary">SHA-256: <code style={{overflowWrap:"anywhere"}}>{asset.sha256}</code></p>
-      </div>)}
-      <p className="secondary">Только встроенные тестовые файлы; импорт пользовательских медиа отключён.</p>
-    </details>
-    {music&&soundtrack&&<>
-      <label>Громкость фона
-        <select aria-label="Громкость фона" value={music[1]} disabled={locked}
-          onChange={e=>changeMusic([music[0],Number(e.target.value),music[2],music[3]])}>
-          {[10,20,30].map(n=><option key={n} value={n}>{n}%</option>)}
-        </select>
-      </label>
-      <label><input type="checkbox" checked={!!music[2]} disabled={locked}
-        onChange={e=>changeMusic([music[0],music[1],Number(e.target.checked),music[3]])}/> Плавное появление и затухание (0,5 с)</label>
-      <label><input type="checkbox" checked={!!music[3]} disabled={locked}
-        onChange={e=>changeMusic([music[0],music[1],music[2],Number(e.target.checked)])}/> Приглушать фон под голос</label>
-      <audio key={music[0]} ref={audio} preload="metadata" src={"/synthetic-soundtrack-"+music[0]+".wav"}
-        aria-label="Тестовая звуковая дорожка" onLoadedMetadata={()=>syncMusic(plan,position,true)}
-        onEnded={()=>{if(audioMode.current==="audition")stopMusic();}}
-        onError={()=>{stopMusic();setAudioError(true);}}/>
-      <button disabled={locked||playing} onClick={()=>{
-        if(auditioning)stopMusic();else startMusic(plan,0,"audition");
-      }}>{auditioning?"Остановить фон":"Прослушать фон"}</button>
-      {audioError&&<p role="status">Фон не воспроизводится в этом браузере. Настройки монтажа сохранены.</p>}
-      <p className="secondary">«Смотреть нарезку» воспроизводит видео и фон вместе. Громкость и фейды приблизительные; приглушение под реальную речь и нормализация выполняются при рендере.</p>
-    </>}
-    <h3>Границы фрагментов</h3>
-    <p className="secondary">Выбирай безопасные границы по карте речи. Пока можно изменять одну границу за раз; для другой границы, удаления или перестановки сначала сбрось это изменение.</p>
-    {plan.windows.map((w,index)=><div key={index} className="synthetic-word-list">
-      <strong>Фрагмент {index+1}</strong>
-      {[1,2].map(edge=>{
-        const options=edgeOptions(index,edge);
-        const active=plan.trim?.[0]===index&&plan.trim?.[1]===edge;
-        const label=(edge===1?"Начало":"Конец")+" фрагмента "+(index+1);
-        const original=untrimmed?.windows[index];
-        return <label key={edge}>{label}
-          <select aria-label={label} value={active?plan.plan_sha256:untrimmed?.plan_sha256??""}
-            disabled={locked||!!plan.rates||!untrimmed||!options.length||!!plan.trim&&!active}
-            onChange={e=>{const next=[untrimmed,...options].find(p=>p?.plan_sha256===e.target.value);if(next)changePlan(next);}}>
-            <option value={untrimmed?.plan_sha256??""}>{seconds((edge===1?original?.source_start:original?.source_end)??(edge===1?w.source_start:w.source_end))} · исходная</option>
-            {options.map(p=><option key={p.plan_sha256} value={p.plan_sha256}>{seconds(p.trim![2]/1000)}</option>)}
-          </select>
-        </label>;
-      })}
-    </div>)}
-    {plan.trim&&<button disabled={locked||!!plan.rates||!untrimmed} onClick={()=>untrimmed&&changePlan(untrimmed)}>Сбросить изменение границы</button>}
-    <h3>Скорость фрагментов</h3>
-    <p className="secondary">Скорость сохраняется вместе с монтажом. Для изменения границ, удаления или перестановки сначала сбрось скорость. Предпросмотр приблизительный.</p>
-    {plan.windows.map((_,index)=><label key={index}>Скорость фрагмента {index+1}
-      <select aria-label={"Скорость фрагмента "+(index+1)} value={plan.rates?.[index]??100}
-        disabled={locked||!normalSpeed||!q.data?.plans.some(p=>p.rates&&sameCrop(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&equal(p.trim??[],plan.trim??[]))}
-        onChange={e=>changeRate(index,Number(e.target.value))}>
-        {[50,100,200].map(n=>{
-          const rates=plan.rates?[...plan.rates]:plan.windows.map(()=>100);rates[index]=n;
-          const available=q.data?.plans.some(p=>sameCrop(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&
-            equal(p.trim??[],plan.trim??[])&&equal(p.rates??p.windows.map(()=>100),rates));
-          return <option key={n} value={n} disabled={!available}>{n/100}×</option>;
-        })}
-      </select>
-    </label>)}
-    {plan.rates&&<button disabled={locked||!normalSpeed} onClick={()=>normalSpeed&&changePlan(normalSpeed)}>Сбросить скорость</button>}
-    <label>Позиция монтажа
-      <input type="range" min={0} max={plan.duration} step={0.01} value={position} disabled={!usable}
-        onChange={e=>{video.current?.pause();stopMusic();move(Number(e.target.value));}} />
-    </label>
-    <p className="secondary">Монтаж: {seconds(position)} / {seconds(plan.duration)}</p>
-    <button disabled={!usable} onClick={()=>{
-      const v=video.current;if(!v)return;
-      if(!v.paused){v.pause();stopMusic();return;}
-      const start=position>=plan.duration-0.01?0:position;
-      if(start===0)move(0);
-      startMusic(plan,start,"montage");
-      void v.play().catch(()=>{stopMusic();setError(true);setPlaying(false);});
-    }}>{playing?"Пауза":"Смотреть нарезку"}</button>
-    {error&&<p role="alert">Видео недоступно; план нарезки можно посмотреть без воспроизведения.</p>}
-    <p className="secondary">Предпросмотр пропускает вырезанные интервалы на исходном видео. Стыки приблизительные, без финального рендера.</p>
-    <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
-      disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}/>
-    <button type="button" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
-      onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}>Перейти к настройкам экспорта</button>
-    <p className="secondary">Переход открывает настройки для выбранной сохранённой ревизии. Ничего не запускается автоматически.</p>
-    {q.data.longform_review&&<details>
-      <summary>Длинное видео: пример поиска дублей</summary>
-      <p className="secondary">Отдельный синтетический текст без видео. Длительность исходника: {seconds(q.data.longform_review.source_duration_ms/1000)}. Ничего не удаляется автоматически.</p>
-      <p>Возможные повторы: {q.data.longform_review.candidates.length}</p>
-      {q.data.longform_review.candidates.map(candidate=><div key={candidate.earlier+":"+candidate.later}>
-        <strong>{candidate.kind==="exact_text"?"Повтор текста":"Возможный повторный дубль"}</strong>
-        {[candidate.earlier,candidate.later].map(n=>{
-          const s=q.data?.longform_review?.sentences.find(item=>item.number===n);
-          return s?<p key={n}>#{n} · {seconds(s.start_ms/1000)} – {seconds(s.end_ms/1000)} · {s.text}</p>:null;
-        })}
-        <p className="secondary">Совпавших слов: {candidate.matched_tokens}. Проверь смысл обеих фраз перед удалением.</p>
-      </div>)}
-      <p className="secondary">Таймкоды транскрипта, не границы вырезания.</p>
-      <WholeSourceControls/>
-    </details>}
+    <p className="secondary">Затемнение не меняет длительность, звук или время субтитров. Для несовместимых коротких фрагментов сначала отключи переход.</p>
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-history" hidden={tool!=="history"} aria-label="Инструменты: История">
     <details><summary>История нарезки ({q.data.history.length})</summary>
       {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
     </details>
+          </section>
+          <section className="editor-tool-panel" id="editor-panel-export" hidden={tool!=="export"} aria-label="Инструменты: Экспорт">
+    <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
+      disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}/>
+    <p className="secondary">Переход открывает настройки для выбранной сохранённой ревизии. Ничего не запускается автоматически.</p>
+          </section>
+        </div>
+      </div>
+    </div>
   </section>;
 }
