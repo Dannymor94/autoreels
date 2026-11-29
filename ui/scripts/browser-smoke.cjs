@@ -593,6 +593,7 @@ async function main() {
           if(codecResult==="pass"){
             await page.getByRole("button",{name:"Проверить локальную нарезку",exact:true}).click();
             await probe.getByText("Локальная тестовая нарезка сформирована.",{exact:true}).waitFor({timeout:12000});
+            await probe.getByText("Декодировано исходных кадров: 18",{exact:true}).waitFor();
             const [cutDownload]=await Promise.all([page.waitForEvent("download"),probe.getByRole("link",{name:"Сохранить тестовый MP4",exact:true}).click()]);
             const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),exec=require("node:child_process").execFileSync;
             const temp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-local-cut-"));
@@ -607,7 +608,7 @@ async function main() {
                 const p=(i*96*160+80*96+48)*3;
                 assert.ok(i<6?rgb[p+2]-rgb[p]>100:rgb[p]-rgb[p+2]>100,"reordered frame");
               }
-              console.log("PASS local twelve-frame reordered cut, middle source fragment omitted");
+              console.log("PASS decoded 18-frame source to local twelve-frame reordered cut, middle source fragment omitted");
             }finally{fs.rmSync(temp,{recursive:true,force:true});}
           }
           await page.getByRole("button",{name:"Проверить кодирование AAC",exact:true}).click();
