@@ -10,7 +10,7 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   return <section className="v2-panel" aria-label="Создание проекта">
     <div className="v2-inline"><h2>Создание проекта</h2><span className="secondary">Предварительная настройка</span></div>
     <ol className="wizard-steps">{["Видео","Режим","Проверка"].map((n,i)=><li key={n} aria-current={i===step?"step":undefined}>{i+1}. {n}</li>)}</ol>
-    {step===0&&<><label className="wizard-file">Выбрать видео<input className="v2-input" type="file" accept="video/*,.mp4,.mov,.webm" onChange={e=>{
+    {step===0&&<><label className="wizard-file">Выбрать видео<input aria-label="Выбрать видео" className="v2-input" type="file" accept="video/*,.mp4,.mov,.webm" onChange={e=>{
       const file=e.currentTarget.files?.[0];setSource(file?{name:file.name,size:file.size}:null);
     }}/></label>
     {source&&<p>{source.name} · {(source.size/1048576).toFixed(2)} МиБ</p>}

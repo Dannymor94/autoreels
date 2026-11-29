@@ -44,6 +44,7 @@ jobs:
       - name: Synthetic browser smoke
         env:
           ARL_PLAYWRIGHT: ${{ runner.temp }}/arl-browser/node_modules/playwright
+          ARL_V2_SCREENSHOTS: ${{ runner.temp }}/arl-ui-v2-screenshots
         run: |
           npx --no-install vite preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/arl-preview.log" 2>&1 &
           server=$!
@@ -54,6 +55,14 @@ jobs:
           done
           curl -fsS http://127.0.0.1:4173/ >/dev/null
           node scripts/browser-smoke.cjs
+      - name: Upload synthetic UI screenshots
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoreels-ui-v2-screenshots
+          path: ${{ runner.temp }}/arl-ui-v2-screenshots
+          retention-days: 14
+          if-no-files-found: error
       - name: Synthetic authenticated HTTPS smoke
         env:
           ARL_PLAYWRIGHT: ${{ runner.temp }}/arl-browser/node_modules/playwright
