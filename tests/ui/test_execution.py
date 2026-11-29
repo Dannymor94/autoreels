@@ -132,3 +132,33 @@ def test_abandon_fences_restart_without_clock_or_releasing_reservation(tmp_path)
             ledger.submit(request("job2"))
         with pytest.raises(e.Conflict):
             ledger.apply("job1", recovered.revision, e.claim, "mac1", "worker2", 1, 10)
+
+
+def test_atomic_batch_admission_and_idempotent_restart(tmp_path):
+    db = tmp_path/"batch.sqlite"
+    first, second = request("first", output="a"), request("second", output="d")
+    with closing(sqlite3.connect(db)) as c:
+        ledger = e.Ledger(c)
+        assert tuple(j.request for j in ledger.submit_batch((first, second))) == (first, second)
+        running = ledger.apply("first", 0, e.claim, "mac1", "worker1", 0, 100)
+    with closing(sqlite3.connect(db)) as c:
+        ledger = e.Ledger(c)
+        assert ledger.submit_batch((first, second)) == (running, ledger.get("second"))
+        for batch in (
+            (request("new", output="e"), request("collision", output="a")),
+            (request("new", output="e"), request("first", output="f")),
+            (request("new", output="e"), request("duplicate", output="e")),
+            (request("new", output="e"), request("new", output="f")),
+        ):
+            with pytest.raises(e.Conflict):
+                ledger.submit_batch(batch)
+            with pytest.raises(e.Conflict, match="unknown job"):
+                ledger.get("new")
+        with pytest.raises(ValueError):
+            ledger.submit_batch(())
+        with pytest.raises(ValueError):
+            ledger.submit_batch((first.model_copy(update={"plan_sha256":"bad"}),))
+        with pytest.raises(ValueError):
+            ledger.submit_batch(tuple(request(f"j{i}") for i in range(17)))
+        assert ledger.get("first") == running
+        assert ledger.submit(request("new", output="e")).status == "queued"

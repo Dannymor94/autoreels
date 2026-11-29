@@ -203,21 +203,42 @@ class Ledger:
 
     def submit(self, request: Request) -> Job:
         with self._tx():
-            row = self.conn.execute("SELECT payload FROM execution_jobs_v1 WHERE job_id=?",
-                                    (request.job_id,)).fetchone()
-            if row is not None:
-                job = Job.model_validate_json(row[0])
-                if job.request != request:
-                    raise Conflict("identifier already bound to another request")
-                return job
-            job = Job(request=request)
-            try:
-                self.conn.execute("INSERT INTO execution_jobs_v1 VALUES(?,?,?,?,?,?)",
-                                  (request.job_id, request.target_id, request.output_key,
-                                   1, job.revision, job.model_dump_json()))
-            except sqlite3.IntegrityError:
-                raise Conflict("output already reserved") from None
+            return self._submit(request)
+
+    def submit_batch(self, requests: tuple[Request, ...]) -> tuple[Job, ...]:
+        """Trusted bounded batch admission, not execution.
+
+        All new reservations commit together or none do. Exact job IDs are
+        idempotent, including previously finished jobs. No scheduler is started.
+        The caller must independently bind each request to its authorized plan.
+        """
+        if type(requests) is not tuple or not 1 <= len(requests) <= 16:
+            raise ValueError("batch requires 1–16 requests")
+        if any(type(r) is not Request for r in requests):
+            raise ValueError("typed batch requests required")
+        checked = tuple(Request.model_validate_json(r.model_dump_json()) for r in requests)
+        if (len({r.job_id for r in checked}) != len(checked)
+                or len({(r.target_id, r.output_key) for r in checked}) != len(checked)):
+            raise Conflict("duplicate batch identity or output")
+        with self._tx():
+            return tuple(self._submit(request) for request in checked)
+
+    def _submit(self, request: Request) -> Job:
+        row = self.conn.execute("SELECT payload FROM execution_jobs_v1 WHERE job_id=?",
+                                (request.job_id,)).fetchone()
+        if row is not None:
+            job = Job.model_validate_json(row[0])
+            if job.request != request:
+                raise Conflict("identifier already bound to another request")
             return job
+        job = Job(request=request)
+        try:
+            self.conn.execute("INSERT INTO execution_jobs_v1 VALUES(?,?,?,?,?,?)",
+                              (request.job_id, request.target_id, request.output_key,
+                               1, job.revision, job.model_dump_json()))
+        except sqlite3.IntegrityError:
+            raise Conflict("output already reserved") from None
+        return job
 
     def apply(self, job_id: str, revision: int, transition, *args, **kwargs) -> Job:
         # Internal trusted transition functions only, never dispatch a client string.
