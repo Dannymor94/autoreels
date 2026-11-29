@@ -27,7 +27,7 @@ export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolea
   }
   return <section aria-label="Экспорт сохранённой тестовой нарезки">
     <h3>Локальный экспорт тестовой нарезки</h3>
-    <p className="secondary">Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник. Не экспорт рабочего проекта.</p>
+    <p className="secondary">Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</p>
     {reason&&<p role="status">{reason}</p>}
     {disabled&&<p className="secondary">Сначала завершите или отмените несохранённые правки.</p>}
     <button type="button" disabled={busy||disabled||!plan} onClick={()=>void run()}>Сформировать MP4 этой ревизии</button>

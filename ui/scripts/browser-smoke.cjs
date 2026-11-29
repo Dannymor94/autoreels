@@ -463,6 +463,31 @@ async function main() {
             el.dispatchEvent(new Event("change",{bubbles:true}));
           });
           await page.waitForFunction(()=>Number(document.querySelector(".cut-dip-overlay")?.style.opacity)>0.9);
+          async function checkEffectExport(revision,check){
+            const region=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
+            await region.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
+            await region.getByText("Тестовый MP4 сформирован.",{exact:true}).waitFor({timeout:30000});
+            const [download]=await Promise.all([page.waitForEvent("download"),region.getByRole("link",{name:"Скачать MP4 этой ревизии",exact:true}).click()]);
+            const fs=require("node:fs"),path=require("node:path"),exec=require("node:child_process").execFileSync;
+            const temp=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"arl-effects-"));
+            try{
+              const output=path.join(temp,"cut.mp4");await download.saveAs(output);
+              assert.ok(download.suggestedFilename().startsWith("autoreels-test-r"+revision+"-"));
+              const info=JSON.parse(exec("ffprobe",["-v","error","-show_streams","-of","json",output],{encoding:"utf8"}));
+              assert.equal(info.streams.length,1);assert.equal(Number(info.streams[0].nb_frames),90);
+              const rgb=exec("ffmpeg",["-v","error","-xerror","-i",output,"-f","rawvideo","-pix_fmt","rgb24","-threads","1","-"],{maxBuffer:6*1024*1024});
+              assert.equal(rgb.length,90*96*160*3);
+              const pixel=(frame,x,y)=>{const i=((frame*160+y)*96+x)*3;return [...rgb.subarray(i,i+3)];};
+              check(pixel);
+            }finally{fs.rmSync(temp,{recursive:true,force:true});}
+          }
+          await checkEffectExport(23,pixel=>{
+            const sum=p=>p.reduce((a,b)=>a+b,0);
+            assert.ok(sum(pixel(29,48,80))<70,"dip near seam must be dark");
+            assert.ok(sum(pixel(30,48,80))<70,"dip after seam must be dark");
+            assert.ok(sum(pixel(20,48,80))>140,"unaffected frame");
+          });
+          console.log("PASS saved transition export, both sides of seam dark, unchanged duration");
           await cut.getByRole("button",{name:"Отменить монтаж",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 24",{exact:true}).waitFor();
           assert.equal(await transition.inputValue(),"0");
@@ -555,6 +580,20 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 38",{exact:true}).waitFor();
           await cut.getByText("Точная настройка слоя",{exact:true}).click();
           assert.equal(await cut.getByLabel("Конечный масштаб слоя 3",{exact:true}).inputValue(),"150");
+          await checkEffectExport(38,pixel=>{
+            const red=p=>p[0]-p[2]>100,blue=p=>p[2]-p[0]>100;
+            assert.ok(red(pixel(5,20,36)),"top B-roll begins red");
+            assert.ok(blue(pixel(21,20,36)),"top B-roll later blue");
+            // Outside the B-roll box, verify that the moving/scaling PNG
+            // occupies the right side before its exclusive 500 ms end.
+            const moved=pixel(13,72,36),after=pixel(16,72,36);
+            assert.ok(moved.reduce((n,v,i)=>n+Math.abs(v-after[i]),0)>80,"moving image must alter right-side pixels");
+            // At frame 5 the moving PNG occludes this part of the blue solid.
+            // At frame 13 the PNG has moved right; x=36 is beyond the B-roll box
+            // (right edge 33.6) but within the blue solid (right edge 38.4).
+            assert.ok(blue(pixel(13,36,32)),"unoccluded ordered blue solid layer");
+          });
+          console.log("PASS saved stacked layer export, B-roll time, moving/scaling PNG and solid stacking");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
