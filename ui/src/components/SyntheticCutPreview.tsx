@@ -618,8 +618,9 @@ export function SyntheticCutPreview() {
     <p className="secondary">Предпросмотр пропускает вырезанные интервалы на исходном видео. Стыки приблизительные, без финального рендера.</p>
     <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
       disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}/>
-    <button type="button" disabled={busy||previewBusy||writeError} onClick={()=>goToRoute({name:"export"})}>Перейти к настройкам экспорта</button>
-    <p className="secondary">Переход открывает настройки и тесты устройства, не запускает экспорт этой ревизии.</p>
+    <button type="button" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
+      onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}>Перейти к настройкам экспорта</button>
+    <p className="secondary">Переход открывает настройки для выбранной сохранённой ревизии. Ничего не запускается автоматически.</p>
     {q.data.longform_review&&<details>
       <summary>Длинное видео: пример поиска дублей</summary>
       <p className="secondary">Отдельный синтетический текст без видео. Длительность исходника: {seconds(q.data.longform_review.source_duration_ms/1000)}. Ничего не удаляется автоматически.</p>

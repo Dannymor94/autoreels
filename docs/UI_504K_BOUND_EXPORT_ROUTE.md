@@ -1,0 +1,3 @@
+# UI-504K — explicit saved demo revision handoff to export
+
+The existing editor opens export with a bounded synthetic revision, SHA and clip UID, no draft or real asset paths. Parse strictly; reload rechecks the server; stale/invalid context cannot adopt latest. Explicit mobile choice exposes the existing local browser exporter for that exact revision. Generic export stays generic; desktop/remote real execution still disconnected; no auto launch, fallback, transfer, new endpoint, dependency or owner media. Browser smoke moves existing actual MP4 acceptance to the linked export screen, then checks reload and refusal of stale revision and return to editor.
