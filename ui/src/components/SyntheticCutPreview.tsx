@@ -372,6 +372,10 @@ export function SyntheticCutPreview() {
         onChange={e=>{video.current?.pause();stopMusic();move(Number(e.target.value));}} />
     </label>
     <p className="secondary">Монтаж: {seconds(position)} / {seconds(plan.duration)}</p>
+    <div className="editor-step-controls" role="group" aria-label="Точная позиция монтажа">
+      <button type="button" aria-label="На 0,1 секунды назад" disabled={!usable||position<=0} onClick={()=>{video.current?.pause();stopMusic();move(position-0.1);}}>−0,1 с</button>
+      <button type="button" aria-label="На 0,1 секунды вперёд" disabled={!usable||position>=plan.duration} onClick={()=>{video.current?.pause();stopMusic();move(position+0.1);}}>+0,1 с</button>
+    </div>
     <button disabled={!usable} onClick={()=>{
       const v=video.current;if(!v)return;
       if(!v.paused){v.pause();stopMusic();return;}

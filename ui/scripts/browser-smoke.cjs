@@ -313,7 +313,15 @@ async function main() {
           await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.08);
           await captureV2(page,"390-editor-workbench");
-          console.log("PASS V2 shared output timeline, zoom, fragment selection and seek");
+          await page.evaluate(()=>window.scrollTo(0,0));
+          if(process.env.ARL_V2_SCREENSHOTS)await page.screenshot({path:require("node:path").join(process.env.ARL_V2_SCREENSHOTS,"390-editor-viewport.png"),animations:"disabled"});
+          const tabSizes=await cut.getByRole("group",{name:"Инструменты монтажа"}).getByRole("button").evaluateAll(bs=>bs.map(b=>b.getBoundingClientRect().height));
+          assert.ok(tabSizes.every(h=>h>=44),"mobile tool buttons at least 44 px");
+          await cut.getByRole("button",{name:"На 0,1 секунды вперёд",exact:true}).click();
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
+          await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
           await cut.getByText("Длинное видео: пример поиска дублей",{exact:true}).click();
           await cut.getByText("Возможные повторы: 2",{exact:true}).waitFor();
           await cut.getByText("Повтор текста",{exact:true}).waitFor();
@@ -582,8 +590,8 @@ async function main() {
           console.log("PASS saved transition export, both sides of seam dark, unchanged duration");
           await cut.getByRole("button",{name:"Отменить монтаж",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 24",{exact:true}).waitFor();
-          assert.equal(await transition.inputValue(),"0");
           await tool("Переходы");
+          assert.equal(await transition.inputValue(),"0");
           await layout(page,"390 transition controls");
           console.log("PASS synthetic dip controls, preview, reload and undo");
           await tool("Слои");

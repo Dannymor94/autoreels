@@ -349,3 +349,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .editor-command-actions { flex:1 1 100%; }
  .editor-command-actions button { flex:1 1 0; }
 }
+
+/* Mobile-first controls: all tools reachable, no horizontally scrolling toolbar. */
+.editor-step-controls { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px; }
+.editor-step-controls button { min-height:44px;padding:4px; }
+@media (max-width:700px){
+ .editor-stage { grid-template-columns:minmax(0,154px) minmax(0,1fr); }
+ .editor-preview-stage .synthetic-preview { width:min(100%,138px); }
+ .editor-tool-tabs { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;gap:4px; }
+ .editor-tool-tabs button { font-size:12px;padding:5px 2px;white-space:normal;min-height:44px; }
+ .editor-tool-content { max-height: min(45dvh,360px); }
+ .editor-transport>label { font-size:12px; }
+ .editor-transport>p.secondary { font-size:12px; }
+ .timeline-video,.timeline-labels>div:nth-child(2) { height:50px!important; }
+ .timeline-video .timeline-block { min-height:44px;height:44px; }
+ .timeline-zoom button { min-height:44px; }
+}
