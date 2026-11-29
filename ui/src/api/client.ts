@@ -30,8 +30,8 @@ export type ClipItem = components["schemas"]["ClipItem"];
 export type CapabilitiesResponse = components["schemas"]["CapabilitiesResponse"];
 export type SourceMetaOut = components["schemas"]["SourceMetaOut"];
 
-async function get<T>(path: string, noStore = false): Promise<T> {
-  const r = await fetch(path, noStore ? { cache: "no-store" } : undefined);
+async function get<T>(path: string, noStore = false, signal?:AbortSignal): Promise<T> {
+  const r = await fetch(path, { ...(noStore ? {cache:"no-store" as const} : {}), ...(signal ? {signal} : {}) });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${path}`);
   return r.json() as Promise<T>;
 }
@@ -56,7 +56,7 @@ export const api = {
   saveComparison: (stem: string, clip: string, left: string, right: string, body: ComparisonInput) =>
     put<ComparisonState>(comparisonUrl(stem, clip, left, right), body),
   clipPlan: (stem: string, clip: string) => get<ClipPlanView>(`/api/clip-plan/${encodeURIComponent(stem)}/${encodeURIComponent(clip)}`, true),
-  syntheticCut: () => get<CutDemoView>("/api/synthetic-cut",true),
+  syntheticCut: (signal?:AbortSignal) => get<CutDemoView>("/api/synthetic-cut",true,signal),
   saveSyntheticCut: (body:CutCommand) => put<CutDemoView>("/api/synthetic-cut",body),
   previewGraphic: (state:CutDemoView, graphic:number[]) => get<CutPreview>(
     "/api/synthetic-cut/graphic-preview?"+new URLSearchParams({

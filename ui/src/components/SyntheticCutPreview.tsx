@@ -5,6 +5,7 @@ import type { components } from "../api/types.gen";
 import { WholeSourceControls } from "./WholeSourceControls";
 import { LocalMediaShelf } from "./LocalMediaShelf";
 import { LocalImageOverlay } from "./LocalImageOverlay";
+import { SavedCutExport } from "./SavedCutExport";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
 type Selection=components["schemas"]["CutSelectionEvent"];
@@ -48,7 +49,7 @@ function BrollPreview({time,playing}:{time:number;playing:boolean}) {
 
 export function SyntheticCutPreview() {
   const qc=useQueryClient();
-  const q=useQuery({queryKey,queryFn:api.syntheticCut,retry:false,
+  const q=useQuery({queryKey,queryFn:()=>api.syntheticCut(),retry:false,
     refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [draft,setDraft]=useState<number[]|null>(null);
   const removed=q.data?.current_removed??[];
@@ -615,6 +616,8 @@ export function SyntheticCutPreview() {
     }}>{playing?"Пауза":"Смотреть нарезку"}</button>
     {error&&<p role="alert">Видео недоступно; план нарезки можно посмотреть без воспроизведения.</p>}
     <p className="secondary">Предпросмотр пропускает вырезанные интервалы на исходном видео. Стыки приблизительные, без финального рендера.</p>
+    <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
+      disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}/>
     <button type="button" disabled={busy||previewBusy||writeError} onClick={()=>goToRoute({name:"export"})}>Перейти к настройкам экспорта</button>
     <p className="secondary">Переход открывает настройки и тесты устройства, не запускает экспорт этой ревизии.</p>
     {q.data.longform_review&&<details>

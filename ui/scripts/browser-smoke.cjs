@@ -291,6 +291,32 @@ async function main() {
           await cut.getByText("1.80 с · убрано 1.20 с",{exact:true}).waitFor();
           assert.equal(await cut.getByTestId("local-image-overlay").count(),0);
           console.log("PASS browser-local PNG trial, output clock, no upload, revision invalidation");
+          const exportCut=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
+          // CI Chromium has H.264 support in the existing codec acceptance.
+          await exportCut.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
+          await exportCut.getByText("Тестовый MP4 сформирован.",{exact:true}).waitFor({timeout:30000});
+          const [cutFile]=await Promise.all([page.waitForEvent("download"),exportCut.getByRole("link",{name:"Скачать MP4 этой ревизии",exact:true}).click()]);
+          const cutFs=require("node:fs"),cutPath=require("node:path"),cutExec=require("node:child_process").execFileSync;
+          const cutTemp=cutFs.mkdtempSync(cutPath.join(require("node:os").tmpdir(),"arl-saved-cut-"));
+          try{
+            const output=cutPath.join(cutTemp,"cut.mp4");await cutFile.saveAs(output);
+            assert.equal(cutFile.suggestedFilename(),"autoreels-test-r1-bbbbbbbb.mp4");
+            const info=JSON.parse(cutExec("ffprobe",["-v","error","-show_streams","-of","json",output],{encoding:"utf8"}));
+            assert.equal(info.streams.length,1);const stream=info.streams[0];
+            assert.equal(stream.codec_name,"h264");assert.equal(Number(stream.nb_frames),54);
+            assert.equal(stream.width,96);assert.equal(stream.height,160);
+            assert.ok(Math.abs(Number(stream.duration)-1.8)<0.001);
+            cutExec("ffmpeg",["-v","error","-xerror","-i",output,"-f","null","-"]);
+            const source=cutPath.join(__dirname,"../public/synthetic-editor-preview.mp4");
+            const pixel=(file,t)=>cutExec("ffmpeg",["-v","error","-ss",String(t),"-i",file,"-frames:v","1","-vf","crop=32:32:32:48,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","-threads","1","-"]);
+            const distance=(a,b)=>{assert.equal(a.length,3);assert.equal(b.length,3);return Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);};
+            const first=pixel(source,0.3),middle=pixel(source,1.3),last=pixel(source,2.4);
+            assert.ok(distance(first,middle)>80&&distance(last,middle)>80,"source fragments distinguishable");
+            assert.ok(distance(pixel(output,0.3),first)<45,"first retained color");
+            assert.ok(distance(pixel(output,1.2),last)<45,"last retained color");
+            console.log("PASS saved cut retained source colors, omitted middle");
+            console.log("PASS saved revision 1 local MP4, 54 decoded frames, 1.8s");
+          }finally{cutFs.rmSync(cutTemp,{recursive:true,force:true});}
           await cut.getByRole("button",{name:"Смотреть нарезку",exact:true}).click();
           await page.waitForFunction(()=>{const v=document.querySelector(".cut-preview-video");return v && v.currentTime>=2.1 && v.currentTime<2.8;});
           await page.reload();
