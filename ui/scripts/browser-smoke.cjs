@@ -217,7 +217,7 @@ async function mock(page, mode = "normal") {
 async function main() {
   const browser = await chromium.launch({channel: "chrome", headless: true});
   try {
-    for (const width of [360, 390, 430, 1280]) {
+    for (const width of [360, 390, 430, 768, 1440]) {
       const ctx = await browser.newContext({viewport: {width, height: 850}, hasTouch: width < 701});
       try {
         const page = await ctx.newPage();
@@ -227,8 +227,37 @@ async function main() {
         await page.goto(base + "/#/");
         await page.locator(".source-row").first().waitFor();
         assert.equal(await page.getByRole("button", {name: /Задания/}).isDisabled(), false);
-        assert.equal(await page.getByRole("button", {name: /Экспорт/}).isDisabled(), false);
+        assert.equal(await page.getByRole("button", {name: "Настройки",exact:true}).isDisabled(), false);
         if (width === 390) {
+          const theme=page.getByLabel("Тема оформления");
+          await theme.selectOption("light");assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
+          await page.reload();await page.locator(".source-row").first().waitFor();assert.equal(await theme.inputValue(),"light");
+          await theme.selectOption("system");assert.equal(await page.locator("html").getAttribute("data-theme"),null);
+          await theme.selectOption("dark");
+          assert.equal(await page.getByRole("region",{name:"Демонстрационная нарезка предложений"}).count(),0);
+          await page.getByLabel("Поиск",{exact:true}).fill("Новый исходник");
+          await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
+          await page.getByLabel("Поиск",{exact:true}).fill("");
+          await page.getByLabel("Фильтр проектов").selectOption("ready");
+          await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
+          await page.getByLabel("Фильтр проектов").selectOption("all");
+          const writes=[];const observe=req=>{if(!["GET","HEAD"].includes(req.method()))writes.push(req.url());};
+          page.on("request",observe);
+          try{
+            await page.getByRole("button",{name:"Новый проект",exact:true}).click();
+            const wizard=page.getByRole("region",{name:"Создание проекта"});
+            await wizard.getByLabel("Выбрать видео",{exact:true}).setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
+            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
+            await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
+            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
+            await wizard.getByText("Локальный черновик",{exact:true}).waitFor();
+            assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
+            await wizard.getByRole("button",{name:"Закрыть черновик",exact:true}).click();
+            assert.deepEqual(writes,[]);
+          }finally{page.off("request",observe);}
+          console.log("PASS V2 theme persistence, project search/filter, local wizard without writes");
+          await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
+          await page.waitForURL(/#\/editor$/);
           const demo=page.getByRole("region",{name:"Демонстрационный текстовый редактор"});
           await demo.locator("video").waitFor();
           await page.waitForFunction(()=>document.querySelector(".synthetic-preview-video")?.readyState>=1);
@@ -632,7 +661,7 @@ async function main() {
           await page.reload();
           await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
           console.log("PASS sequential synthetic batch, lost reply, same-ID retry, reload");
-          await page.getByRole("button",{name:/Экспорт/}).click();
+          await page.getByRole("button",{name:"Настройки",exact:true}).click();
           await page.getByRole("radio",{name:/На телефоне/}).waitFor();
           assert.equal(await page.getByRole("radio",{name:/Мой компьютер/}).isChecked(),false);
           await page.getByRole("radio",{name:/На телефоне/}).check();

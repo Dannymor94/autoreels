@@ -11,12 +11,15 @@ export type Route =
   | { name: "sources" }
   | { name: "export"; cut?:DemoExportRef; invalidCut?:true }
   | { name: "jobs" }
+  | { name: "editor" }
+  | { name: "settings" }
   | { name: "overview"; stem: string }
   | { name: "review"; stem: string; clip: string; variant: string };
 
 export function parseRoute(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  let parts:string[];
+  try{parts=path.split("/").filter(Boolean).map(decodeURIComponent);}catch{return {name:"sources"};}
   if (parts.length === 1 && parts[0] === "export") {
     if(!query)return {name:"export"};
     const p=new URLSearchParams(query),revision=p.get("demo_revision")??"",sha=p.get("demo_sha")??"",uid=p.get("demo_uid")??"";
@@ -26,6 +29,8 @@ export function parseRoute(hash: string): Route {
     return {name:"export",cut:{revision:Number(revision),sha,uid}};
   }
   if (parts.length === 1 && parts[0] === "jobs") return { name: "jobs" };
+  if (parts.length === 1 && parts[0] === "editor") return {name:"editor"};
+  if (parts.length === 1 && parts[0] === "settings") return {name:"settings"};
   if (parts[0] === "s" && parts[1]) {
     if (parts[2]) {
       const v = new URLSearchParams(query).get("v") ?? "";
@@ -40,7 +45,7 @@ export function formatRoute(r: Route): string {
   if (r.name === "sources") return "#/";
   if (r.name === "export") return r.invalidCut?"#/export?invalid=1":r.cut?
     "#/export?"+new URLSearchParams({demo_revision:String(r.cut.revision),demo_sha:r.cut.sha,demo_uid:r.cut.uid}):"#/export";
-  if (r.name === "jobs") return "#/jobs";
+  if (r.name === "jobs" || r.name === "editor" || r.name === "settings") return "#/"+r.name;
   const base = `#/s/${encodeURIComponent(r.stem)}`;
   if (r.name === "overview") return base;
   const q = r.variant ? `?v=${encodeURIComponent(r.variant)}` : "";

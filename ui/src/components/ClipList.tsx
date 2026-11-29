@@ -19,8 +19,8 @@ export function ClipList({ groups, current, onPick }: Props) {
               onClick={() => onPick(g.clip)}
               style={{
                 width: "100%", display: "flex", justifyContent: "space-between", gap: 8,
-                background: active ? "var(--accent)" : "var(--bg2)",
-                color: active ? "#fff" : "var(--fg)",
+                background: active ? "var(--accent-fill)" : "var(--bg2)",
+                color: active ? "var(--accent-ink)" : "var(--fg)",
                 border: "1px solid var(--border)", borderRadius: "var(--radius)",
                 padding: "6px 10px", cursor: "pointer", fontSize: 14,
               }}

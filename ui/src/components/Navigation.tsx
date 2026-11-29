@@ -1,19 +1,10 @@
-import { navigate, type Route } from "../lib/route";
-
-export function Navigation({ route }: { route: Route }) {
-  const reviewing = route.name === "review";
-  return (
-    <nav className="app-nav" aria-label="Разделы приложения">
-      <button type="button" aria-current={route.name === "sources" || route.name === "overview" ? "page" : undefined}
-        onClick={() => navigate({ name: "sources" })}>Проекты</button>
-      <button type="button" aria-current={reviewing ? "page" : undefined}
-        disabled={!reviewing} title={!reviewing ? "Откройте клип в проекте" : undefined}
-        onClick={() => { if (route.name === "review") navigate(route); }}>Редактор
-        {!reviewing && <small>Выберите клип</small>}
-      </button>
-      <button type="button" aria-current={route.name === "jobs" ? "page" : undefined} onClick={() => navigate({ name: "jobs" })}>Задания</button>
-      <button type="button" aria-current={route.name === "export" ? "page" : undefined}
-        onClick={() => navigate({ name: "export" })}>Экспорт<small>Подготовка</small></button>
-    </nav>
-  );
+import { navigate,type Route } from "../lib/route";
+import { UiIcon } from "./UiIcon";
+export function Navigation({route,onEditor}:{route:Route;onEditor:()=>void}){
+  return <nav className="app-nav" aria-label="Разделы приложения">
+    <button type="button" aria-current={route.name==="sources"||route.name==="overview"?"page":undefined} onClick={()=>navigate({name:"sources"})}><UiIcon name="folder"/>Проекты</button>
+    <button type="button" aria-current={route.name==="review"||route.name==="editor"?"page":undefined} onClick={()=>{if(route.name!=="editor"&&route.name!=="review")onEditor();}}><UiIcon name="scissors"/>Редактор</button>
+    <button type="button" aria-current={route.name==="jobs"?"page":undefined} onClick={()=>navigate({name:"jobs"})}><UiIcon name="jobs"/>Задания</button>
+    <button type="button" aria-current={route.name==="settings"||route.name==="export"?"page":undefined} onClick={()=>navigate({name:"settings"})}><UiIcon name="settings"/>Настройки</button>
+  </nav>;
 }

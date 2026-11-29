@@ -14,7 +14,7 @@ const descriptions = {
   mobile: { name: "На телефоне", detail: "Обработка непосредственно на смартфоне, без обязательного ПК или сервера." },
 } as const;
 
-export function ExportSetup({route}:{route:Extract<Route,{name:"export"}>}) {
+export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"export"}>;settings?:boolean}) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["render-targets"], queryFn: api.renderTargets, retry: false,
   });
@@ -30,7 +30,7 @@ export function ExportSetup({route}:{route:Extract<Route,{name:"export"}>}) {
   const selected = modes.find(m => m.kind === kind);
   const nodes = supported && selected ? data.targets.filter(t => t.kind === selected.kind) : [];
   return <main className="workspace export-setup">
-    <div className="workspace-heading"><div><h1>Экспорт</h1>
+    <div className="workspace-heading"><div><h1>{settings?"Настройки":"Экспорт"}</h1>
       <p className="secondary">Подготовка места исполнения</p></div></div>
     <p>Выберите предпочтительный режим. Это не запускает обработку и не передаёт файлы.</p>
     {(ref||route.invalidCut)&&<section className="pipeline-settings" aria-label="Выбранный демонстрационный монтаж">
@@ -39,7 +39,7 @@ export function ExportSetup({route}:{route:Extract<Route,{name:"export"}>}) {
       {ref&&cut.isFetching&&<p role="status">Проверяем сохранённую ревизию…</p>}
       {bound&&<p role="status">Ревизия подтверждена.</p>}
       {(route.invalidCut||(!cut.isFetching&&!bound))&&<p role="alert">Ревизия недоступна или изменилась. Выберите монтаж заново в редакторе.</p>}
-      <button type="button" onClick={()=>navigate({name:"sources"})}>Вернуться к монтажу</button>
+      <button type="button" onClick={()=>navigate({name:"editor"})}>Вернуться к монтажу</button>
     </section>}
     {isLoading && <p role="status">Загрузка возможностей…</p>}
     {(error || (data && !supported)) && <p role="alert">Возможности недоступны. <button onClick={() => void refetch()}>Повторить</button></p>}

@@ -56,7 +56,7 @@ export function Overview({ stem, onBack, onOpen }: Props) {
           )}
           {groups.length > 0 && (
             <button
-              style={{ ...btn(false), background: "var(--accent)", color: "#fff", border: "1px solid var(--accent)" }}
+              style={{ ...btn(false), background: "var(--accent-fill)", color: "var(--accent-ink)", border: "1px solid var(--accent)" }}
               onClick={() => onOpen(groups[0].clip, groups[0].variants[0])}
             >
               {L.watchInOrder}
