@@ -13,6 +13,7 @@ from typing import Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from autoreels.cloud.llmcache import CachedLLM
 from autoreels.core.models import ImageAsset, Manifest, VideoAsset, Word
 from .broll_proposals import InsertReview, InsertSuggestion, review_inserts
 from .longform_review import build_review
@@ -126,3 +127,35 @@ def review_text_inserts(
         review_sha256=review_sha256,sentences=sentences,words=words,smap=smap,
         source_duration_ms=source_duration_ms,catalog=catalog,
         suggestions=[InsertSuggestion(sentence=n,asset_sha256=context.asset_ids[a-1]) for n,a in pairs])
+
+
+def replay_text_inserts(
+    manifest: Manifest, *, enabled: bool = False, provider: CachedLLM | None = None,
+    clip_id: str, plan_sha256: str, review_sha256: str,
+    sentences: Sequence[Sequence[Word]], words: Sequence[Word], smap: dict,
+    source_duration_ms: int, catalog: Sequence[ImageAsset | VideoAsset],
+) -> InsertReview | None:
+    """Explicit, read-only replay adapter for the existing LLM provider/cache.
+
+    OFF makes no request and leaves the current editor path unchanged. Only a
+    trusted replay-mode cache is accepted. A miss or invalid response is an
+    error, not an empty ranking or a reason to call another provider.
+    Live provider selection and owner transcript transfer are not wired here.
+    """
+    if type(enabled) is not bool:
+        raise Unavailable("invalid text insert replay flag")
+    if not enabled:
+        return None
+    if type(provider) is not CachedLLM or provider.mode != "replay":
+        raise Unavailable("text insert replay cache required")
+    context = prepare_text_inserts(
+        manifest, clip_id=clip_id, plan_sha256=plan_sha256,
+        review_sha256=review_sha256, sentences=sentences,
+        source_duration_ms=source_duration_ms, catalog=catalog,
+    )
+    response = provider.complete(context.messages(), temperature=0.0)
+    return review_text_inserts(
+        context, response, manifest, clip_id=clip_id, plan_sha256=plan_sha256,
+        review_sha256=review_sha256, sentences=sentences, words=words, smap=smap,
+        source_duration_ms=source_duration_ms, catalog=catalog,
+    )

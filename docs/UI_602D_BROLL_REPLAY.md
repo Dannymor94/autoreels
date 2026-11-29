@@ -1,0 +1,3 @@
+# UI-602D — explicit replay-only text B-roll adapter
+
+Use existing CachedLLM in replay mode at temperature zero. OFF returns without reading cache or changing editor. Bind request to current manifest/review/catalog before cache lookup, pass response through existing strict ID and placement validators, no project mutation. Misses and malformed answers fail explicitly without provider fallback. Protocol test records a synthetic fixture directly into existing cache format and uses a provider that raises if called. No live model selection, credentials, actual transcript transfer, UI endpoint, real media, new dependencies or quality claim. Live invocation remains a separately gated step. Exact-head CI.
