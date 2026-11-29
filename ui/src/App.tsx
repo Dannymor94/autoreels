@@ -28,7 +28,7 @@ function Router() {
       <TopBar />
       <Navigation route={route} />
       <div className="app-content">
-      {route.name === "export" && <ExportSetup />}
+      {route.name === "export" && <ExportSetup key={formatRoute(route)} route={route} />}
       {route.name === "jobs" && <Jobs />}
       {route.name === "sources" && <Sources onSelect={(stem) => navigate({ name: "overview", stem })} />}
       {route.name === "overview" && (

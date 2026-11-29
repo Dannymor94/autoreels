@@ -291,7 +291,12 @@ async function main() {
           await cut.getByText("1.80 с · убрано 1.20 с",{exact:true}).waitFor();
           assert.equal(await cut.getByTestId("local-image-overlay").count(),0);
           console.log("PASS browser-local PNG trial, output clock, no upload, revision invalidation");
-          const exportCut=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
+          await cut.getByRole("button",{name:"Перейти к настройкам экспорта",exact:true}).click();
+          const boundCut=page.getByRole("region",{name:"Выбранный демонстрационный монтаж"});
+          await boundCut.getByText("Запрошена ревизия: 1",{exact:true}).waitFor();
+          await boundCut.getByText("Ревизия подтверждена.",{exact:true}).waitFor();
+          await page.getByRole("radio",{name:/На телефоне/}).check();
+          const exportCut=page.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
           // CI Chromium has H.264 support in the existing codec acceptance.
           await exportCut.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
           await exportCut.getByText("Тестовый MP4 сформирован.",{exact:true}).waitFor({timeout:30000});
@@ -317,6 +322,17 @@ async function main() {
             console.log("PASS saved cut retained source colors, omitted middle");
             console.log("PASS saved revision 1 local MP4, 54 decoded frames, 1.8s");
           }finally{cutFs.rmSync(cutTemp,{recursive:true,force:true});}
+          const boundHash=new URL(page.url()).hash;
+          assert.ok(boundHash.includes("demo_revision=1"));
+          await page.reload();
+          await boundCut.getByText("Ревизия подтверждена.",{exact:true}).waitFor();
+          await page.evaluate(hash=>{location.hash=hash.replace("demo_revision=1","demo_revision=0");},boundHash);
+          await boundCut.getByText("Ревизия недоступна или изменилась. Выберите монтаж заново в редакторе.",{exact:true}).waitFor();
+          await page.getByRole("radio",{name:/На телефоне/}).check();
+          assert.equal(await exportCut.count(),0,"stale revision must not silently export latest");
+          await boundCut.getByRole("button",{name:"Вернуться к монтажу",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 1",{exact:true}).waitFor();
+          console.log("PASS editor to bound export, reload, stale revision refusal, return");
           await cut.getByRole("button",{name:"Смотреть нарезку",exact:true}).click();
           await page.waitForFunction(()=>{const v=document.querySelector(".cut-preview-video");return v && v.currentTime>=2.1 && v.currentTime<2.8;});
           await page.reload();

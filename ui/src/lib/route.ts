@@ -6,9 +6,10 @@ import { useEffect, useState } from "react";
  *   #/s/<stem>                 → overview of one source (grid / list)
  *   #/s/<stem>/<clip>?v=<var>  → step-by-step review
  */
+export type DemoExportRef={revision:number;sha:string;uid:string};
 export type Route =
   | { name: "sources" }
-  | { name: "export" }
+  | { name: "export"; cut?:DemoExportRef; invalidCut?:true }
   | { name: "jobs" }
   | { name: "overview"; stem: string }
   | { name: "review"; stem: string; clip: string; variant: string };
@@ -16,7 +17,14 @@ export type Route =
 export function parseRoute(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts.length === 1 && parts[0] === "export") return { name: "export" };
+  if (parts.length === 1 && parts[0] === "export") {
+    if(!query)return {name:"export"};
+    const p=new URLSearchParams(query),revision=p.get("demo_revision")??"",sha=p.get("demo_sha")??"",uid=p.get("demo_uid")??"";
+    if([...p.keys()].length!==3||p.getAll("demo_revision").length!==1||p.getAll("demo_sha").length!==1||p.getAll("demo_uid").length!==1||
+       !/^(0|[1-9][0-9]{0,2})$/.test(revision)||Number(revision)>100||
+       !/^[0-9a-f]{64}$/.test(sha)||!/^[0-9a-f]{64}$/.test(uid))return {name:"export",invalidCut:true};
+    return {name:"export",cut:{revision:Number(revision),sha,uid}};
+  }
   if (parts.length === 1 && parts[0] === "jobs") return { name: "jobs" };
   if (parts[0] === "s" && parts[1]) {
     if (parts[2]) {
@@ -30,7 +38,8 @@ export function parseRoute(hash: string): Route {
 
 export function formatRoute(r: Route): string {
   if (r.name === "sources") return "#/";
-  if (r.name === "export") return "#/export";
+  if (r.name === "export") return r.invalidCut?"#/export?invalid=1":r.cut?
+    "#/export?"+new URLSearchParams({demo_revision:String(r.cut.revision),demo_sha:r.cut.sha,demo_uid:r.cut.uid}):"#/export";
   if (r.name === "jobs") return "#/jobs";
   const base = `#/s/${encodeURIComponent(r.stem)}`;
   if (r.name === "overview") return base;
