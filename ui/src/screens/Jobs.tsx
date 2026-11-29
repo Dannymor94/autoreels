@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type JobCommand, type SyntheticJob } from "../api/client";
 
@@ -20,19 +20,21 @@ export function Jobs() {
   const [batchProgress,setBatchProgress]=useState<{done:number;total:number}|null>(null);
   const pending = useRef<Pending[]>([]);
   const guard = useRef(false);
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   async function send(commands:Pending[],progress:{done:number;total:number}|null=null) {
     if (guard.current||!commands.length) return;
     guard.current=true; setBusy(true); setError(false); pending.current=[...commands];setBatchProgress(progress);
     try {
-      while(pending.current.length){
+      while(alive.current&&pending.current.length){
         const command=pending.current[0];
         await api.jobCommand(command.id,command.body);
         pending.current.shift();
-        if(progress){progress={done:progress.done+1,total:progress.total};setBatchProgress(progress);}
+        if(progress){progress={done:progress.done+1,total:progress.total};if(alive.current)setBatchProgress(progress);}
       }
-    } catch { setError(true); }
+    } catch { if(alive.current)setError(true); }
     finally {
-      try{await q.refetch();}finally{guard.current=false;setBusy(false);}
+      try{if(alive.current)await q.refetch();}finally{guard.current=false;if(alive.current)setBusy(false);}
     }
   }
   function create(count=1) {
@@ -66,7 +68,7 @@ export function Jobs() {
       </select></label>
       <button disabled={locked||!kind} onClick={()=>create(batchSize)}>Создать тестовый пакет</button>
       {batchProgress&&<p role="status">Подтверждено заданий: {batchProgress.done} / {batchProgress.total}</p>}
-      <p className="secondary">Пакет отправляется последовательно в существующую тестовую очередь. Уже подтверждённые задания остаются при ошибке; автоматического повтора или реального рендера нет.</p>
+      <p className="secondary">Пакет отправляется последовательно в существующую тестовую очередь. Уже подтверждённые задания остаются при ошибке; при выходе с экрана новые запросы пакета не отправляются. Автоматического повтора или реального рендера нет.</p>
     </section>
     {error && <section role="alert" className="pipeline-settings"><p>Ответ не подтверждён. Повтор использует прежние идентификаторы неподтверждённых заданий.</p>
       <button disabled={busy} onClick={()=>{if(pending.current.length)void send(pending.current,batchProgress);}}>Повторить запрос</button>
