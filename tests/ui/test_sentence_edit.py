@@ -244,7 +244,7 @@ def test_whole_source_preserves_edges_and_only_confirmed_interior_cuts():
         propose_whole_source(sentences,confirmed=(2,),**{**args,"smap":ambiguous})
 
 
-def test_grounded_insert_proposals_use_retained_output_clock():
+def test_grounded_insert_proposals_use_retained_output_clock(tmp_path):
     import hashlib
     from autoreels.core.models import Crop, Manifest, Segment, SetupProfile, ImageAsset, VideoAsset
     from autoreels.orchestr.broll_proposals import InsertSuggestion, review_inserts
@@ -315,4 +315,36 @@ def test_grounded_insert_proposals_use_retained_output_clock():
     changed=image.model_copy(update={"label":"different visual description"})
     with pytest.raises(edit.Unavailable,match="context changed"):
         review_text_inserts(context,response,manifest,**{**call_args,"catalog":[changed,video]})
+    assert manifest.model_dump_json()==before
+
+    from autoreels.cloud.llmcache import CachedLLM, request_key
+    from autoreels.cloud.providers import ProviderError
+    from autoreels.orchestr.broll_text_proposals import replay_text_inserts
+
+    class NoNetwork:
+        def complete(self, *args, **kwargs):
+            raise AssertionError("replay must not call a live provider")
+
+    cache=CachedLLM(NoNetwork(),mode="replay",cache_dir=tmp_path,ident="synthetic-broll")
+    assert replay_text_inserts(manifest,provider=cache,**call_args) is None
+    assert (cache.hits,cache.misses,cache.writes)==(0,0,0)
+    with pytest.raises(edit.Unavailable,match="replay cache required"):
+        replay_text_inserts(manifest,enabled=True,**call_args)
+    with pytest.raises(ProviderError):
+        replay_text_inserts(manifest,enabled=True,provider=cache,**call_args)
+    key=request_key("synthetic-broll",context.messages(),0.0)
+    entry=tmp_path/key[:2]/(key+".json")
+    entry.parent.mkdir()
+    entry.write_text(json.dumps({"id":"synthetic-broll","answer":response}),encoding="utf-8")
+    first=replay_text_inserts(manifest,enabled=True,provider=cache,**call_args)
+    assert first==ranked
+    assert replay_text_inserts(manifest,enabled=True,provider=cache,**call_args)==first
+    assert (cache.hits,cache.misses,cache.writes)==(2,1,0)
+    with pytest.raises(edit.Unavailable,match="revision changed"):
+        replay_text_inserts(manifest,enabled=True,provider=cache,
+            **{**call_args,"plan_sha256":"0"*64})
+    assert cache.hits==2
+    entry.write_text(json.dumps({"answer":'{"suggestions":[{"sentence":3,"asset":99}]}'}),encoding="utf-8")
+    with pytest.raises(edit.Unavailable,match="invalid text insert response"):
+        replay_text_inserts(manifest,enabled=True,provider=cache,**call_args)
     assert manifest.model_dump_json()==before
