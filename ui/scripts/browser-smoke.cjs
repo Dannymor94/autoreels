@@ -398,7 +398,14 @@ async function main() {
           const boundCut=page.getByRole("region",{name:"Выбранный демонстрационный монтаж"});
           await boundCut.getByText("Запрошена ревизия: 1",{exact:true}).waitFor();
           await boundCut.getByText("Ревизия подтверждена.",{exact:true}).waitFor();
+          await page.getByRole("region",{name:"Качество экспорта"}).getByText("Тестовый MP4",{exact:true}).waitFor();
+          assert.equal(await page.getByText("Модули автомонтажа",{exact:true}).count(),0);
+          assert.equal(await page.getByRole("button",{name:"Проверить локальный H.264",exact:true}).count(),0);
+          await page.getByRole("radio",{name:/Мой компьютер/}).check();
+          assert.equal(await page.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"}).count(),0);
           await page.getByRole("radio",{name:/На телефоне/}).check();
+          await captureV2(page,"390-contextual-export");
+          console.log("PASS V2 contextual export: actual profile, explicit device, diagnostics separate");
           const exportCut=page.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
           // CI Chromium has H.264 support in the existing codec acceptance.
           await exportCut.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
@@ -431,7 +438,7 @@ async function main() {
           await boundCut.getByText("Ревизия подтверждена.",{exact:true}).waitFor();
           await page.evaluate(hash=>{location.hash=hash.replace("demo_revision=1","demo_revision=0");},boundHash);
           await boundCut.getByText("Ревизия недоступна или изменилась. Выберите монтаж заново в редакторе.",{exact:true}).waitFor();
-          await page.getByRole("radio",{name:/На телефоне/}).check();
+          assert.equal(await page.getByRole("radio",{name:/На телефоне/}).count(),0,"stale revision cannot select a target");
           assert.equal(await exportCut.count(),0,"stale revision must not silently export latest");
           await boundCut.getByRole("button",{name:"Вернуться к монтажу",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 1",{exact:true}).waitFor();
