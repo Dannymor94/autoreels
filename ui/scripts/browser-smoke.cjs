@@ -651,6 +651,29 @@ async function main() {
           await page.getByRole("button",{name:"Сбросить пробные изменения",exact:true}).click();
           console.log("PASS local module presets save, reload, explicit off, preview and delete");
           console.log("PASS independent module draft preview and reset");
+          const shelf=page.getByRole("region",{name:"Локальная библиотека медиа"});
+          const picker=shelf.getByLabel("Выбрать локальные файлы",{exact:true});
+          const png={name:"local-fixture.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=","base64")};
+          const requests=[];
+          const observe=req=>{if(!["GET","HEAD"].includes(req.method()))requests.push(req.url());};
+          page.on("request",observe);
+          try{
+            await picker.setInputFiles(png);
+            await shelf.getByText("local-fixture.png",{exact:true}).waitFor();
+            await shelf.getByText("Выбрано файлов: 1",{exact:true}).waitFor();
+            await picker.setInputFiles({...png,name:"copy.png"});
+            await shelf.getByText("Добавлено: 0 · Дубликатов: 1 · Отклонено: 0",{exact:true}).waitFor();
+            await picker.setInputFiles({name:"broken.png",mimeType:"image/png",buffer:Buffer.from("not PNG")});
+            await shelf.getByText("Добавлено: 0 · Дубликатов: 0 · Отклонено: 1",{exact:true}).waitFor();
+            await shelf.getByRole("button",{name:"Убрать local-fixture.png",exact:true}).click();
+            await shelf.getByText("Выбрано файлов: 0",{exact:true}).waitFor();
+            await picker.setInputFiles(png);
+            await shelf.getByText("Выбрано файлов: 1",{exact:true}).waitFor();
+            await page.reload();
+            await shelf.getByText("Выбрано файлов: 0",{exact:true}).waitFor();
+            assert.deepEqual(requests,[],"local file selection must not write over HTTP");
+          }finally{page.off("request",observe);}
+          console.log("PASS local media selection, digest dedup, reject invalid header, remove, no upload, reload clears");
           await layout(page,"390 render modes/settings");
           console.log("PASS read-only configured settings and typed override preview");
           await page.getByRole("button",{name:"Проекты",exact:true}).click();

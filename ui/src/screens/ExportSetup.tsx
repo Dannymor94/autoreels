@@ -4,6 +4,7 @@ import { api, type RenderMode } from "../api/client";
 import { PipelineSettingsPanel } from "../components/PipelineSettingsPanel";
 import { ModuleSettingsPanel } from "../components/ModuleSettingsPanel";
 import { MobileCodecProbe } from "../components/MobileCodecProbe";
+import { LocalMediaShelf } from "../components/LocalMediaShelf";
 
 const descriptions = {
   desktop: { name: "Мой компьютер", detail: "Обработка на компьютере владельца, без обязательного сервера." },
@@ -42,6 +43,7 @@ export function ExportSetup() {
       {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {t.authorized && t.availability === "ready" ? "Готовность подтверждена" : "Недоступен для запуска"}</p>)}
     </section>}
     {selected?.kind==="mobile"&&<MobileCodecProbe/>}
+    <LocalMediaShelf />
     <PipelineSettingsPanel />
     <ModuleSettingsPanel />
     <button className="render-start" disabled>Запустить рендер</button>

@@ -1,0 +1,3 @@
+# UI-501R — bounded browser-local media selection
+
+Explicit local PNG/WAV/MP4 picker, up to 8 files, 16 MiB/file and 32 MiB retained total. Read bounded header and SHA-256 locally, deduplicate identical bytes, remove from selection only. No decoding, media URL, upload, HTTP write, persistence, filesystem write, project mutation, render or rights claim. A header match is not proof of valid media. Clear on leaving screen/reload. Server-side synthetic library remains unchanged; durable intake, decoder validation and actual project binding need separate security/media gates. Browser smoke uses an in-memory generated fixture and invalid header; no real media. Exact-head CI.
