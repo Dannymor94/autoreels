@@ -367,6 +367,7 @@ async function main() {
             await captureV2(page,"390-editor-text-mode");
             await textToggle.click();
             await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
+            await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
             assert.deepEqual(modeWrites,[]);
           }finally{page.off("request",modeObserve);}
           console.log("PASS independent mode and transcript seek, draft preserved, no writes");

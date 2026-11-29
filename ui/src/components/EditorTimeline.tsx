@@ -26,13 +26,15 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
       if(ratio>=1.25||ratio<=0.8){used=true;setZoom(z=>ratio>=1.25?Math.min(4,z*2):Math.max(1,z/2));}
     };
     const end=(e:TouchEvent)=>{if(e.touches.length<2){distance=0;if(suppressClick&&e.cancelable)e.preventDefault();}};
+    const pointerDown=(e:PointerEvent)=>{if(e.pointerType!=="touch")suppressClick=false;};
     const click=(e:MouseEvent)=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopPropagation();suppressClick=false;}};
     box.addEventListener("touchstart",start,{passive:false});
     box.addEventListener("touchmove",move,{passive:false});
     box.addEventListener("touchend",end,{passive:false});
     box.addEventListener("touchcancel",end,{passive:false});
+    box.addEventListener("pointerdown",pointerDown,true);
     box.addEventListener("click",click,true);
-    return()=>{box.removeEventListener("touchstart",start);box.removeEventListener("touchmove",move);box.removeEventListener("touchend",end);box.removeEventListener("touchcancel",end);box.removeEventListener("click",click,true);};
+    return()=>{box.removeEventListener("touchstart",start);box.removeEventListener("touchmove",move);box.removeEventListener("touchend",end);box.removeEventListener("touchcancel",end);box.removeEventListener("pointerdown",pointerDown,true);box.removeEventListener("click",click,true);};
   },[]);
   const text=outputTextSpans(plan,sentences);
   const videos=plan.windows.map((w,i)=>({start:w.output_start,end:w.output_end,label:"Фрагмент "+(i+1),key:String(i)}));
