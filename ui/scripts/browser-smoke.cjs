@@ -22,6 +22,8 @@ async function mock(page, mode = "normal") {
   const reviews = new Map();
   const comparisons = new Map();
   const jobs = new Map();
+  let lostBatchReply=false;
+  let lostBatchId=null;
   let cutRevision=0,cutRemoved=[],cutHistory=[],cutSha="a".repeat(64);
   let wholeRevision=0,wholeRemoved=[];
   let editor = {enabled:mode==="normal",revision:0,plan_sha256:"a".repeat(64),clip_uid:"b".repeat(64),
@@ -125,6 +127,11 @@ async function mock(page, mode = "normal") {
       if(input.action==="create") {
         assert.equal(input.target_kind,"mobile");
         if(!jobs.has(job_id)) jobs.set(job_id,{job_id,target_kind:input.target_kind,outcome:input.outcome,status:"queued",stage:"queued",progress:0,revision:0});
+        if(input.outcome==="failed"&&!lostBatchReply&&jobs.size===3){
+          lostBatchReply=true;lostBatchId=job_id;
+          return route.fulfill({status:503,json:{detail:"synthetic lost reply"}});
+        }
+        if(lostBatchId){assert.equal(job_id,lostBatchId);lostBatchId=null;}
       } else {
         const job=jobs.get(job_id); Object.assign(job,{status:"cancelled",stage:"cancelled",revision:job.revision+1});
       }
@@ -533,6 +540,17 @@ async function main() {
           await page.getByText("Телефон · Отменено",{exact:true}).waitFor();
           await layout(page,"390 jobs");
           console.log("PASS synthetic job creation, cancellation and reload");
+          await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
+          await page.getByLabel("Тестовый результат").selectOption("failed");
+          await page.getByLabel("Размер тестового пакета").selectOption("3");
+          await page.getByRole("button",{name:"Создать тестовый пакет",exact:true}).click();
+          await page.getByText("Подтверждено заданий: 1 / 3",{exact:true}).waitFor();
+          await page.getByRole("button",{name:"Повторить запрос",exact:true}).click();
+          await page.getByText("Подтверждено заданий: 3 / 3",{exact:true}).waitFor();
+          await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
+          await page.reload();
+          await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
+          console.log("PASS sequential synthetic batch, lost reply, same-ID retry, reload");
           await page.getByRole("button",{name:/Экспорт/}).click();
           await page.getByRole("radio",{name:/На телефоне/}).waitFor();
           assert.equal(await page.getByRole("radio",{name:/Мой компьютер/}).isChecked(),false);
