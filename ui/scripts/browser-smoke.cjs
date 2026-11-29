@@ -322,6 +322,33 @@ async function main() {
           await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
           console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
+          const focusToggle=cut.getByRole("button",{name:"На весь экран",exact:true});
+          await focusToggle.click();
+          await cut.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
+          assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false);
+          assert.equal(await cut.locator("#editor-sheet").isVisible(),false);
+          const gesture=timeline.getByRole("region",{name:"Дорожки выходного времени"});
+          await gesture.scrollIntoViewIfNeeded();
+          const gb=await gesture.boundingBox();assert.ok(gb&&gb.width>100);
+          const cdpPinch=await ctx.newCDPSession(page);
+          try{
+            const x=gb.x+gb.width/2,y=gb.y+12;
+            await cdpPinch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:x-20,y,id:1},{x:x+20,y,id:2}]});
+            await cdpPinch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x-45,y,id:1},{x:x+45,y,id:2}]});
+            await cdpPinch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+            await page.waitForFunction(()=>document.querySelector(".timeline-clock")?.getAttribute("data-zoom")==="2");
+          }finally{await cdpPinch.detach();}
+          await timeline.getByRole("button",{name:"Уменьшить масштаб таймлайна",exact:true}).click();
+          await tool("Кадр");
+          assert.equal(await cut.locator("#editor-sheet").isVisible(),true);
+          await cut.getByRole("button",{name:"Свернуть инструменты",exact:true}).click();
+          assert.equal(await cut.locator("#editor-sheet").isVisible(),false);
+          if(process.env.ARL_V2_SCREENSHOTS)await page.screenshot({path:require("node:path").join(process.env.ARL_V2_SCREENSHOTS,"390-editor-focus.png"),animations:"disabled"});
+          await cut.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).click();
+          assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),true);
+          await tool("Монтаж");
+          await cut.getByText("Ревизия нарезки: 0",{exact:true}).waitFor();
+          console.log("PASS mobile focus mode, collapsible tools, two-finger zoom and same revision");
           const modeGroup=cut.getByRole("group",{name:"Режим монтажа"});
           const textToggle=cut.getByRole("button",{name:"Работа с текстом",exact:true});
           const transcript=cut.getByRole("region",{name:"Текст текущей нарезки"});

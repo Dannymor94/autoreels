@@ -67,13 +67,27 @@ export function SyntheticCutPreview() {
   const guard=useRef(false);
   const [position,setPosition]=useState(0);
   const [tool,setTool]=useState<EditorTool>(()=>persist.editorTool());
+  const [focusMode,setFocusMode]=useState(false);
+  const [sheetOpen,setSheetOpen]=useState(true);
+  const [viewportHeight,setViewportHeight]=useState<number|null>(null);
+  const focusButton=useRef<HTMLButtonElement>(null);
+  const sheetContent=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!focusMode)return;
+    const viewport=window.visualViewport;
+    const resize=()=>setViewportHeight(Math.max(1,Math.floor(viewport?.height??window.innerHeight)));
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented){setFocusMode(false);setSheetOpen(true);}};
+    resize();viewport?.addEventListener("resize",resize);window.addEventListener("resize",resize);window.addEventListener("keydown",escape);
+    return()=>{viewport?.removeEventListener("resize",resize);window.removeEventListener("resize",resize);window.removeEventListener("keydown",escape);};
+  },[focusMode]);
+  function toggleFocus(){setFocusMode(v=>!v);setSheetOpen(focusMode);focusButton.current?.focus();}
   const [mode,setMode]=useState<EditingMode>(()=>persist.editingMode());
   const [textOpen,setTextOpen]=useState(false);
   const [modulesOpen,setModulesOpen]=useState(false);
   const [dismissed,setDismissed]=useState<string[]>([]);
   useEffect(()=>setDismissed([]),[q.data?.revision,q.data?.plan_sha256]);
   const [focusedWindow,setFocusedWindow]=useState<number|null>(null);
-  function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);}
+  function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}
   useEffect(()=>setFocusedWindow(null),[q.data?.revision]);
   const [localImage,setLocalImage]=useState<{asset:SelectedMedia;revision:number;sha:string;start:number;end:number}|null>(null);
   const [ready,setReady]=useState(false);
@@ -328,10 +342,11 @@ export function SyntheticCutPreview() {
   const textLocked=locked||!!plan.rates||!!plan.trim||!!graphicDraft||!!localDraft;
   const proposalKey=(o:typeof q.data.insert_options[number])=>o.sentence+":"+o.asset_number+":"+o.start_ms+":"+o.end_ms;
   const proposals=q.data.insert_options.filter(o=>!dismissed.includes(proposalKey(o)));
-  return <section className="pipeline-settings synthetic-cut editor-shell" aria-label="Демонстрационная нарезка предложений">
+  return <section className={"pipeline-settings synthetic-cut editor-shell"+(focusMode?" editor-focus":"")} style={focusMode&&viewportHeight?{height:viewportHeight}:undefined} aria-label="Демонстрационная нарезка предложений">
     <div className="editor-command-bar"><div><h2>Монтаж видео</h2>
     <p className="secondary">Демо · встроенный исходник без речи.</p>
     <p className="secondary">Ревизия нарезки: {q.data.revision}</p></div>
+    <button ref={focusButton} type="button" className="editor-focus-toggle" aria-pressed={focusMode} onClick={toggleFocus}>{focusMode?"Выйти из полноэкранного режима":"На весь экран"}</button>
     <div className="editor-command-actions synthetic-word-list">
       <button disabled={locked||undo.length<2} onClick={()=>navigate("undo")}>Отменить монтаж</button>
       <button disabled={locked||!redo.length} onClick={()=>navigate("redo")}>Повторить монтаж</button>
@@ -354,7 +369,7 @@ export function SyntheticCutPreview() {
       <div role="group" aria-label="Режим монтажа" className="editor-mode-buttons">
         {(["auto","manual"] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>{setMode(m);persist.setEditingMode(m);}}>{m==="auto"?"Автомонтаж":"Ручной монтаж"}</button>)}
       </div>
-      <button type="button" className="editor-text-toggle" aria-pressed={textOpen} aria-controls="editor-text-panel" onClick={()=>setTextOpen(v=>!v)}>Работа с текстом</button>
+      <button type="button" className="editor-text-toggle" aria-pressed={textOpen} aria-controls="editor-text-panel" onClick={()=>{setTextOpen(v=>!v);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}}>Работа с текстом</button>
       <p className="secondary">{mode==="auto"?"Предложения можно принять вручную. Ничего не применяется само.":"Все ручные инструменты доступны; предложения скрыты."}</p>
     </div>
     <div className="editor-workbench">
@@ -415,7 +430,8 @@ export function SyntheticCutPreview() {
           {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Экспорт"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
             onClick={()=>openTool(id)}>{label}</button>)}
         </div>
-        <div className="editor-tool-content">
+        <button type="button" className="editor-sheet-toggle" aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть инструменты":"Развернуть инструменты"}</button>
+        <div ref={sheetContent} id="editor-sheet" className="editor-tool-content" hidden={focusMode&&!sheetOpen}>
           <section id="editor-text-panel" className="editor-text-panel" hidden={!textOpen} aria-label="Текст текущей нарезки">
             <div className="v2-inline"><h3>Текст текущей нарезки</h3><span className="secondary">Ревизия {q.data.revision}</span></div>
             <p className="secondary">Нажмите фразу для перехода. Удаление и возврат меняют видео; сначала выберите, затем сохраните.</p>
