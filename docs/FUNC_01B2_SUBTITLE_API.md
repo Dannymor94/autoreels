@@ -1,0 +1,3 @@
+# FUNC-01B2 — synthetic subtitle API
+
+Read-only exact-revision subtitle candidate; same PUT CAS and immutable selection history. Current corrected words, active candidates, history and initial identity returned together; regular montage candidates preserve corrections, undo/redo can restore earlier sets. Only one retained token per correction, bounded 80 characters, no ASS escapes. Existing graphical candidate path preserves corrections. Frontend carries tokens and original undo digest; dedicated editing controls follow. No production media or new dependencies. API snapshot and targeted mixed history test included.

@@ -470,6 +470,20 @@
             "title": "Removed",
             "type": "array"
           },
+          "subtitle_tokens": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Tokens"
+          },
           "trim": {
             "anyOf": [
               {
@@ -519,6 +533,17 @@
             },
             "title": "History",
             "type": "array"
+          },
+          "initial_plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Plan Sha256"
           },
           "insert_options": {
             "items": {
@@ -723,6 +748,20 @@
             "title": "Removed",
             "type": "array"
           },
+          "subtitle_tokens": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Tokens"
+          },
           "trim": {
             "anyOf": [
               {
@@ -867,6 +906,20 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "subtitle_tokens": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Tokens"
           },
           "trim": {
             "anyOf": [
@@ -3437,6 +3490,81 @@
           }
         },
         "summary": "Synthetic Graphic Preview"
+      }
+    },
+    "/api/synthetic-cut/subtitle-preview": {
+      "get": {
+        "operationId": "synthetic_subtitle_preview_api_synthetic_cut_subtitle_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "base_revision",
+            "required": true,
+            "schema": {
+              "title": "Base Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base_plan_sha256",
+            "required": true,
+            "schema": {
+              "title": "Base Plan Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clip_uid",
+            "required": true,
+            "schema": {
+              "title": "Clip Uid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "replacement",
+            "required": true,
+            "schema": {
+              "title": "Replacement",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CutPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Synthetic Subtitle Preview"
       }
     },
     "/api/synthetic-editor": {
