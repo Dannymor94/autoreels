@@ -609,7 +609,7 @@ async function main() {
           await transcript.getByRole("button",{name:"Переместить фразу выше: Продолжение.",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 22",{exact:true}).waitFor();
           const orderedText=await transcript.locator(".editor-text-seek strong").allTextContents();
-          assert.equal(orderedText[0],"Продолжение.");
+          assert.deepEqual(orderedText,["Начало.","Продолжение.","Лишнее."]);
           console.log("PASS V2 reorder from current transcript, saved revision and output order");
           await textToggle.click();
           await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Стыки",exact:true}).click();
