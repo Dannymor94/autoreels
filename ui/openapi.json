@@ -2093,7 +2093,7 @@
           "position_s": {
             "anyOf": [
               {
-                "minimum": 0,
+                "minimum": 0.0,
                 "type": "number"
               },
               {
