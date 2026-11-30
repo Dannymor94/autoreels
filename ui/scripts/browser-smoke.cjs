@@ -88,7 +88,8 @@ async function mock(page, mode = "normal") {
       if(path.endsWith("/style-preview")){
         assert.equal(url.searchParams.get("base_revision"),String(cutRevision));assert.equal(url.searchParams.get("base_plan_sha256"),cutSha);assert.equal(url.searchParams.get("clip_uid"),"c".repeat(64));
         const active=plans.find(p=>withTokens(p,cutTokens).plan_sha256===cutSha);assert.ok(active);
-        const style=url.searchParams.get("style");assert.ok(["default","classic","accent","minimal"].includes(style));
+        const rawStyle=url.searchParams.get("style");
+        const style=["default","classic","accent","minimal"].includes(rawStyle)?rawStyle:JSON.parse(rawStyle);
         return route.fulfill({json:withTokens(active,cutTokens,style==="default"?null:style)});
       }
       if(path.endsWith("/subtitle-preview")){
@@ -843,6 +844,22 @@ async function main() {
             assert.ok(yellow>10,"accent caption must be yellow in decoded browser MP4: "+yellow);
           });
           console.log("PASS saved subtitle style, corrected text, reload and actual MP4 caption color");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          await styleGroup.getByText("Свой стиль",{exact:true}).click();
+          await styleGroup.getByLabel("Размер субтитров",{exact:true}).press("ArrowRight");
+          await styleGroup.getByLabel("Положение субтитров",{exact:true}).press("ArrowRight");
+          await styleGroup.getByLabel("Цвет субтитров",{exact:true}).fill("#ff00ff");
+          await styleGroup.getByLabel("Чёрный фон",{exact:true}).uncheck();
+          await styleGroup.getByRole("button",{name:"Сохранить оформление",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 43",{exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).click();
+          await cut.locator('.synthetic-preview-cue[data-subtitle-style="custom"]').getByText("Старт.",{exact:true}).waitFor();
+          await textToggle.click();
+          await checkEffectExport(43,pixel=>{
+            let magenta=0;for(let y=110;y<145;y++)for(let x=0;x<96;x++){const [r,g,b]=pixel(15,x,y);if(r>150&&b>150&&g<100)magenta++;}
+            assert.ok(magenta>10,"custom caption must be magenta in decoded browser MP4: "+magenta);
+          });
+          console.log("PASS custom subtitle controls and decoded MP4 color");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();
