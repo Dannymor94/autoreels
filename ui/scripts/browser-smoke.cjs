@@ -31,7 +31,7 @@ async function mock(page, mode = "normal") {
   const jobs = new Map();
   let lostBatchReply=false;
   let lostBatchId=null;
-  let cutRevision=0,cutRemoved=[],cutHistory=[],cutSha="a".repeat(64);
+  let cutRevision=0,cutRemoved=[],cutHistory=[],cutSha="a".repeat(64),cutTokens=null;
   let wholeRevision=0,wholeRemoved=[];
   let editor = {enabled:mode==="normal",revision:0,plan_sha256:"a".repeat(64),clip_uid:"b".repeat(64),
     words:[{index:0,word:"Превет",start:0.1,end:0.8},{index:1,word:"друзья!",start:1,end:2}],
@@ -57,7 +57,7 @@ async function mock(page, mode = "normal") {
       }
       return route.fulfill({json:{enabled:mode==="normal",review:{source_duration_ms:20000,review_sha256:"d".repeat(64),sentences:rows,candidates:[]},revision:wholeRevision,plan_sha256:current().plan_sha256,clip_uid:"c".repeat(64),current_removed:wholeRemoved,plans,undo:wholeRemoved.length?full:null,redo:!wholeRemoved.length&&wholeRevision?one:null}});
     }
-    if(path==="/api/synthetic-cut"||path==="/api/synthetic-cut/graphic-preview"){
+    if(path==="/api/synthetic-cut"||path==="/api/synthetic-cut/graphic-preview"||path==="/api/synthetic-cut/subtitle-preview"){
       const baseline={removed:[],order:[1,2,3],duration:3,plan_sha256:"a".repeat(64),windows:[{source_start:0,source_end:3,output_start:0,output_end:3}]};
       const candidate={removed:[2],order:[1,3],duration:1.8,plan_sha256:"b".repeat(64),windows:[{source_start:0,source_end:0.9,output_start:0,output_end:0.9},{source_start:2.1,source_end:3,output_start:0.9,output_end:1.8}]};
       const permutation=(order,hash)=>({removed:[],order,duration:3,plan_sha256:hash.repeat(64),
@@ -83,13 +83,22 @@ async function mock(page, mode = "normal") {
       const scaled={...smooth,graphic:[1002,...smooth.graphic.slice(1,11),100,...smooth.graphic.slice(11,21),100,...smooth.graphic.slice(21,31),150,...smooth.graphic.slice(31),100],plan_sha256:"16".repeat(32)};
       const plans=[baseline,candidate,reordered,permutation([3,1,2],"e"),trimmed,rated,framed,scored,quieter,dipped,graphic,image,broll,custom,stack,mixed,allMedia,motion,smooth,scaled];
       assert.equal(new Set(plans.map(p=>p.plan_sha256)).size,plans.length,"mock plan digests must be distinct");
+      const originalTokens=["Начало.","Лишнее.","Продолжение."];
+      const withTokens=(p,tokens)=>tokens?{...p,subtitle_tokens:tokens,plan_sha256:require("node:crypto").createHash("sha256").update(p.plan_sha256+JSON.stringify(tokens)).digest("hex")}:p;
+      if(path.endsWith("/subtitle-preview")){
+        assert.equal(url.searchParams.get("base_revision"),String(cutRevision));assert.equal(url.searchParams.get("base_plan_sha256"),cutSha);assert.equal(url.searchParams.get("clip_uid"),"c".repeat(64));
+        const active=plans.find(p=>withTokens(p,cutTokens).plan_sha256===cutSha);assert.ok(active);
+        const number=Number(url.searchParams.get("number")),tokens=[...(cutTokens??originalTokens)];assert.ok(active.order.includes(number));
+        tokens[number-1]=url.searchParams.get("replacement");
+        return route.fulfill({json:withTokens(active,JSON.stringify(tokens)===JSON.stringify(originalTokens)?null:tokens)});
+      }
       if(path.endsWith("/graphic-preview")){
         assert.equal(url.searchParams.get("base_revision"),String(cutRevision));
         assert.equal(url.searchParams.get("base_plan_sha256"),cutSha);
         assert.equal(url.searchParams.get("clip_uid"),"c".repeat(64));
         const result=[custom,stack,mixed,allMedia,image,broll,motion,smooth,scaled].find(p=>p.graphic.join(",")===url.searchParams.get("graphic"));
         assert.ok(result,"mock layer candidate not available");
-        return route.fulfill({json:result});
+        return route.fulfill({json:withTokens(result,cutTokens)});
       }
       if(method==="PUT"){
         const input=route.request().postDataJSON();
@@ -99,18 +108,19 @@ async function mock(page, mode = "normal") {
         const order=input.order??[1,2,3].filter(n=>!input.removed.includes(n));
         const target=plans.find(p=>JSON.stringify(p.removed)===JSON.stringify(input.removed)&&JSON.stringify(p.order)===JSON.stringify(order)&&JSON.stringify(p.trim??null)===JSON.stringify(input.trim??null)&&JSON.stringify(p.rates??null)===JSON.stringify(input.rates??null)&&JSON.stringify(p.crop??null)===JSON.stringify(input.crop??null)&&JSON.stringify(p.music??null)===JSON.stringify(input.music??null)&&(p.dip_ms??null)===(input.dip_ms??null)&&JSON.stringify(p.graphic??null)===JSON.stringify(input.graphic??null));
         assert.ok(target,"mock candidate selection not available");
-        assert.equal(input.candidate_plan_sha256,target.plan_sha256);
-        cutRemoved=input.removed;cutSha=target.plan_sha256;cutRevision++;
-        cutHistory.unshift({revision:cutRevision,removed:cutRemoved,order:input.order??null,trim:input.trim??null,rates:input.rates??null,crop:input.crop??null,music:input.music??null,dip_ms:input.dip_ms??null,graphic:input.graphic??null,navigation:input.navigation??null,candidate_plan_sha256:cutSha});
+        const selected=withTokens(target,input.subtitle_tokens??null);
+        assert.equal(input.candidate_plan_sha256,selected.plan_sha256);
+        cutRemoved=input.removed;cutSha=selected.plan_sha256;cutTokens=input.subtitle_tokens??null;cutRevision++;
+        cutHistory.unshift({revision:cutRevision,removed:cutRemoved,order:input.order??null,trim:input.trim??null,rates:input.rates??null,crop:input.crop??null,music:input.music??null,dip_ms:input.dip_ms??null,graphic:input.graphic??null,subtitle_tokens:cutTokens,navigation:input.navigation??null,candidate_plan_sha256:cutSha});
       }
       return route.fulfill({json:{enabled:mode==="normal",source_duration:3,revision:cutRevision,clip_uid:"c".repeat(64),
-        current_removed:cutRemoved,history:cutHistory,plan_sha256:cutSha,
+        current_removed:cutRemoved,history:cutHistory,plan_sha256:cutSha,initial_plan_sha256:baseline.plan_sha256,
         longform_review:mode==="normal"?{source_duration_ms:20000,review_sha256:"d".repeat(64),sentences:[{number:1,text:"Сегодня мы поговорим о внимании.",start_ms:200,end_ms:2550},{number:2,text:"Сегодня мы поговорим о внимании!",start_ms:4200,end_ms:6550},{number:3,text:"Я хочу вам рассказать...",start_ms:8200,end_ms:10050},{number:4,text:"Я хочу вам рассказать одну историю.",start_ms:12200,end_ms:15050}],candidates:[{earlier:1,later:2,kind:"exact_text",matched_tokens:5},{earlier:3,later:4,kind:"possible_restart",matched_tokens:4}]}:null,
         insert_options:[],
         visual_assets:mode==="normal"?[{number:3,label:"Generated two-color image",sha256:"664b7f0bb3086e05fdd5bc8d5ca72ab3880076ed46903d61f827d3ef54599fd1",format:"png",rights:"synthetic",rights_note:"Generated RGB test pattern; no external media"},{number:4,label:"Generated red then blue video",sha256:"56a6ad8e7171960b4bf1058b86590ea63289d1ceaefafbe564fc9ab95541c530",format:"mp4",rights:"synthetic",rights_note:"Generated solid-color frames; no external media"}]:[],
         soundtracks:mode==="normal"?[{number:1,label:"Tone A",sha256:"bc3958b6f5909418997f946676bb9212c473038d732790540f3f150c8e3113d9",format:"wav",rights:"synthetic",rights_note:"Generated triangle wave, 250 Hz"},{number:2,label:"Tone B",sha256:"2fb760b6b863eb3f0b8a575e72750c99705e1d1143c89308760c6ba8060fee1f",format:"wav",rights:"synthetic",rights_note:"Generated triangle wave, 400 Hz"}]:[],
         sentences:[{number:1,text:"Начало.",start:0.2,end:0.8},{number:2,text:"Лишнее.",start:1.2,end:1.8},{number:3,text:"Продолжение.",start:2.2,end:2.8}],
-        plans}});
+        plans:plans.map(p=>withTokens(p,cutTokens)),...(cutTokens?{sentences:cutTokens.map((text,i)=>({number:i+1,text,start:i+0.2,end:i+0.8}))}:{})}});
 
     }
     if (path === "/api/synthetic-editor") {
@@ -761,7 +771,10 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 38",{exact:true}).waitFor();
           await cut.getByText("Точная настройка слоя",{exact:true}).click();
           assert.equal(await cut.getByLabel("Конечный масштаб слоя 3",{exact:true}).inputValue(),"150");
+          const captionPixels=pixel=>Array.from({length:26*96},(_,i)=>pixel(15,i%96,126+Math.floor(i/96))).flat();
+          let originalCaption=[];
           await checkEffectExport(38,pixel=>{
+            originalCaption=captionPixels(pixel);
             const red=p=>p[0]-p[2]>100,blue=p=>p[2]-p[0]>100;
             assert.ok(red(pixel(5,20,36)),"top B-roll begins red");
             assert.ok(blue(pixel(21,20,36)),"top B-roll later blue");
@@ -784,6 +797,29 @@ async function main() {
           await cut.getByRole("button",{name:"Посмотреть слой 1",exact:true}).click();
           await captureV2(page,"390-editor-layers");
           console.log("PASS V2 direct track tools, quick crop and transition, media filters and layer seek");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          await transcript.getByRole("button",{name:"Исправить слово: Начало.",exact:true}).click();
+          await transcript.getByLabel("Исправление слова",{exact:true}).fill("два слова");
+          assert.equal(await transcript.getByRole("button",{name:"Сохранить слово",exact:true}).isEnabled(),false);
+          await transcript.getByLabel("Исправление слова",{exact:true}).fill("Старт.");
+          assert.equal(await cut.getByRole("button",{name:"Перейти к настройкам экспорта",exact:true}).isEnabled(),false);
+          await captureV2(page,"390-subtitle-edit");
+          await transcript.getByRole("button",{name:"Сохранить слово",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 39",{exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).click();
+          await cut.locator(".synthetic-preview-cue").getByText("Старт.",{exact:true}).waitFor();
+          await cut.getByRole("button",{name:"Отменить монтаж",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 40",{exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Начало.",exact:true}).waitFor();
+          await cut.getByRole("button",{name:"Повторить монтаж",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 41",{exact:true}).waitFor();
+          await page.reload();
+          await cut.getByText("Ревизия нарезки: 41",{exact:true}).waitFor();
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).waitFor();
+          await textToggle.click();
+          await checkEffectExport(41,pixel=>{const corrected=captionPixels(pixel);assert.ok(corrected.reduce((sum,v,i)=>sum+Math.abs(v-originalCaption[i]),0)>5000,"corrected caption must change rendered pixels");});
+          console.log("PASS mixed subtitle UI, undo/redo, reload and corrected MP4 pixels");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();
