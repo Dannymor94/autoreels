@@ -249,6 +249,9 @@ class GraphicLayer(BaseModel):
         return self
 
 
+SubtitleStyle = Literal["classic", "accent", "minimal"]
+
+
 class Reel(BaseModel):
     """Один кандидат-клип. Без crop/scale — наследует их из `manifest.setup`."""
 
@@ -354,6 +357,8 @@ class Reel(BaseModel):
     seam_dip_ms: Literal[100, 200, 300] | None = None
     graphic_layer: GraphicLayer | None = None
     graphic_layers: list[GraphicLayer] | None = None
+    # Explicit V1 caption preset; absent preserves legacy config and bytes.
+    subtitle_style: SubtitleStyle | None = None
 
     @model_serializer(mode="wrap")
     def _serialize_rates(self, handler):
@@ -368,6 +373,8 @@ class Reel(BaseModel):
             data.pop("graphic_layer", None)
         if self.graphic_layers is None:
             data.pop("graphic_layers", None)
+        if self.subtitle_style is None:
+            data.pop("subtitle_style", None)
         return data
 
     @model_validator(mode="after")

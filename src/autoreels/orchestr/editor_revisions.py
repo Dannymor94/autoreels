@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from autoreels.core.models import Crop, GraphicLayer, LayerMotion, Manifest
+from autoreels.core.models import Crop, GraphicLayer, LayerMotion, Manifest, SubtitleStyle
 from .synthetic_soundtrack import soundtrack
 from .subtitle_edits import SubtitleCorrections
 from .synthetic_asset_catalog import VISUAL_ASSETS
@@ -155,6 +155,7 @@ class FixtureSelection(BaseModel):
     dip_ms: int | None = None
     graphic: tuple[int, ...] | None = None
     corrections: SubtitleCorrections | None = None
+    subtitle_style: SubtitleStyle | None = None
 
     @property
     def selection_key(self) -> tuple[int, ...]:
@@ -202,6 +203,8 @@ class FixtureSelection(BaseModel):
                 raise Conflict("noncanonical fixture correction set")
             # Fixed-length disjoint suffix, including edits to currently omitted words.
             key = (*key, -7, *hashlib.sha256(self.corrections.model_dump_json().encode("utf-8")).digest())
+        if self.subtitle_style is not None:
+            key = (*key, -8, {"classic":1,"accent":2,"minimal":3}[self.subtitle_style])
         return key
 
 
@@ -462,6 +465,7 @@ class Store:
                 or candidate.setup != expected_setup
                 or candidate.reels[0].background_track != soundtrack(op.music)
                 or candidate.reels[0].seam_dip_ms != op.dip_ms
+                or candidate.reels[0].subtitle_style != op.subtitle_style
                 or any(getattr(candidate.reels[0],name)!=value
                        for name,value in graphic_fields(op.graphic).items())
                 or candidate.model_copy(update={"reels":baseline.reels, "setup":baseline.setup}) != baseline):
@@ -500,6 +504,11 @@ class Store:
                 changed=[i for i in before.keys() | after.keys() if before.get(i)!=after.get(i)]
                 if len(changed)!=1 or changed[0]+1 in op.removed:
                     raise Conflict("one retained subtitle anchor required")
+            previous_style = previous.subtitle_style if previous else None
+            if op.navigation is None and op.subtitle_style != previous_style:
+                prior_key = previous.model_copy(update={"subtitle_style":None}).selection_key if previous else ()
+                if op.model_copy(update={"subtitle_style":None}).selection_key != prior_key:
+                    raise Conflict("style cannot change during another montage operation")
             target = (op.selection_key, op.candidate_plan_sha256)
             if op.navigation == "undo" and (len(undo) < 2 or undo[-2] != target):
                 raise Conflict("fixture undo target changed")

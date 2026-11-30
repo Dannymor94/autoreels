@@ -164,3 +164,62 @@ def test_mixed_fixture_history_survives_reopen(tmp_path):
         with pytest.raises(revisions.Conflict, match="stale"):
             cut.select_revision_internal(store, operation(restored, "stale", corrections=fixes))
         assert store.current(cut._PROJECT) == reordered
+
+
+
+def test_style_revision_preserves_text_and_timing(tmp_path):
+    import hashlib
+    import sqlite3
+    from contextlib import closing
+    from autoreels.core.models import Manifest
+    from autoreels.orchestr import synthetic_cut as cut, editor_revisions as revisions
+
+    fixture=cut._fixture()
+    with closing(sqlite3.connect(tmp_path/"style.sqlite")) as db:
+        store=revisions.Store(db)
+        initial=cut._initial(store,fixture[3])
+        assert b'"subtitle_style"' not in initial.plan_bytes
+        assert Manifest.model_validate_json(initial.plan_bytes).model_dump_json().encode()==initial.plan_bytes
+        def op(base,name,style=None,removed=(),navigation=None):
+            value=revisions.FixtureSelection(action="select-fixture",op_id=name,
+                project_id=base.project_id,clip_uid=dict(base.clip_uids)["r01"],
+                base_revision=base.number,base_plan_sha256=base.plan_sha256,
+                candidate_plan_sha256="0"*64,removed=removed,subtitle_style=style,navigation=navigation)
+            raw=cut._materialize_revision(fixture,value)
+            return value.model_copy(update={"candidate_plan_sha256":hashlib.sha256(raw).hexdigest()})
+        style_op=op(initial,"accent","accent")
+        styled=cut.select_revision_internal(store,style_op)
+        assert styled.clip_uids==initial.clip_uids and styled.plan_sha256!=initial.plan_sha256
+        original=initial.manifest()
+        assert styled.manifest()==original.model_copy(update={"reels":[original.reels[0].model_copy(update={"subtitle_style":"accent"})]})
+        assert cut.select_revision_internal(store,style_op)==styled
+        with pytest.raises(revisions.Conflict,match="style cannot change"):
+            cut.select_revision_internal(store,op(styled,"invalid",None,(2,)))
+        removed=cut.select_revision_internal(store,op(styled,"cut","accent",(2,)))
+        assert removed.manifest().reels[0].subtitle_style=="accent"
+        restored=cut.select_revision_internal(store,op(removed,"undo-cut","accent",navigation="undo"))
+        assert restored.plan_bytes==styled.plan_bytes
+        undo=cut.select_revision_internal(store,op(restored,"undo-style",navigation="undo"))
+        assert undo.plan_bytes==initial.plan_bytes
+        redo=cut.select_revision_internal(store,op(undo,"redo-style","accent",navigation="redo"))
+        assert redo.plan_bytes==styled.plan_bytes
+
+
+def test_caption_presets_preserve_legacy_config_and_ass():
+    from pathlib import Path
+    import yaml
+    from autoreels.core.config import SubtitlesConfig
+    from autoreels.local.subtitles import build_ass, caption_preset
+    cfg=SubtitlesConfig.model_validate(yaml.safe_load((Path(__file__).resolve().parents[2]/"config/subtitles.yaml").read_text()))
+    old=cfg.model_dump()
+    words=[Word(word="Привет.",t0=.2,t1=.8)]
+    assert caption_preset(cfg,None) is cfg
+    baseline=build_ass(words,cfg=cfg,clip_start=0)
+    assert baseline==build_ass(words,cfg=caption_preset(cfg,None),clip_start=0)
+    styles=[caption_preset(cfg,s) for s in ("classic","accent","minimal")]
+    assert [(s.font_size,s.position_v,s.text_color,s.fill_enabled) for s in styles]==[
+        (120,156,"FFFFFF",True),(144,336,"FFE000",True),(96,240,"FFFFFF",False)]
+    ass=[build_ass(words,cfg=s,clip_start=0) for s in styles]
+    assert len(set(ass))==3
+    assert len(set(tuple(l for l in text.splitlines() if l.startswith("Dialogue:")) for text in ass))==1
+    assert cfg.model_dump()==old
