@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from autoreels.core.models import Crop, GraphicLayer, LayerMotion, Manifest, SubtitleStyle
+from autoreels.core.models import Crop, GraphicLayer, LayerMotion, Manifest, SubtitleStyle, CustomSubtitleStyle
 from .synthetic_soundtrack import soundtrack
 from .subtitle_edits import SubtitleCorrections
 from .synthetic_asset_catalog import VISUAL_ASSETS
@@ -203,7 +203,10 @@ class FixtureSelection(BaseModel):
                 raise Conflict("noncanonical fixture correction set")
             # Fixed-length disjoint suffix, including edits to currently omitted words.
             key = (*key, -7, *hashlib.sha256(self.corrections.model_dump_json().encode("utf-8")).digest())
-        if self.subtitle_style is not None:
+        if isinstance(self.subtitle_style, CustomSubtitleStyle):
+            s = self.subtitle_style
+            key = (*key, -8, 4, s.font_size, int(s.text_color, 16), s.position_v, int(s.background))
+        elif self.subtitle_style is not None:
             key = (*key, -8, {"classic":1,"accent":2,"minimal":3}[self.subtitle_style])
         return key
 

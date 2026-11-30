@@ -2184,7 +2184,7 @@
           "position_s": {
             "anyOf": [
               {
-                "minimum": 0,
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -2598,7 +2598,7 @@
     }
   },
   "info": {
-    "title": "Авто-Рилс UI",
+    "title": "\u0410\u0432\u0442\u043e-\u0420\u0438\u043b\u0441 UI",
     "version": "1"
   },
   "openapi": "3.1.0",
