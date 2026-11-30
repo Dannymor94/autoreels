@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from "react";
 import type {CutDemoView,CutPreview} from "../api/client";
 import {outputTextSpans} from "../lib/outputTextSpans";
-type Props={plan:CutPreview;sentences:CutDemoView["sentences"];layers:number[][];position:number;selected:number|null;ready:boolean;onSelect:(index:number)=>void;onSeek:(time:number)=>void};
+export type TimelineTrack="video"|"text"|"audio"|"layer"|"transition";
+type Props={onTrack:(track:TimelineTrack)=>void;plan:CutPreview;sentences:CutDemoView["sentences"];layers:number[][];position:number;selected:number|null;ready:boolean;onSelect:(index:number)=>void;onSeek:(time:number)=>void};
 const pct=(time:number,duration:number)=>Math.max(0,Math.min(100,time/duration*100));
 const fmt=(n:number)=>n.toFixed(2)+" с";
-export function EditorTimeline({plan,sentences,layers,position,selected,ready,onSelect,onSeek}:Props){
+export function EditorTimeline({plan,sentences,layers,position,selected,ready,onSelect,onSeek,onTrack}:Props){
   const [zoom,setZoom]=useState(1);
   const scroll=useRef<HTMLDivElement>(null),clock=useRef<HTMLDivElement>(null);
   const duration=plan.duration;
@@ -41,7 +42,7 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
   const overlays=layers.map((l,i)=>({start:l[4]/1000,end:l[5]/1000,label:l[6]===4?"B-roll":l[6]===3?"Фото":"Графика",key:String(i)}));
   const dip=(plan.dip_ms??0)/1000;
   const transitions=dip?plan.windows.slice(0,-1).map((w,i)=>({start:Math.max(0,w.output_end-dip),end:Math.min(duration,w.output_end+dip),label:"Затемнение",key:String(i)})):[];
-  const tracks=[{name:"Видео",kind:"video",spans:videos},{name:"Текст",kind:"text",spans:text},{name:"Звук",kind:"audio",spans:plan.music?.length?[{start:0,end:duration,label:"Фоновый звук",key:"music"}]:[]},{name:"Слои",kind:"layer",spans:overlays},{name:"Стыки",kind:"transition",spans:transitions}];
+  const tracks=[{name:"Видео",kind:"video",spans:videos},{name:"Текст",kind:"text",spans:text},{name:"Звук",kind:"audio",spans:plan.music?.length?[{start:0,end:duration,label:"Фоновый звук",key:"music"}]:[]},{name:"Слои",kind:"layer",spans:overlays},{name:"Стыки",kind:"transition",spans:transitions}] as const;
   useEffect(()=>{
     const box=scroll.current,c=clock.current;if(!box||!c)return;
     const x=position/duration*c.clientWidth;
@@ -57,7 +58,7 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
       </div>
     </div>
     <div className="timeline-grid">
-      <div className="timeline-labels" aria-hidden="true"><div className="timeline-ruler-label">Время</div>{tracks.map(t=><div key={t.kind}>{t.name}</div>)}</div>
+      <div className="timeline-labels"><div className="timeline-ruler-label" aria-hidden="true">Время</div>{tracks.map(t=><div key={t.kind}><button type="button" aria-label={"Открыть инструменты дорожки: "+t.name} onClick={()=>onTrack(t.kind)}>{t.name}</button></div>)}</div>
       <div className="timeline-scroll" ref={scroll} role="region" aria-label="Дорожки выходного времени" tabIndex={0}>
         <div className="timeline-clock" ref={clock} style={{width:zoom*100+"%"}} data-zoom={zoom}>
           <div className="timeline-ruler" aria-hidden="true">{Array.from({length:5},(_,i)=><span key={i} style={{left:i*25+"%"}}>{(duration*i/4).toFixed(2)}</span>)}</div>
@@ -67,7 +68,7 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
               const label=s.label+" · "+fmt(s.start)+" – "+fmt(s.end);
               return t.kind==="video"?<button type="button" key={s.key} title={label} aria-label={"Выбрать фрагмент "+(i+1)+" на таймлайне"} aria-pressed={selected===i}
                 disabled={!ready} className="timeline-block" style={style} onClick={()=>{onSelect(i);onSeek(s.start);}}>{s.label}</button>:
-                <span key={s.key} className="timeline-block" style={style} title={label}>{s.label}</span>;
+                <button type="button" key={s.key} className="timeline-block timeline-detail-block" style={style} title={label} aria-label={"Перейти: "+t.name+" · "+label} disabled={!ready} onClick={()=>{onTrack(t.kind);onSeek(t.kind==="text"?s.start+Math.min(.02,(s.end-s.start)/2):s.start);}}>{s.label}</button>;
             })}
             {!t.spans.length&&<span className="timeline-empty">Нет</span>}
           </div>)}

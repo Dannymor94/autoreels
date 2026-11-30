@@ -558,7 +558,7 @@ async function main() {
           console.log("PASS synthetic speed control, reload, playbackRate and reset");
           await tool("Кадр");
           const framing=cut.getByRole("combobox",{name:"Кадрирование",exact:true});
-          await framing.selectOption("1");
+          await cut.getByRole("group",{name:"Быстрые варианты кадра"}).getByRole("button",{name:"1,6×",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 14",{exact:true}).waitFor();
           await page.reload();
           await cut.getByText("Ревизия нарезки: 14",{exact:true}).waitFor();
@@ -575,7 +575,7 @@ async function main() {
           assert.equal(await cut.getByRole("button",{name:"Повторить монтаж",exact:true}).isDisabled(),true);
           await layout(page,"390 framing and history");
           console.log("PASS synthetic framing preview, reload, undo and redo");
-          await tool("Звук");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Звук",exact:true}).click();
           const music=cut.getByRole("combobox",{name:"Фоновый звук",exact:true});
           assert.deepEqual(await music.locator("option").allTextContents(),["Без фонового звука","Tone A","Tone B"]);
           await cut.getByText("Библиотека звуков (2)",{exact:true}).click();
@@ -608,9 +608,9 @@ async function main() {
           await tool("Монтаж");
           await cut.getByRole("button",{name:"Выше: Продолжение.",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 22",{exact:true}).waitFor();
-          await tool("Переходы");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Стыки",exact:true}).click();
           const transition=cut.getByRole("combobox",{name:"Переход на стыках",exact:true});
-          await transition.selectOption("200");
+          await cut.getByRole("group",{name:"Быстрые переходы"}).getByRole("button",{name:"200 мс",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 23",{exact:true}).waitFor();
           await page.reload();
           await cut.getByText("Ревизия нарезки: 23",{exact:true}).waitFor();
@@ -757,8 +757,15 @@ async function main() {
             assert.ok(blue(pixel(13,36,32)),"unoccluded ordered blue solid layer");
           });
           console.log("PASS saved stacked layer export, B-roll time, moving/scaling PNG and solid stacking");
-          await tool("Слои");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Слои",exact:true}).click();
+          const mediaFilter=cut.getByRole("group",{name:"Тип медиа"});
+          await mediaFilter.getByRole("button",{name:"Звук",exact:true}).click();
+          assert.equal(await cut.locator(".media-catalog article").count(),2);
+          assert.equal(await cut.locator(".media-catalog img").count(),0);
+          await mediaFilter.getByRole("button",{name:"Все",exact:true}).click();
+          await cut.getByRole("button",{name:"Посмотреть слой 1",exact:true}).click();
           await captureV2(page,"390-editor-layers");
+          console.log("PASS V2 direct track tools, quick crop and transition, media filters and layer seek");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();

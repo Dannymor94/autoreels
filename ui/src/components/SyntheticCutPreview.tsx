@@ -6,7 +6,7 @@ import { WholeSourceControls } from "./WholeSourceControls";
 import { LocalMediaShelf } from "./LocalMediaShelf";
 import { LocalImageOverlay } from "./LocalImageOverlay";
 import { SavedCutExport } from "./SavedCutExport";
-import { EditorTimeline } from "./EditorTimeline";
+import { EditorTimeline,type TimelineTrack } from "./EditorTimeline";
 import {persist,type EditorTool,type EditingMode} from "../lib/persist";
 import {outputTextSpans} from "../lib/outputTextSpans";
 import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
@@ -84,10 +84,15 @@ export function SyntheticCutPreview() {
   const [mode,setMode]=useState<EditingMode>(()=>persist.editingMode());
   const [textOpen,setTextOpen]=useState(false);
   const [modulesOpen,setModulesOpen]=useState(false);
+  const [mediaFilter,setMediaFilter]=useState<"all"|"png"|"mp4"|"wav">("all");
   const [dismissed,setDismissed]=useState<string[]>([]);
   useEffect(()=>setDismissed([]),[q.data?.revision,q.data?.plan_sha256]);
   const [focusedWindow,setFocusedWindow]=useState<number|null>(null);
   function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}
+  function openTrack(track:TimelineTrack){
+    if(track==="text"){setTextOpen(true);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;return;}
+    setTextOpen(false);openTool(({video:"cut",audio:"sound",layer:"visual",transition:"transition"} as const)[track]);
+  }
   useEffect(()=>setFocusedWindow(null),[q.data?.revision]);
   const [localImage,setLocalImage]=useState<{asset:SelectedMedia;revision:number;sha:string;start:number;end:number}|null>(null);
   const [ready,setReady]=useState(false);
@@ -423,7 +428,7 @@ export function SyntheticCutPreview() {
             <div className="cut-track-label"><strong>Монтаж</strong><span>{seconds(plan.duration)}{plan.rates?" · скорость изменена":" · убрано "+seconds(Math.max(0,baseline.duration-plan.duration))}</span></div>
 
         <EditorTimeline plan={plan} sentences={q.data.sentences} layers={layers} position={position} selected={focusedWindow} ready={usable}
-          onSelect={index=>{setFocusedWindow(index);openTool("cut");}} onSeek={t=>{video.current?.pause();stopMusic();move(t);}}/>
+          onTrack={openTrack} onSelect={index=>{setFocusedWindow(index);openTrack("video");}} onSeek={t=>{video.current?.pause();stopMusic();move(t);}}/>
       </div>
       <div className="editor-inspector">
         <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
@@ -537,6 +542,7 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-frame" hidden={tool!=="frame"} aria-label="Инструменты: Кадр">
     <h3>Кадрирование</h3>
+    <div className="frame-presets" role="group" aria-label="Быстрые варианты кадра">{[0,1,6].map(i=><button type="button" key={i} aria-pressed={frameIndex===i} disabled={locked||!frames.some(p=>equal(p.crop??[],frameCodes[i]))} onClick={()=>{const next=frames.find(p=>equal(p.crop??[],frameCodes[i]));if(next&&next.plan_sha256!==plan.plan_sha256)changePlan(next);}}>{i===0?"Исходный":i===1?"1,6×":"2×"}</button>)}</div>
     <label>Масштаб и положение кадра
       <select aria-label="Кадрирование" value={frameIndex} disabled={locked}
         onChange={e=>{const code=frameCodes[Number(e.target.value)];const next=frames.find(p=>equal(p.crop??[],code));if(next)changePlan(next);}}>
@@ -547,6 +553,7 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-sound" hidden={tool!=="sound"} aria-label="Инструменты: Звук">
     <h3>Звуковые дорожки</h3>
+    <p className="secondary">Фон — {soundtrack?.label??"выключен"}. Сохранённый локальный MP4 пока без звука.</p>
     <label>Фоновый звук
       <select aria-label="Фоновый звук" value={music?.[0]??0} disabled={locked}
         onChange={e=>{const n=Number(e.target.value);changeMusic(n?[n,...(music?.slice(1)??[20,1,1])]:[]);}}>
@@ -602,8 +609,12 @@ export function SyntheticCutPreview() {
     {!!dismissed.length&&<button type="button" onClick={()=>setDismissed([])}>Показать скрытые предложения</button>}
     <details onToggle={e=>setModulesOpen(e.currentTarget.open)}><summary>Настроить модули автомонтажа</summary>{modulesOpen&&<ModuleSettingsPanel/>}</details>
     </section>}
+    <h3>Слои в монтаже ({layers.length}/4)</h3>
+    {!layers.length&&<p className="secondary">Добавьте изображение, B-roll или графический слой.</p>}
+    {layers.map((layer,index)=><div className="editor-layer-card" key={index}><div><strong>{index+1}. {layer[6]===4?"B-roll":layer[6]===3?"Фото":"Графика"}</strong><p className="secondary">{seconds(layer[4]/1000)} – {seconds(layer[5]/1000)}</p></div><button type="button" disabled={!usable} aria-label={"Посмотреть слой "+(index+1)} onClick={()=>{video.current?.pause();stopMusic();move(layer[4]/1000);}}>Посмотреть</button></div>)}
     <h3>Библиотека медиа</h3>
     <p className="secondary">Встроенные тестовые материалы. Личные файлы не загружаются.</p>
+    <div className="media-filter" role="group" aria-label="Тип медиа">{([["all","Все"],["png","Фото"],["mp4","Видео"],["wav","Звук"]] as const).map(([v,label])=><button type="button" key={v} aria-pressed={mediaFilter===v} onClick={()=>setMediaFilter(v)}>{label}</button>)}</div>
     <details><summary>Примерить своё изображение локально</summary>
       <LocalMediaShelf onPreviewImage={asset=>{
         if(locked||!usable||plan.duration<0.1)return;
@@ -619,7 +630,7 @@ export function SyntheticCutPreview() {
       </div>}
     </details>
     <div className="media-catalog">
-      {q.data.visual_assets.map(asset=>{
+      {q.data.visual_assets.filter(asset=>mediaFilter==="all"||asset.format===mediaFilter).map(asset=>{
         const target=graphics.find(p=>p.graphic?.length===7&&p.graphic[6]===asset.number);
         const already=layers.some(layer=>layer[6]===asset.number);
         const canAdd=layers.length<4&&!already&&plan.duration>=0.1;
@@ -639,7 +650,7 @@ export function SyntheticCutPreview() {
           <details><summary>Происхождение файла</summary><p className="secondary">{asset.rights_note}</p><p className="secondary" style={{overflowWrap:"anywhere"}}>SHA-256: {asset.sha256}</p></details>
         </article>;
       })}
-      {q.data.soundtracks.map(asset=>{
+      {q.data.soundtracks.filter(()=>mediaFilter==="all"||mediaFilter==="wav").map(asset=>{
         const target=tracks.find(p=>p.music?.[0]===asset.number&&p.music[1]===(music?.[1]??20)&&p.music[2]===(music?.[2]??1)&&p.music[3]===(music?.[3]??1));
         return <article key={"sound"+asset.number}>
           <strong>{asset.label}</strong><p className="secondary">WAV · Фоновый звук</p>
@@ -707,6 +718,7 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-transition" hidden={tool!=="transition"} aria-label="Инструменты: Переходы">
     <h3>Переходы</h3>
+    <div className="transition-presets" role="group" aria-label="Быстрые переходы">{[0,100,200,300].map(ms=><button type="button" key={ms} aria-pressed={dip===ms} disabled={locked||transitions.length<2||(ms!==0&&!transitions.some(p=>p.dip_ms===ms))} onClick={()=>{if(dip!==ms)changeDip(ms);}}>{ms===0?"Нет":ms+" мс"}</button>)}</div>
     <label>Переход на стыках
       <select aria-label="Переход на стыках" value={dip} disabled={locked||transitions.length<2}
         onChange={e=>changeDip(Number(e.target.value))}>
