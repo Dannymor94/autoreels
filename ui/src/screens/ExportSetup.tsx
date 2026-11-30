@@ -49,8 +49,8 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     {(error || (data && !supported)) && <p role="alert">Возможности недоступны. <button onClick={() => void refetch()}>Повторить</button></p>}
     {contextual&&bound&&<section className="v2-panel export-quality" aria-label="Качество экспорта">
       <h2>Качество</h2>
-      <div className="export-format"><strong>Тестовый MP4</strong><span>96 × 160 · H.264 · 30 кадр/с · без звука</span></div>
-      <p className="secondary">720p, 1080p и звук пока недоступны.</p>
+      <div className="export-format"><strong>Тестовый MP4</strong><span>96 × 160 · H.264 · 30 кадр/с · {selectedPlan?.music?.length?"AAC-LC (при поддержке)":"без звука"}</span></div>
+      <p className="secondary">720p и 1080p пока недоступны. {selectedPlan?.music?.length?"Фоновый звук экспортируется только при поддержке нативного AAC-LC.":"Фоновый звук не выбран."}</p>
     </section>}
     {supported && (!contextual||bound) && <fieldset className="target-modes">
       <legend>Где выполнять рендер?</legend>
@@ -58,7 +58,7 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
         <input type="radio" name="render-mode" checked={kind === m.kind} onChange={() => setKind(m.kind)} />
         <span><strong>{descriptions[m.kind].name}</strong>
           {!contextual&&<span className="secondary">{descriptions[m.kind].detail}</span>}
-          <span className="secondary">{contextual?(m.kind==="mobile"?"Локальный тест в браузере · при поддержке H.264":"Пока недоступен для этой ревизии"):m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
+          <span className="secondary">{contextual?(m.kind==="mobile"?"Локальный тест в браузере · при поддержке кодеков":"Пока недоступен для этой ревизии"):m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
         </span>
       </label>)}
     </fieldset>}
