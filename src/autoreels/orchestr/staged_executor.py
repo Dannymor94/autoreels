@@ -281,3 +281,102 @@ def recover_interrupted(ledger: execution.Ledger, bound: BoundStaged) -> executi
             return ledger.apply(current.request.job_id, current.revision, execution.abandon)
         # Queued, terminal, or already quarantined: do not modify.
         return current
+
+
+@dataclass(frozen=True)
+class FixtureBatchResult:
+    jobs: tuple[execution.Job, ...]
+    blocked_job_id: str | None = None
+    reason: str | None = None
+
+
+def admit_fixture_batch(ledger: execution.Ledger,
+                        bounds: tuple[BoundStaged, ...]) -> tuple[execution.Job, ...]:
+    """Atomically reserve selected clips from one staged plan and target.
+
+    Trusted isolated fixture caller only. No HTTP, real media, cross-target
+    dispatch or persistent batch store. The existing job ledger is authoritative.
+    """
+    if type(bounds) is not tuple or not 2 <= len(bounds) <= 16 or any(type(b) is not BoundStaged for b in bounds):
+        raise ValueError("fixture batch requires 2–16 bound clips")
+    first = bounds[0]
+    if (len({b.clip for b in bounds}) != len(bounds)
+            or len({b.gate for b in bounds}) != len(bounds)
+            or len({b.request.job_id for b in bounds}) != len(bounds)
+            or any((b.root, b.stem, b.request.target_id, b.request.target_kind, b.request.plan_sha256)
+                   != (first.root, first.stem, first.request.target_id, first.request.target_kind,
+                       first.request.plan_sha256) for b in bounds)):
+        raise ValueError("batch must bind distinct clips of one plan and target")
+    from autoreels.core.models import Manifest
+    with fixture_lock(first.root):
+        if any(_rebind(b) != b for b in bounds):
+            raise execution.Conflict("batch plan or config changed")
+        plan = first.root / "reviews" / (first.stem + ".review.json")
+        raw = plan.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != first.request.plan_sha256:
+            raise execution.Conflict("batch plan changed")
+        manifest = Manifest.model_validate_json(raw)
+        if (manifest.source != first.stem + ".mp4" or manifest.source_path
+                or manifest.source_hash_scheme != "full"
+                or any(sum(r.id == b.clip for r in manifest.reels) != 1 for b in bounds)):
+            raise ValueError("unsupported batch plan")
+        source = first.root / "inputs" / manifest.source
+        if pipeline_gateway._staged_file_identity(first.root, source)[0] != manifest.source_sha256:
+            raise ValueError("batch source mismatch")
+        for b in bounds:
+            gate = b.root / "reels-out" / b.stem / "_gate" / b.gate
+            if os.path.lexists(gate):
+                # Existing output is permitted only for this exact already
+                # attempted request. Do not admit a fresh job over old files.
+                try:
+                    current = ledger.get(b.request.job_id)
+                except execution.Conflict:
+                    raise execution.Conflict("batch gate already exists") from None
+                if current.request != b.request or current.status == "queued":
+                    raise execution.Conflict("batch gate already exists")
+        return ledger.submit_batch(tuple(b.request for b in bounds))
+
+
+def run_fixture_batch(ledger: execution.Ledger, bounds: tuple[BoundStaged, ...], *,
+                      run_one: Callable[[BoundStaged], execution.Job]) -> FixtureBatchResult:
+    """Sequential explicit fixture execution using the existing bound adapter.
+
+    Never re-run a successful or uncertain job. Stop at first non-success,
+    preserve all reservations and accepted artifacts. The caller supplies
+    the existing trusted supervised runner (not an HTTP/client command).
+    """
+    admit_fixture_batch(ledger, bounds)
+
+    def result(blocked=None, reason=None):
+        return FixtureBatchResult(tuple(ledger.get(b.request.job_id) for b in bounds),
+                                  blocked, reason)
+
+    for b in bounds:
+        current = ledger.get(b.request.job_id)
+        if current.status == "success":
+            # A replay reports success only if the accepted file still matches.
+            output = b.root / "reels-out" / b.stem / "_gate" / b.gate / (b.clip + ".mp4")
+            try:
+                if pipeline_gateway._staged_file_identity(b.root, output)[0] != current.artifact_sha256:
+                    return result(b.request.job_id, "artifact_changed")
+            except ValueError:
+                return result(b.request.job_id, "artifact_unavailable")
+            continue
+        if current.status != "queued":
+            return result(b.request.job_id, "not_queued")
+        try:
+            completed = run_one(b)
+        except Exception:
+            # No inferred failure/retry: the original ledger/lease still owns
+            # the outcome and any staged bytes until explicit reconciliation.
+            return result(b.request.job_id, "execution_unconfirmed")
+        actual = ledger.get(b.request.job_id)
+        if completed != actual or actual.request != b.request or actual.status != "success":
+            return result(b.request.job_id, "execution_not_successful")
+        output = b.root / "reels-out" / b.stem / "_gate" / b.gate / (b.clip + ".mp4")
+        try:
+            if pipeline_gateway._staged_file_identity(b.root, output)[0] != actual.artifact_sha256:
+                return result(b.request.job_id, "artifact_changed")
+        except ValueError:
+            return result(b.request.job_id, "artifact_unavailable")
+    return result()

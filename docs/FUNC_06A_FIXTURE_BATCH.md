@@ -1,0 +1,5 @@
+# FUNC-06A — bounded staged fixture batch
+
+Reuse the existing SQLite execution ledger, fixture lock and supervised FFmpeg executor. Admit 2–16 distinct selected clips of one immutable staged plan and one explicit target; unique gates/IDs, verified plan/config/source before atomic submission. Existing exact attempts may be replayed, no new job over a used gate. Execute sequentially with trusted existing runner. Stop at first non-success or unconfirmed execution, preserve accepted artifacts and reservations, never implicitly retry or switch target. A previously accepted success is skipped only if the file digest still matches; changed/missing result blocks continuation. No new queue/table, public API, real media, production worker activation or batch editing.
+
+Unit scenario validates invalid selection/no partial admission, gate collision, accepted first clip, unconfirmed second, replay and changed artifact. Existing FFmpeg acceptance reuses its completed first clip and renders a second exact clip in the same batch, independent full decode with H.264/AAC. Actual multi-project scheduling, mobile and owner-media activation remain separately gated.
