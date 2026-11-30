@@ -646,3 +646,8 @@ body:has(.editor-focus) { overflow:hidden; }
 /* FUNC-04A: native browser-local source preview; no server or persistence. */
 .wizard-video{display:block;width:100%;max-height:40dvh;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:10px;}
 .wizard-source-name{overflow-wrap:anywhere;}
+
+/* FUNC-03A: styled captions use the same logical canvas as browser export. */
+.synthetic-cut .synthetic-preview-cue.caption-canvas-overlay{inset:0;pointer-events:none;overflow:hidden;text-shadow:none;}
+.caption-canvas-overlay canvas{display:block;width:100%;height:100%;}
+.caption-a11y{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}

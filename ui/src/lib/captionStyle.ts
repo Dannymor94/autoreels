@@ -4,6 +4,7 @@ import type {CutPreview} from "../api/client";
 // V1 geometry normalized to the exact 96x160 fixture. ASS uses 1080x1920;
 // font rasterization and box padding differ, not pixel-exact parity.
 export type CustomSubtitleStyle=Extract<NonNullable<CutPreview["subtitle_style"]>,object>;
+export const CAPTION_W=96,CAPTION_H=160;
 export type CaptionPresentation={size:number;bottom:number;color:string;bold:boolean;box:boolean};
 export const captionNames={default:"Исходный",classic:"Классика",accent:"Акцент",minimal:"Минимализм"} as const;
 export function captionPresentation(style:CutPreview["subtitle_style"]):CaptionPresentation|null{
@@ -16,6 +17,24 @@ export function captionPresentation(style:CutPreview["subtitle_style"]):CaptionP
     default:throw Error("Неподдерживаемый стиль субтитров.");
   }
 }
+/** Draw in the shared fixture coordinate space; the caller sets resolution. */
+export function drawStyledCaption(ctx:CanvasRenderingContext2D,text:string,p:CaptionPresentation){
+  if(!text)return;
+  ctx.save();
+  try{
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font=(p.bold?"bold ":"")+p.size+"px sans-serif";
+    const y=CAPTION_H-p.bottom-p.size/2;
+    if(p.box){
+      const width=Math.min(CAPTION_W-2,ctx.measureText(text).width+4);
+      ctx.fillStyle="#000000";ctx.fillRect((CAPTION_W-width)/2,y-p.size/2-2,width,p.size+4);
+    }else{
+      ctx.strokeStyle="#000000";ctx.lineWidth=1;ctx.strokeText(text,CAPTION_W/2,y,CAPTION_W-6);
+    }
+    ctx.fillStyle=p.color;ctx.fillText(text,CAPTION_W/2,y,CAPTION_W-6);
+  }finally{ctx.restore();}
+}
+// Fallback only when a browser cannot supply a preview canvas.
 export function captionCss(p:CaptionPresentation|null):CSSProperties|undefined{
   if(!p)return undefined;
   return {bottom:p.bottom/160*100+"%",fontSize:p.size/96*100+"cqw",fontFamily:"sans-serif",

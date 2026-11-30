@@ -849,6 +849,12 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 42",{exact:true}).waitFor();
           await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).click();
           await cut.locator('.synthetic-preview-cue[data-subtitle-style="accent"]').getByText("Старт.",{exact:true}).waitFor();
+          const accentCanvas=cut.locator('.caption-canvas-overlay[data-subtitle-style="accent"] canvas');
+          assert.ok(await accentCanvas.evaluate(c=>{
+            const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+            for(let i=0;i<d.length;i+=4)if(d[i]>150&&d[i+1]>120&&d[i+2]<90&&d[i+3]>64)return true;
+            return false;
+          }),"accent preview uses the shared caption painter");
           await captureV2(page,"390-caption-style");
           await page.reload();
           await cut.getByText("Ревизия нарезки: 42",{exact:true}).waitFor();
@@ -870,8 +876,25 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 43",{exact:true}).waitFor();
           await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).click();
           await cut.locator('.synthetic-preview-cue[data-subtitle-style="custom"]').getByText("Старт.",{exact:true}).waitFor();
+          const longWord="Сверхдлинноесловобезпробелов.";
+          await transcript.getByRole("button",{name:"Исправить слово: Старт.",exact:true}).click();
+          await transcript.getByLabel("Исправление слова",{exact:true}).fill(longWord);
+          await transcript.getByRole("button",{name:"Сохранить слово",exact:true}).click();
+          await cut.getByText("Ревизия нарезки: 44",{exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: "+longWord,exact:true}).click();
+          const customOverlay=cut.locator('.caption-canvas-overlay[data-subtitle-style="custom"]');
+          await customOverlay.getByText(longWord,{exact:true}).waitFor();
+          const bounds=await customOverlay.locator("canvas").evaluate(c=>{
+            const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+            let left=c.width,right=-1,count=0;
+            for(let i=0;i<d.length;i+=4)if(d[i]>150&&d[i+2]>150&&d[i+1]<100&&d[i+3]>64){
+              const x=i/4%c.width;left=Math.min(left,x);right=Math.max(right,x);count++;
+            }
+            return {left,right,count,width:c.width};
+          });
+          assert.ok(bounds.count>20&&bounds.left>0&&bounds.right<bounds.width-1&&bounds.right-bounds.left>bounds.width/2,"long caption is fitted within preview bounds");
           await textToggle.click();
-          await checkEffectExport(43,pixel=>{
+          await checkEffectExport(44,pixel=>{
             let magenta=0;for(let y=110;y<145;y++)for(let x=0;x<96;x++){const [r,g,b]=pixel(15,x,y);if(r>150&&b>150&&g<100)magenta++;}
             assert.ok(magenta>10,"custom caption must be magenta in decoded browser MP4: "+magenta);
           });

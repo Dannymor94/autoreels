@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CutPreview, type CutCommand } from "../api/client";
 import type { components } from "../api/types.gen";
@@ -10,7 +10,7 @@ import { EditorTimeline,type TimelineTrack } from "./EditorTimeline";
 import {UiIcon} from "./UiIcon";
 import {persist,type EditorTool,type EditingMode} from "../lib/persist";
 import {outputTextSpans} from "../lib/outputTextSpans";
-import {captionPresentation,captionCss,captionNames,captionLabel,customCaptionDefaults,type CustomSubtitleStyle} from "../lib/captionStyle";
+import {captionPresentation,captionCss,captionNames,captionLabel,customCaptionDefaults,drawStyledCaption,CAPTION_W,CAPTION_H,type CustomSubtitleStyle} from "../lib/captionStyle";
 import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
@@ -34,6 +34,27 @@ function sourceTime(plan:CutPreview,t:number) {
   const pos=Math.max(0,Math.min(plan.duration,t));
   const i=windowIndexAt(plan,pos),w=plan.windows[i];
   return w.source_start+Math.max(0,Math.min(w.source_end-w.source_start,(pos-w.output_start)*rateAt(plan,i)));
+}
+
+function StyledCaptionOverlay({style,text}:{style:NonNullable<CutPreview["subtitle_style"]>;text:string}){
+  const ref=useRef<HTMLCanvasElement>(null);
+  const [unavailable,setUnavailable]=useState(false);
+  const scale=3;
+  const name=typeof style==="object"?"custom":style;
+  useLayoutEffect(()=>{
+    if(unavailable)return;
+    const ctx=ref.current?.getContext("2d");
+    const p=captionPresentation(style);
+    if(!ctx||!p){setUnavailable(true);return;}
+    ctx.setTransform(scale,0,0,scale,0,0);
+    ctx.clearRect(0,0,CAPTION_W,CAPTION_H);
+    drawStyledCaption(ctx,text,p);
+  },[style,text,unavailable]);
+  if(unavailable)return <div className="synthetic-preview-cue" data-subtitle-style={name} data-caption-fallback="true" style={captionCss(captionPresentation(style))}>{text}</div>;
+  return <div className="synthetic-preview-cue caption-canvas-overlay" data-subtitle-style={name}>
+    <canvas aria-hidden="true" ref={ref} width={CAPTION_W*scale} height={CAPTION_H*scale}/>
+    <span className="caption-a11y">{text}</span>
+  </div>;
 }
 
 function BrollPreview({time,playing}:{time:number;playing:boolean}) {
@@ -447,7 +468,8 @@ export function SyntheticCutPreview() {
         {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
       </div>)}
       {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
-      {!error&&<div className="synthetic-preview-cue" data-subtitle-style={typeof plan.subtitle_style==="object"&&plan.subtitle_style!==null?"custom":plan.subtitle_style??undefined} style={captionCss(captionPresentation(plan.subtitle_style))}>{cue?.text??""}</div>}
+      {!error&&cue?.text&&(plan.subtitle_style?<StyledCaptionOverlay style={plan.subtitle_style} text={cue.text}/>:
+        <div className="synthetic-preview-cue">{cue.text}</div>)}
     </div>
         </div>
         <div className="editor-transport">
