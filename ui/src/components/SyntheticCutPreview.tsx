@@ -439,12 +439,17 @@ export function SyntheticCutPreview() {
         <div ref={sheetContent} id="editor-sheet" className="editor-tool-content" hidden={focusMode&&!sheetOpen}>
           <section id="editor-text-panel" className="editor-text-panel" hidden={!textOpen} aria-label="Текст текущей нарезки">
             <div className="v2-inline"><h3>Текст текущей нарезки</h3><span className="secondary">Ревизия {q.data.revision}</span></div>
-            <p className="secondary">Нажмите фразу для перехода. Удаление и возврат меняют видео; сначала выберите, затем сохраните.</p>
-            {textSpans.map(s=><div key={s.key} className="editor-text-row" data-active={position>=s.start&&position<s.end}>
+            <p className="secondary">Нажмите фразу для перехода. Отметьте удаление и сохраните; стрелки меняют порядок видео сразу.</p>
+            {!!draft&&<p className="secondary">Сначала сохраните или сбросьте выбор удаления, чтобы менять порядок.</p>}
+            {textSpans.map(s=>{const i=plan.order.indexOf(s.sentence),prev=plan.order[i-1],next=plan.order[i+1];const blocked=textLocked||!!draft||i<0;return <div key={s.key} className="editor-text-row" data-active={position>=s.start&&position<s.end}>
               <button type="button" className="editor-text-seek" aria-label={"Перейти к фразе: "+s.label} aria-current={position>=s.start&&position<s.end?"true":undefined} disabled={!usable}
                 onClick={()=>{video.current?.pause();stopMusic();move(s.start+Math.min(.02,(s.end-s.start)/2));}}><small>{seconds(s.start)}</small><strong>{s.label}</strong></button>
               <button type="button" aria-label={(selected.includes(s.sentence)?"Снять удаление: ":"Отметить удаление: ")+s.label} aria-pressed={selected.includes(s.sentence)} disabled={textLocked} onClick={()=>toggle(s.sentence)}>{selected.includes(s.sentence)?"Вернуть":"Убрать"}</button>
-            </div>)}
+              <div className="editor-text-order" role="group" aria-label={"Порядок фразы: "+s.label}>
+                <button type="button" aria-label={"Переместить фразу выше: "+s.label} disabled={blocked||!canMove(s.sentence,prev)} onClick={()=>reordered(s.sentence,prev)}>↑ Раньше</button>
+                <button type="button" aria-label={"Переместить фразу ниже: "+s.label} disabled={blocked||!canMove(s.sentence,next)} onClick={()=>reordered(s.sentence,next)}>↓ Позже</button>
+              </div>
+            </div>;})}
             {q.data.sentences.filter(s=>removed.includes(s.number)).map(s=><div key={"removed:"+s.number} className="editor-text-row removed-text"><span><small>Вырезано</small><strong>{s.text}</strong></span>
               <button type="button" aria-label={"Вернуть вырезанную фразу: "+s.text} aria-pressed={!selected.includes(s.number)} disabled={textLocked} onClick={()=>toggle(s.number)}>{selected.includes(s.number)?"Вернуть":"Не возвращать"}</button></div>)}
             {draft&&!candidate&&<p role="status">Такое сочетание пока недоступно для тестового плана.</p>}

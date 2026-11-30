@@ -605,9 +605,13 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 21",{exact:true}).waitFor();
           await layout(page,"390 music controls");
           console.log("PASS synthetic soundtrack selection, synchronized preview, pause, volume, reload, undo and removal");
-          await tool("Монтаж");
-          await cut.getByRole("button",{name:"Выше: Продолжение.",exact:true}).click();
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          await transcript.getByRole("button",{name:"Переместить фразу выше: Продолжение.",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 22",{exact:true}).waitFor();
+          const orderedText=await transcript.locator(".editor-text-seek strong").allTextContents();
+          assert.deepEqual(orderedText,["Начало.","Продолжение.","Лишнее."]);
+          console.log("PASS V2 reorder from current transcript, saved revision and output order");
+          await textToggle.click();
           await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Стыки",exact:true}).click();
           const transition=cut.getByRole("combobox",{name:"Переход на стыках",exact:true});
           await cut.getByRole("group",{name:"Быстрые переходы"}).getByRole("button",{name:"200 мс",exact:true}).click();

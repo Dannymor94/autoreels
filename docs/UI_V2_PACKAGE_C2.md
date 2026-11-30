@@ -1,0 +1,3 @@
+# UI V2 C2 — reorder from current transcript
+
+V2-305 partial: move phrases earlier/later in the current revision via existing canMove/reordered and CAS plan selection. No second text order state. Disable when pending deletion or other drafts, trim/rate constraints, or unavailable candidate. UI indicates immediate saved edit; existing undo/redo remains. Existing smoke substitutes text reorder for one existing reorder operation and asserts output order, preserving revision and MP4 checks. Word spelling in same cut revision and persistent subtitle styling still need a separate domain contract; not claimed here.
