@@ -278,8 +278,17 @@ async function main() {
             const wizard=page.getByRole("region",{name:"Создание проекта"});
             assert.equal(await page.locator(".project-list").count(),0,"wizard is a dedicated view");
             assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false,"mobile wizard has no global navigation");
-            await wizard.getByLabel("Выбрать видео",{exact:true}).setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
-            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
+            const choose=wizard.getByLabel("Выбрать видео",{exact:true});
+            const forward=wizard.getByRole("button",{name:"Продолжить",exact:true});
+            await choose.setInputFiles({name:"broken.mp4",mimeType:"video/mp4",buffer:Buffer.from("not video")});
+            await wizard.getByRole("alert").waitFor();
+            assert.equal(await forward.isDisabled(),true);
+            await choose.setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
+            await wizard.getByText("Видео проверено: 32×48 · 00:01",{exact:true}).waitFor();
+            const preview=wizard.locator("video");
+            assert.ok(await preview.evaluate(v=>v.src.startsWith("blob:")&&v.videoWidth===32&&v.videoHeight===48));
+            await captureV2(page,"390-wizard-video");
+            await forward.click();
             await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
             await captureV2(page,"390-wizard-mode");
             await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
@@ -651,7 +660,7 @@ async function main() {
           await cut.getByText("Ревизия нарезки: 23",{exact:true}).waitFor();
           assert.equal(await transition.inputValue(),"200");
           const scrub=cut.getByRole("slider",{name:"Позиция монтажа",exact:true});
-          await page.waitForFunction(()=>!document.querySelector('.synthetic-cut [aria-label="Позиция монтажа"] input[type="range"], .synthetic-cut input[aria-label="Позиция монтажа"]')?.disabled);
+          await page.waitForFunction(()=>{const el=document.querySelector('.synthetic-cut input[type="range"]:not([aria-label])');return !!el&&!el.disabled;});
           await scrub.evaluate(el=>{
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"1");
             el.dispatchEvent(new Event("input",{bubbles:true}));
