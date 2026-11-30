@@ -203,8 +203,8 @@ async function mock(page, mode = "normal") {
       }
       return route.fulfill({status:200,contentType:"video/mp4",body:fixture,headers:{"Accept-Ranges":"bytes"}});
     }
-    if (path === "/api/clip-plan/DEMO/r01") return route.fulfill({json:{
-      revision_sha256:"d".repeat(64),recorded_source_id:"full:"+"a".repeat(64),clip_ref:"e".repeat(64),speed:1,planned_duration_s:3,
+    if (["/api/clip-plan/DEMO/r01","/api/clip-plan/DEMO/r02"].includes(path)) return route.fulfill({json:{
+      revision_sha256:"d".repeat(64),recorded_source_id:"full:"+"a".repeat(64),clip_ref:(path.endsWith("r01")?"e":"f").repeat(64),speed:1,planned_duration_s:3,
       windows:[{index:0,kind:"hook",source_start:5,source_end:6,plan_start:0,plan_end:1},{index:1,kind:"body",source_start:5,source_end:7,plan_start:1,plan_end:3}],
       words:[{occurrence_id:"a",window_index:0,word:"Привет",source_start:5.2,source_end:5.5,plan_start:0.2,plan_end:0.5},{occurrence_id:"b",window_index:1,word:"Привет",source_start:5.2,source_end:5.5,plan_start:1.2,plan_end:1.5}]
     }});
@@ -1155,6 +1155,28 @@ async function main() {
         if (width < 701) await project.tap(); else await project.click();
         await page.getByRole("button", {name: "Смотреть по порядку"}).waitFor();
         await layout(page, width + " grid");
+        if(width===390){
+          const batch=page.getByRole("region",{name:"Пакетный экспорт",exact:true});
+          const writes=[];const observe=req=>{if(!["GET","HEAD"].includes(req.method()))writes.push(req.url());};
+          page.on("request",observe);
+          try{
+            await batch.getByRole("button",{name:"Пакетный экспорт",exact:true}).click();
+            await batch.getByRole("checkbox",{name:/r01/}).check();
+            assert.equal(await batch.getByRole("button",{name:"Проверить планы клипов"}).isDisabled(),true);
+            await batch.getByRole("checkbox",{name:/r02/}).check();
+            await batch.getByLabel("Место исполнения").selectOption("desktop");
+            await batch.getByText("Нет подтверждённых исполнителей этого типа.",{exact:true}).waitFor();
+            await batch.getByRole("button",{name:"Проверить планы клипов"}).click();
+            await batch.getByText(/Проверены планы: 2/).waitFor();
+            assert.equal(await batch.getByRole("button",{name:"Запустить пакетный экспорт"}).isDisabled(),true);
+            await layout(page,"390 batch draft");
+            await batch.getByRole("checkbox",{name:/r02/}).uncheck();
+            assert.equal(await batch.getByText(/Проверены планы: 2/).count(),0);
+            await batch.getByRole("button",{name:"Закрыть выбор клипов"}).click();
+            assert.deepEqual(writes,[]);
+            console.log("PASS selected clip batch plan binding and no execution");
+          }finally{page.off("request",observe);}
+        }
         if(width===390||width===1440)await captureV2(page,width+"-clip-grid");
         await page.getByRole("button", {name: "Список", exact: true}).click();
         await page.getByRole("button", {name: "Открыть r01", exact: true}).focus();

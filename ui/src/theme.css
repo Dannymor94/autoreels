@@ -651,3 +651,12 @@ body:has(.editor-focus) { overflow:hidden; }
 .synthetic-cut .synthetic-preview-cue.caption-canvas-overlay{inset:0;pointer-events:none;overflow:hidden;text-shadow:none;}
 .caption-canvas-overlay canvas{display:block;width:100%;height:100%;}
 .caption-a11y{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+
+/* FUNC-06B: bounded read-only batch selection */
+.batch-draft{display:grid;gap:8px;margin-bottom:12px;min-width:0;}
+.batch-draft-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.batch-draft-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:5px;max-height:240px;overflow:auto;}
+.batch-draft-list label{display:flex;align-items:center;gap:8px;min-width:0;padding:7px;border:1px solid var(--border);border-radius:8px;}
+.batch-draft-list label span{min-width:0;overflow-wrap:anywhere;}
+.batch-draft-list small{display:block;color:var(--fg2);}
+.batch-draft select{max-width:100%;}
