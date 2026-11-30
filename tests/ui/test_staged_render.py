@@ -477,3 +477,58 @@ def test_fixture_registration_atomic_and_byte_idempotent(tmp_path):
     unavailable = inventory.model_copy(update={"targets":[target.model_copy(update={"platform":"linux"})]})
     with pytest.raises(ValueError, match="synthetic desktop/remote"):
         register(verify, unavailable)
+
+
+def test_fixture_batch_admission_and_partial_stop(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from autoreels.orchestr import execution, staged_executor
+
+    source, plan = stage(tmp_path)
+    bounds = tuple(staged_executor.bind(tmp_path, job_id="job"+str(i), target_id="local",
+        stem="DEMO", clip=f"r0{i}", gate=f"ui-batch-{i}") for i in (1, 2))
+    calls = []
+
+    with closing(sqlite3.connect(tmp_path / "batch.sqlite")) as db:
+        ledger = execution.Ledger(db)
+        invalid = staged_executor.bind(tmp_path, job_id="bad", target_id="local",
+                                       stem="DEMO", clip="r99", gate="ui-bad")
+        with pytest.raises(ValueError, match="unsupported batch plan"):
+            staged_executor.admit_fixture_batch(ledger, (bounds[0], invalid))
+        with pytest.raises(execution.Conflict, match="unknown job"):
+            ledger.get("job1")
+        gate = tmp_path / "reels-out/DEMO/_gate/ui-batch-2"
+        gate.mkdir(parents=True)
+        with pytest.raises(execution.Conflict, match="gate already exists"):
+            staged_executor.admit_fixture_batch(ledger, bounds)
+        with pytest.raises(execution.Conflict, match="unknown job"):
+            ledger.get("job1")
+        gate.rmdir()
+        source_before, plan_before = source.read_bytes(), plan.read_bytes()
+
+        def run_one(bound):
+            calls.append(bound.clip)
+            def render(**kwargs):
+                out = bound.root / "reels-out" / bound.stem / "_gate" / bound.gate / (bound.clip + ".mp4")
+                out.parent.mkdir(parents=True)
+                out.write_bytes(b"fixture-" + bound.clip.encode())
+                return [out]
+            def verify(path):
+                if bound.clip == "r02":
+                    raise ValueError("decode rejected")
+            return staged_executor.run_bound(ledger, bound, worker_id="worker",
+                clock_ms=lambda:0, run_render=render, verify=verify)
+
+        result = staged_executor.run_fixture_batch(ledger, bounds, run_one=run_one)
+        assert [j.status for j in result.jobs] == ["success", "running"]
+        assert result.blocked_job_id == "job2" and result.reason == "execution_unconfirmed"
+        assert calls == ["r01", "r02"]
+        replay = staged_executor.run_fixture_batch(ledger, bounds, run_one=run_one)
+        assert replay.jobs == result.jobs and replay.reason == "not_queued"
+        assert calls == ["r01", "r02"]
+        first = tmp_path / "reels-out/DEMO/_gate/ui-batch-1/r01.mp4"
+        first.write_bytes(b"changed")
+        blocked = staged_executor.run_fixture_batch(ledger, bounds, run_one=run_one)
+        assert blocked.blocked_job_id == "job1" and blocked.reason == "artifact_changed"
+        assert calls == ["r01", "r02"]
+        assert source.read_bytes() == source_before and plan.read_bytes() == plan_before

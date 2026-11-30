@@ -170,6 +170,30 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
         assert job.status == "success" and job.artifact_sha256 == observed["sha"]
         assert ledger.get("fixture-job") == job
         assert ledger.submit(bound.request) == job
+        if style is None:
+            second = staged_executor.bind(tmp_path, job_id="fixture-job-2", target_id="ci-desktop",
+                                          stem="DEMO", clip="r02", gate="ui-ffmpeg-2")
+            invoked = []
+            def run_next(item):
+                invoked.append(item.clip)
+                def validate_second(output):
+                    assert output.name == "r02.mp4"
+                    streams = json.loads(run("-v", "error", "-show_streams", "-of", "json",
+                                             output, binary=ffprobe))["streams"]
+                    assert {s["codec_name"] for s in streams} == {"h264", "aac"}
+                    run("-v", "error", "-xerror", "-nostdin", "-i", output,
+                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+                return staged_executor.run_supervised_bound(ledger, item, worker_id="ci-worker",
+                    clock_ms=lambda:time.monotonic_ns()//1_000_000,
+                    fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
+                                  str(tmp_path), item.stem, item.clip, item.gate),
+                    verify=validate_second, timeout_sec=30)
+            result = staged_executor.run_fixture_batch(ledger, (bound, second), run_one=run_next)
+            assert result.blocked_job_id is None and [j.status for j in result.jobs] == ["success", "success"]
+            assert invoked == ["r02"]
+            assert staged_executor.run_fixture_batch(ledger, (bound, second), run_one=run_next) == result
+            assert invoked == ["r02"] and sha(source) == source_sha and sha(plan) == plan_sha
+            print("FUNC-06A PASS: two exact H.264/AAC clips, no duplicate execution")
     print(f"UI-204B PASS: 360x640 H264/AAC; video={observed['video']:.3f}s "
           f"audio={observed['audio']:.3f}s; full decode; subtitle pixels "
           f"{observed['before']}->{observed['during']}; source/plan/config unchanged; "
