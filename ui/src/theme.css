@@ -457,3 +457,18 @@ body:has(.editor-focus) { overflow:hidden; }
 .job-row[data-status="failed"] .job-title {color:var(--danger);}
 .job-row[data-status="success"] .job-title {color:var(--accent);}
 @media (max-width:700px){.jobs-create-toggle{width:100%;}.job-row .v2-button{width:100%;}}
+
+/* UI V2 E1: direct track access and compact media controls. */
+.timeline-labels>div:not(.timeline-ruler-label){padding:0;}
+.editor-timeline .timeline-labels button{width:100%;height:100%;min-height:0;padding:0 2px;border:0;border-radius:0;font-size:11px;background:transparent;color:var(--fg2);}
+.editor-timeline .timeline-labels button:hover{background:var(--accent-soft);color:var(--accent);}
+.editor-timeline .timeline-detail-block{min-height:0;padding:2px 3px;color:white;font-size:11px;border:1px solid #ffffff33;}
+.frame-presets,.transition-presets,.media-filter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;}
+.frame-presets{grid-template-columns:repeat(3,minmax(0,1fr));}
+.frame-presets button,.transition-presets button,.media-filter button{font-size:13px;padding:4px;min-height:44px;}
+.frame-presets button[aria-pressed="true"],.transition-presets button[aria-pressed="true"],.media-filter button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
+.editor-layer-card{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px;}
+.media-catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.media-catalog>article{display:grid;gap:6px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere;}
+.media-catalog>article>img,.media-catalog>article>video{border-radius:6px;object-fit:contain;background:#101116;}
+@media(max-width:700px){.media-catalog{grid-template-columns:minmax(0,1fr);}.editor-layer-card button{min-height:44px;}}

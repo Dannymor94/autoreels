@@ -1,0 +1,3 @@
+# UI V2 E1 — direct editing tools
+
+V2-402–406 UI refinements: track labels and clips open corresponding existing tools, text seeks on output time; quick supported crop/dip presets; current layer list with seek, filtered test asset library. All writes still use existing revision-bound operations; no new API or real asset ingest. Audio preview is not an audio export. Existing text correction remains separate; no subtitle style persistence or unified correction claimed. Browser smoke reuses crop, transition, layer and MP4 checks, adds direct tool navigation and asset filter assertions. Compact track labels have alternative 44px tool buttons.
