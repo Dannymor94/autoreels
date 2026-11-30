@@ -7,6 +7,7 @@ import { persist, type ViewMode } from "../lib/persist";
 import { ClipCard } from "../components/ClipCard";
 import { ClipTable } from "../components/ClipTable";
 import { SizePicker } from "../components/SizePicker";
+import { BatchExportDraft } from "../components/BatchExportDraft";
 import { SIZES, useSize } from "../lib/size";
 
 interface Props {
@@ -68,6 +69,8 @@ export function Overview({ stem, onBack, onOpen }: Props) {
       {isLoading && <p>{L.loading}</p>}
       {error && <p style={{ color: "red" }}>{L.error}: {String(error)}</p>}
       {!isLoading && !error && groups.length === 0 && <p>{L.noClips}</p>}
+
+      {!isLoading&&!error&&groups.length>=2&&<BatchExportDraft key={stem} stem={stem} groups={groups}/>}
 
       {view === "grid" ? (
         <div className="clip-grid" data-size={size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${SIZES[size].cardMin}px), 1fr))`, gap: 12 }}>
