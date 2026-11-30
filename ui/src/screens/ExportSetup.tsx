@@ -20,6 +20,7 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
   });
   const [kind, setKind] = useState<RenderMode["kind"] | null>(null);
   const ref=route.cut;
+  const contextual=!settings&&!!(ref||route.invalidCut);
   const cut=useQuery({queryKey:["bound-demo-export",ref?.revision,ref?.sha,ref?.uid],
     queryFn:({signal})=>api.syntheticCut(signal),enabled:!!ref,retry:false,
     gcTime:0,refetchOnMount:"always"});
@@ -27,44 +28,54 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     cut.data.plan_sha256===ref.sha&&cut.data.clip_uid===ref.uid;
   const supported = data?.schema_version === 1 && Array.isArray(data.modes) && Array.isArray(data.targets);
   const modes = supported ? data.modes.filter(m => Object.prototype.hasOwnProperty.call(descriptions, m.kind)) : [];
+  const displayModes=contextual?[...modes].sort((a,b)=>Number(b.kind==="mobile")-Number(a.kind==="mobile")):modes;
   const selected = modes.find(m => m.kind === kind);
+  const selectedPlan=bound?cut.data?.plans.find(p=>p.plan_sha256===ref?.sha):undefined;
   const nodes = supported && selected ? data.targets.filter(t => t.kind === selected.kind) : [];
-  return <main className="workspace export-setup">
+  return <main className={"workspace export-setup"+(contextual?" contextual-export":"")}>
     <div className="workspace-heading"><div><h1>{settings?"Настройки":"Экспорт"}</h1>
-      <p className="secondary">Подготовка места исполнения</p></div></div>
-    <p>Выберите предпочтительный режим. Это не запускает обработку и не передаёт файлы.</p>
+      <p className="secondary">{contextual?"Сохранение выбранного монтажа":"Подготовка места исполнения"}</p></div></div>
+    {!contextual&&<p>Выберите предпочтительный режим. Это не запускает обработку и не передаёт файлы.</p>}
     {(ref||route.invalidCut)&&<section className="pipeline-settings" aria-label="Выбранный демонстрационный монтаж">
       <h2>Выбранный демонстрационный монтаж</h2>
       {ref&&<p>Запрошена ревизия: {ref.revision}</p>}
       {ref&&cut.isFetching&&<p role="status">Проверяем сохранённую ревизию…</p>}
       {bound&&<p role="status">Ревизия подтверждена.</p>}
+      {selectedPlan&&<p className="secondary">Длительность монтажа: {selectedPlan.duration.toFixed(2)} с</p>}
       {(route.invalidCut||(!cut.isFetching&&!bound))&&<p role="alert">Ревизия недоступна или изменилась. Выберите монтаж заново в редакторе.</p>}
       <button type="button" onClick={()=>navigate({name:"editor"})}>Вернуться к монтажу</button>
     </section>}
     {isLoading && <p role="status">Загрузка возможностей…</p>}
     {(error || (data && !supported)) && <p role="alert">Возможности недоступны. <button onClick={() => void refetch()}>Повторить</button></p>}
-    {supported && <fieldset className="target-modes">
+    {contextual&&bound&&<section className="v2-panel export-quality" aria-label="Качество экспорта">
+      <h2>Качество</h2>
+      <div className="export-format"><strong>Тестовый MP4</strong><span>96 × 160 · H.264 · 30 кадр/с · без звука</span></div>
+      <p className="secondary">Это единственный доступный профиль локального демо. 720p, 1080p и экспорт со звуком ещё не подключены.</p>
+    </section>}
+    {supported && (!contextual||bound) && <fieldset className="target-modes">
       <legend>Где выполнять рендер?</legend>
-      {modes.map(m => <label key={m.kind} className="target-option">
+      {displayModes.map(m => <label key={m.kind} className="target-option">
         <input type="radio" name="render-mode" checked={kind === m.kind} onChange={() => setKind(m.kind)} />
         <span><strong>{descriptions[m.kind].name}</strong>
           <span className="secondary">{descriptions[m.kind].detail}</span>
-          <span className="secondary">{m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
+          <span className="secondary">{contextual?(m.kind==="mobile"?"Тестовый MP4 в этом браузере, если поддерживается H.264":"Экспорт этой ревизии пока недоступен"):m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
         </span>
       </label>)}
     </fieldset>}
-    {selected && <section className="target-detail">
+    {selected && !contextual && <section className="target-detail">
       <h2>{descriptions[selected.kind].name}</h2>
       <p role="status">{nodes.length === 0 ? "Подключённых исполнителей нет" : "Зарегистрировано исполнителей: " + nodes.length}</p>
       {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {t.authorized && t.availability === "ready" ? "Готовность подтверждена" : "Недоступен для запуска"}</p>)}
     </section>}
     {selected?.kind==="mobile"&&bound&&cut.data&&<SavedCutExport key={ref!.revision+":"+ref!.sha} view={cut.data} disabled={false}/>}
-    {selected?.kind==="mobile"&&<MobileCodecProbe/>}
+    {selected?.kind==="mobile"&&!contextual&&<MobileCodecProbe/>}
     {ref&&bound&&selected&&selected.kind!=="mobile"&&<p className="secondary">Рендер выбранной ревизии на этом исполнителе пока не подключён. Для явного локального браузерного теста выберите «На телефоне».</p>}
-    <LocalMediaShelf />
+    {contextual&&bound&&!selected&&<p className="secondary">Выберите устройство, чтобы продолжить. Обработка не запускается автоматически.</p>}
+    {contextual&&<div className="export-secondary"><button className="v2-button" type="button" onClick={()=>navigate({name:"settings"})}>Настройки и диагностика</button></div>}
+    {!contextual&&<><LocalMediaShelf />
     <PipelineSettingsPanel />
     <ModuleSettingsPanel />
     <button className="render-start" disabled>Запустить рендер</button>
-    <p className="secondary">Запуск ещё не подключён. Автоматического переключения на другой узел нет.</p>
+    <p className="secondary">Запуск ещё не подключён. Автоматического переключения на другой узел нет.</p></>}
   </main>;
 }

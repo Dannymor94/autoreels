@@ -1,0 +1,3 @@
+# UI V2 D1 — simple contextual export
+
+V2-601/602/603 UI refinement: exact revision, output duration, actual available test profile, explicit device, one local render CTA and download. No fake production resolutions/audio, no hidden fallback, no renderer availability claims. For invalid/stale bound route, suppress target selection and render; return to editor. Settings retains diagnostics, local media and module/pipeline configuration. Browser acceptance reuses actual decoded saved MP4 and stale refusal, also verifies desktop cannot launch, diagnostics absent, and actual profile visible. Production desktop/remote/mobile audio and real project execution remain gated.

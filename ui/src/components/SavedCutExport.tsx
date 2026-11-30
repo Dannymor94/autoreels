@@ -25,15 +25,15 @@ export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolea
     }catch(e){if(alive.current)setMessage(controller.signal.aborted?"Экспорт отменён.":e instanceof Error?e.message:"Экспорт не выполнен.");}
     finally{clearTimeout(timer);current.current=null;if(alive.current)setBusy(false);}
   }
-  return <section aria-label="Экспорт сохранённой тестовой нарезки">
+  return <section className="saved-cut-export" aria-label="Экспорт сохранённой тестовой нарезки">
     <h3>Локальный экспорт тестовой нарезки</h3>
     <p className="secondary">Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</p>
     {reason&&<p role="status">{reason}</p>}
     {disabled&&<p className="secondary">Сначала завершите или отмените несохранённые правки.</p>}
-    <button type="button" disabled={busy||disabled||!plan} onClick={()=>void run()}>Сформировать MP4 этой ревизии</button>
+    <button className="v2-primary" type="button" disabled={busy||disabled||!plan} onClick={()=>void run()}>Сформировать MP4 этой ревизии</button>
     {busy&&<><progress max={plan?.frames.length??1} value={done} aria-label="Кадры локального экспорта"/>
       <button type="button" onClick={()=>{current.current?.abort();setMessage("Экспорт отменяется…");}}>Отменить локальный экспорт</button></>}
     {message&&<p role="status">{message}</p>}
-    {url&&file&&plan&&!disabled&&<p><a href={url} download={"autoreels-test-r"+plan.revision+"-"+plan.sha.slice(0,8)+".mp4"}>Скачать MP4 этой ревизии</a> · {plan.duration.toFixed(2)} с</p>}
+    {url&&file&&plan&&!disabled&&<p><a className="v2-primary export-download" href={url} download={"autoreels-test-r"+plan.revision+"-"+plan.sha.slice(0,8)+".mp4"}>Скачать MP4 этой ревизии</a> · {plan.duration.toFixed(2)} с</p>}
   </section>;
 }

@@ -424,3 +424,18 @@ body:has(.editor-focus) { overflow:hidden; }
  .editor-focus .editor-preview-stage .synthetic-preview { width:min(100%,100px); }
  .editor-focus .editor-tool-content { max-height:40dvh; }
 }
+
+/* UI V2 / package D1 — contextual export, diagnostics separate. */
+.contextual-export { width:100%;max-width:660px; }
+.contextual-export .workspace-heading { margin-bottom:0; }
+.contextual-export .target-option { background:var(--bg2);min-height:64px; }
+.contextual-export .target-option:has(input:checked) { background:var(--accent-soft); }
+.export-format { display:grid;gap:4px;padding:12px;border:1px solid var(--accent);border-radius:10px;background:var(--accent-soft); }
+.export-format span { color:var(--fg2);font-size:13px; }
+.saved-cut-export { display:grid;gap:10px;min-width:0; }
+.contextual-export .saved-cut-export { padding:14px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius); }
+.saved-cut-export .v2-primary { background:var(--accent-fill);color:var(--accent-ink);border-color:var(--accent-fill); }
+.saved-cut-export progress { width:100%;accent-color:var(--accent); }
+.export-download { text-decoration:none; }
+.export-secondary { display:flex;justify-content:center; }
+@media (max-width:700px){.contextual-export .target-option { padding:10px; }.contextual-export .saved-cut-export .v2-primary { width:100%; }.contextual-export .export-secondary button { width:100%; }}
