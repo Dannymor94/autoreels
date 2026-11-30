@@ -630,3 +630,15 @@ body:has(.editor-focus) { overflow:hidden; }
 .editor-spelling-form input{width:100%;min-width:0;min-height:44px;font-size:16px;}
 .editor-spelling-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}
 .editor-spelling-actions button,.editor-spelling-open{min-height:44px;}
+
+/* FUNC-02B: bounded saved subtitle presets, same geometry in preview and canvas. */
+.framing-preview:has([data-subtitle-style]){container-type:inline-size;}
+.synthetic-preview-cue:empty{display:none;}
+.caption-presets{display:grid;gap:6px;min-width:0;}
+.caption-presets h4{margin:0;font-size:14px;}
+.caption-presets-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}
+.caption-presets-grid button{display:grid;justify-items:center;gap:4px;min-height:58px;padding:5px;font-size:12px;}
+.caption-presets-grid button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
+.caption-example{font-size:13px;font-weight:bold;background:#111;color:#fff;padding:1px 8px;border-radius:3px;}
+.caption-example-accent{color:#ffe000;font-size:15px;}
+.caption-example-minimal{background:transparent;color:var(--fg);font-weight:400;font-size:12px;}

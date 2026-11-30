@@ -302,6 +302,12 @@ def synthetic_graphic_preview(base_revision: int, base_plan_sha256: str, clip_ui
     return synthetic_cut.preview_graphic(s.root,s.synthetic_editor,base_revision,base_plan_sha256,clip_uid,graphic)
 
 
+@app.get("/api/synthetic-cut/style-preview", response_model=synthetic_cut.CutPreview)
+def synthetic_style_preview(base_revision: int, base_plan_sha256: str, clip_uid: str, style: str):
+    s = _cfg.settings
+    return synthetic_cut.preview_style(s.root,s.synthetic_editor,base_revision,base_plan_sha256,clip_uid,style)
+
+
 @app.get("/api/synthetic-cut/subtitle-preview", response_model=synthetic_cut.CutPreview)
 def synthetic_subtitle_preview(base_revision: int, base_plan_sha256: str, clip_uid: str,
                                number: int, replacement: str):

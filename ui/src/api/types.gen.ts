@@ -296,6 +296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/synthetic-cut/style-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Synthetic Style Preview */
+        get: operations["synthetic_style_preview_api_synthetic_cut_style_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/synthetic-cut/subtitle-preview": {
         parameters: {
             query?: never;
@@ -511,6 +528,8 @@ export interface components {
             rates?: number[] | null;
             /** Removed */
             removed: number[];
+            /** Subtitle Style */
+            subtitle_style?: ("classic" | "accent" | "minimal") | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
@@ -579,6 +598,8 @@ export interface components {
             rates?: number[] | null;
             /** Removed */
             removed: number[];
+            /** Subtitle Style */
+            subtitle_style?: ("classic" | "accent" | "minimal") | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
@@ -608,6 +629,8 @@ export interface components {
             removed: number[];
             /** Revision */
             revision: number;
+            /** Subtitle Style */
+            subtitle_style?: ("classic" | "accent" | "minimal") | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
@@ -1703,6 +1726,40 @@ export interface operations {
                 base_plan_sha256: string;
                 clip_uid: string;
                 graphic: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CutPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    synthetic_style_preview_api_synthetic_cut_style_preview_get: {
+        parameters: {
+            query: {
+                base_revision: number;
+                base_plan_sha256: string;
+                clip_uid: string;
+                style: string;
             };
             header?: never;
             path?: never;

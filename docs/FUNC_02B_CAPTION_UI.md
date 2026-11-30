@@ -1,0 +1,3 @@
+# FUNC-02B — saved subtitle presets in the mobile editor
+
+Explicit style candidate bound to current revision; existing PUT and selection history, corrections and temporal operations preserve style. Text panel offers original/classic/accent/minimal. Browser preview and canvas MP4 share normalized geometry. Existing legacy preview/export unchanged when absent. Real FFmpeg preset path verified in FUNC-02A; glyph metrics/box padding are not pixel-identical across browser and ASS. Browser test checks saved color and actual decoded MP4 pixels; API test checks mixed spelling/style history and stale refusal. Individual freeform size/color/position controls, real sources, phone hardware and audio export remain pending. No new dependencies.

@@ -10,6 +10,7 @@ import { EditorTimeline,type TimelineTrack } from "./EditorTimeline";
 import {UiIcon} from "./UiIcon";
 import {persist,type EditorTool,type EditingMode} from "../lib/persist";
 import {outputTextSpans} from "../lib/outputTextSpans";
+import {captionPresentation,captionCss,captionNames} from "../lib/captionStyle";
 import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
@@ -59,6 +60,8 @@ export function SyntheticCutPreview() {
   const [draft,setDraft]=useState<number[]|null>(null);
   const [spelling,setSpelling]=useState<{number:number;value:string;original:string;revision:number;sha:string}|null>(null);
   const [spellingError,setSpellingError]=useState(false);
+  const [styleError,setStyleError]=useState(false);
+  useEffect(()=>setStyleError(false),[q.data?.revision,q.data?.plan_sha256]);
   useEffect(()=>{setSpelling(null);setSpellingError(false);},[q.data?.revision,q.data?.plan_sha256]);
   const removed=q.data?.current_removed??[];
   const selected=draft??removed;
@@ -193,7 +196,7 @@ export function SyntheticCutPreview() {
       ...(next.crop?{crop:next.crop}:{}),
       ...(next.music?{music:next.music}:{}),
       ...(next.dip_ms?{dip_ms:next.dip_ms}:{}),
-      ...(next.graphic?{graphic:next.graphic}:{}),subtitle_tokens:next.subtitle_tokens});
+      ...(next.graphic?{graphic:next.graphic}:{}),subtitle_tokens:next.subtitle_tokens,subtitle_style:next.subtitle_style});
   }
 
   useEffect(()=>{
@@ -278,7 +281,7 @@ export function SyntheticCutPreview() {
     if(!state||!target||locked||pending.current||guard.current)return;
     void send({op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
       clip_uid:state.clip_uid,candidate_plan_sha256:target.candidate_plan_sha256,
-      removed:target.removed,order:target.order,trim:target.trim,rates:target.rates,crop:target.crop,music:target.music,dip_ms:target.dip_ms,graphic:target.graphic,subtitle_tokens:target.subtitle_tokens,navigation:kind});
+      removed:target.removed,order:target.order,trim:target.trim,rates:target.rates,crop:target.crop,music:target.music,dip_ms:target.dip_ms,graphic:target.graphic,subtitle_tokens:target.subtitle_tokens,subtitle_style:target.subtitle_style,navigation:kind});
   }
   const tracks=q.data.plans.filter(p=>sameDip(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&
     equal(p.trim??[],plan.trim??[])&&equal(p.rates??[],plan.rates??[])&&equal(p.crop??[],plan.crop??[]));
@@ -362,6 +365,15 @@ export function SyntheticCutPreview() {
     finally{guard.current=false;setPreviewBusy(false);}
     if(next){setSpelling(null);changePlan(next,true);}
   }
+  async function applyCaptionStyle(style:string){
+    const state=q.data;if(!state||locked||draft||graphicDraft||localDraft||guard.current||style===(plan.subtitle_style??"default"))return;
+    guard.current=true;setPreviewBusy(true);setStyleError(false);
+    let next:CutPreview|undefined;
+    try{next=await api.previewStyle(state,style);}
+    catch{setStyleError(true);}
+    finally{guard.current=false;setPreviewBusy(false);}
+    if(next)changePlan(next);
+  }
   const proposalKey=(o:typeof q.data.insert_options[number])=>o.sentence+":"+o.asset_number+":"+o.start_ms+":"+o.end_ms;
   const proposals=q.data.insert_options.filter(o=>!dismissed.includes(proposalKey(o)));
   return <section className={"pipeline-settings synthetic-cut editor-shell"+(focusMode?" editor-focus":"")} style={focusMode&&viewportHeight?{height:viewportHeight}:undefined} aria-label="Демонстрационная нарезка предложений">
@@ -419,7 +431,7 @@ export function SyntheticCutPreview() {
         {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
       </div>)}
       {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
-      {!error&&<div className="synthetic-preview-cue">{cue?.text??""}</div>}
+      {!error&&<div className="synthetic-preview-cue" data-subtitle-style={plan.subtitle_style??undefined} style={captionCss(captionPresentation(plan.subtitle_style))}>{cue?.text??""}</div>}
     </div>
         </div>
         <div className="editor-transport">
@@ -457,6 +469,11 @@ export function SyntheticCutPreview() {
         <div ref={sheetContent} id="editor-sheet" className="editor-tool-content" hidden={focusMode&&!sheetOpen}>
           <section id="editor-text-panel" className="editor-text-panel" hidden={!textOpen} aria-label="Текст текущей нарезки">
             <div className="v2-inline"><h3>Текст текущей нарезки</h3><span className="secondary">Ревизия {q.data.revision}</span></div>
+            <div className="caption-presets" role="group" aria-label="Стиль субтитров">
+              <h4>Оформление</h4>
+              <div className="caption-presets-grid">{Object.entries(captionNames).map(([id,name])=><button type="button" key={id} aria-pressed={(plan.subtitle_style??"default")===id} disabled={locked||!!draft||!!graphicDraft||!!localDraft} onClick={()=>void applyCaptionStyle(id)}><span className={"caption-example caption-example-"+id}>Текст</span><span>{name}</span></button>)}</div>
+              {styleError&&<p role="alert">Стиль не сохранён. Проверьте актуальность монтажа.</p>}
+            </div>
             <p className="secondary">Нажмите фразу для перехода. Отметьте удаление и сохраните; стрелки меняют порядок видео сразу.</p>
             {!!draft&&<p className="secondary">Сначала сохраните или сбросьте выбор удаления, чтобы менять порядок.</p>}
             {textSpans.map(s=>{const i=plan.order.indexOf(s.sentence),prev=plan.order[i-1],next=plan.order[i+1];const blocked=textLocked||!!draft||i<0;return <div key={s.key} className="editor-text-row" data-active={position>=s.start&&position<s.end}>
@@ -761,7 +778,7 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-history" hidden={tool!=="history"} aria-label="Инструменты: История">
     <details><summary>История нарезки ({q.data.history.length})</summary>
-      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
+      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.subtitle_style?"Стиль: "+captionNames[h.subtitle_style]+" · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
     </details>
           </section>
           <section className="editor-tool-panel" id="editor-panel-export" hidden={tool!=="export"} aria-label="Инструменты: Экспорт">
