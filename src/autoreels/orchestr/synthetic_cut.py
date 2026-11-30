@@ -452,7 +452,7 @@ def _corrections(tokens):
     if tokens is None:
         return None
     words, _, _ = _fixture_speech()
-    if len(tokens)!=len(words) or any(type(t) is not str or not 1<=len(t)<=80 for t in tokens):
+    if len(tokens)!=len(words) or any(type(t) is not str or not 1<=len(t)<=80 or len(t.encode("utf-16-le"))>160 for t in tokens):
         raise revisions.Conflict("invalid fixture subtitle tokens")
     edits=tuple(SourceWordCorrection(index=i,expected=w.word,replacement=t)
                 for i,(w,t) in enumerate(zip(words,tokens)) if t!=w.word)

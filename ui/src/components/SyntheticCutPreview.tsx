@@ -57,6 +57,9 @@ export function SyntheticCutPreview() {
   const q=useQuery({queryKey,queryFn:()=>api.syntheticCut(),retry:false,
     refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [draft,setDraft]=useState<number[]|null>(null);
+  const [spelling,setSpelling]=useState<{number:number;value:string;original:string;revision:number;sha:string}|null>(null);
+  const [spellingError,setSpellingError]=useState(false);
+  useEffect(()=>{setSpelling(null);setSpellingError(false);},[q.data?.revision,q.data?.plan_sha256]);
   const removed=q.data?.current_removed??[];
   const selected=draft??removed;
   const [busy,setBusy]=useState(false);
@@ -116,7 +119,8 @@ export function SyntheticCutPreview() {
   const wantedOrder=chronological(currentOrder)?kept:
     [...currentOrder.filter(n=>kept.includes(n)),...kept.filter(n=>!currentOrder.includes(n))];
   const candidate=q.data?.plans.find(p=>!p.trim&&!p.rates&&sameCrop(p,plan)&&equal(p.removed,selected)&&equal(p.order,wantedOrder));
-  const locked=busy||previewBusy||writeError||q.isError||q.isFetching||(q.data?.revision??0)>=100;
+  const writeLocked=busy||previewBusy||writeError||q.isError||q.isFetching||(q.data?.revision??0)>=100;
+  const locked=writeLocked||!!spelling;
   const usable=!!plan && !!baseline && ready && !error && !q.isError && !busy;
 
   // The background track lives in output time, not source time. It is
@@ -177,9 +181,9 @@ export function SyntheticCutPreview() {
     } catch {setWriteError(true);}
     finally {guard.current=false;setBusy(false);}
   }
-  function changePlan(next:CutPreview) {
+  function changePlan(next:CutPreview,spellingCommit=false) {
     const state=q.data;
-    if(!state||locked||pending.current||guard.current||next.plan_sha256===state.plan_sha256)return;
+    if(!state||(spellingCommit?writeLocked:locked)||pending.current||guard.current||next.plan_sha256===state.plan_sha256)return;
     void send({op_id:crypto.randomUUID(),base_revision:state.revision,
       base_plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,
       candidate_plan_sha256:next.plan_sha256,removed:next.removed,
@@ -347,6 +351,17 @@ export function SyntheticCutPreview() {
   const localDraft=localImage&&localImage.sha===plan.plan_sha256&&localImage.revision===q.data.revision?localImage:null;
   const textSpans=outputTextSpans(plan,q.data.sentences);
   const textLocked=locked||!!plan.rates||!!plan.trim||!!graphicDraft||!!localDraft;
+  const validSpelling=!!spelling&&spelling.value!==spelling.original&&spelling.value.length>0&&spelling.value.length<=80&&!/[\\{}\s\p{C}]/u.test(spelling.value);
+  async function saveSpelling(){
+    const state=q.data,edit=spelling;
+    if(!state||!edit||!validSpelling||writeLocked||guard.current||edit.revision!==state.revision||edit.sha!==state.plan_sha256)return;
+    guard.current=true;setPreviewBusy(true);setSpellingError(false);
+    let next:CutPreview|undefined;
+    try{next=await api.previewSubtitle(state,edit.number,edit.value);}
+    catch{setSpellingError(true);}
+    finally{guard.current=false;setPreviewBusy(false);}
+    if(next){setSpelling(null);changePlan(next,true);}
+  }
   const proposalKey=(o:typeof q.data.insert_options[number])=>o.sentence+":"+o.asset_number+":"+o.start_ms+":"+o.end_ms;
   const proposals=q.data.insert_options.filter(o=>!dismissed.includes(proposalKey(o)));
   return <section className={"pipeline-settings synthetic-cut editor-shell"+(focusMode?" editor-focus":"")} style={focusMode&&viewportHeight?{height:viewportHeight}:undefined} aria-label="Демонстрационная нарезка предложений">
@@ -358,12 +373,12 @@ export function SyntheticCutPreview() {
       <button type="button" className="editor-icon-button" aria-label="Отменить монтаж" title="Отменить монтаж" disabled={locked||undo.length<2} onClick={()=>navigate("undo")}><UiIcon name="undo"/></button>
       <button type="button" className="editor-icon-button" aria-label="Повторить монтаж" title="Повторить монтаж" disabled={locked||!redo.length} onClick={()=>navigate("redo")}><UiIcon name="redo"/></button>
     </div>
-        <button className="v2-primary editor-export" type="button" aria-label="Перейти к настройкам экспорта" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
+        <button className="v2-primary editor-export" type="button" aria-label="Перейти к настройкам экспорта" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft||!!spelling}
       onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}><UiIcon name="upload"/>Экспорт</button>
 
     </div>
-    <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":q.isFetching?"Проверяем ревизию…":draft||graphicDraft||localDraft?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
-    {(draft||graphicDraft||localDraft)&&<div><button type="button" disabled={locked} onClick={()=>{setDraft(null);setGraphicDraft(null);setGraphicError(false);setLocalImage(null);}}>Сбросить несохранённый черновик</button></div>}
+    <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":q.isFetching?"Проверяем ревизию…":draft||graphicDraft||localDraft||spelling?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
+    {(draft||graphicDraft||localDraft||spelling)&&<div><button type="button" disabled={writeLocked} onClick={()=>{setDraft(null);setGraphicDraft(null);setGraphicError(false);setLocalImage(null);setSpelling(null);setSpellingError(false);}}>Сбросить несохранённый черновик</button></div>}
     {busy&&<p role="status">Сохранение нарезки…</p>}
     {writeError&&<div role="alert">
       <p>Сохранение не подтверждено или ревизия изменилась.</p>
@@ -448,6 +463,14 @@ export function SyntheticCutPreview() {
               <button type="button" className="editor-text-seek" aria-label={"Перейти к фразе: "+s.label} aria-current={position>=s.start&&position<s.end?"true":undefined} disabled={!usable}
                 onClick={()=>{video.current?.pause();stopMusic();move(s.start+Math.min(.02,(s.end-s.start)/2));}}><small>{seconds(s.start)}</small><strong>{s.label}</strong></button>
               <button type="button" aria-label={(selected.includes(s.sentence)?"Снять удаление: ":"Отметить удаление: ")+s.label} aria-pressed={selected.includes(s.sentence)} disabled={textLocked} onClick={()=>toggle(s.sentence)}>{selected.includes(s.sentence)?"Вернуть":"Убрать"}</button>
+              <button type="button" className="editor-spelling-open" aria-label={"Исправить слово: "+s.label} disabled={locked||!!draft||!!graphicDraft||!!localDraft} onClick={()=>{setSpelling({number:s.sentence,value:s.label,original:s.label,revision:q.data!.revision,sha:q.data!.plan_sha256});setSpellingError(false);video.current?.pause();stopMusic();}}>Исправить текст</button>
+              {spelling?.number===s.sentence&&<div className="editor-spelling-form">
+                <label htmlFor="cut-spelling">Исправление слова</label>
+                <input id="cut-spelling" autoFocus maxLength={80} autoComplete="off" disabled={writeLocked} value={spelling.value} onChange={e=>{setSpelling({...spelling,value:e.target.value});setSpellingError(false);}}/>
+                <small>Одно слово, без пробелов. Звук и время не меняются.</small>
+                {spellingError&&<p role="alert">Исправление не принято. Проверьте слово и актуальность монтажа.</p>}
+                <div className="editor-spelling-actions"><button type="button" disabled={writeLocked} onClick={()=>{setSpelling(null);setSpellingError(false);}}>Отмена</button><button type="button" className="v2-primary" disabled={writeLocked||!validSpelling} onClick={()=>void saveSpelling()}>Сохранить слово</button></div>
+              </div>}
               <div className="editor-text-order" role="group" aria-label={"Порядок фразы: "+s.label}>
                 <button type="button" aria-label={"Переместить фразу выше: "+s.label} disabled={blocked||!canMove(s.sentence,prev)} onClick={()=>reordered(s.sentence,prev)}>↑ Раньше</button>
                 <button type="button" aria-label={"Переместить фразу ниже: "+s.label} disabled={blocked||!canMove(s.sentence,next)} onClick={()=>reordered(s.sentence,next)}>↓ Позже</button>
@@ -457,7 +480,7 @@ export function SyntheticCutPreview() {
               <button type="button" aria-label={"Вернуть вырезанную фразу: "+s.text} aria-pressed={!selected.includes(s.number)} disabled={textLocked} onClick={()=>toggle(s.number)}>{selected.includes(s.number)?"Вернуть":"Не возвращать"}</button></div>)}
             {draft&&!candidate&&<p role="status">Такое сочетание пока недоступно для тестового плана.</p>}
             <button type="button" className="v2-primary" disabled={textLocked||!candidate||equal(removed,selected)} onClick={()=>candidate&&changePlan(candidate)}>Сохранить правки текста и видео</button>
-            <p className="secondary">Исправление написания слов пока доступно в отдельной демонстрации ниже; здесь меняется только состав фрагментов.</p>
+            <p className="secondary">Исправление слова сохраняется в истории монтажа. В этом демо каждое предложение содержит одно слово.</p>
           </section>
           <section className="editor-tool-panel" id="editor-panel-cut" hidden={tool!=="cut"} aria-label="Инструменты: Монтаж">
     <h3>Нарезка и порядок</h3>
@@ -738,12 +761,12 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-history" hidden={tool!=="history"} aria-label="Инструменты: История">
     <details><summary>История нарезки ({q.data.history.length})</summary>
-      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
+      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
     </details>
           </section>
           <section className="editor-tool-panel" id="editor-panel-export" hidden={tool!=="export"} aria-label="Инструменты: Экспорт">
     <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
-      disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}/>
+      disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft||!!spelling}/>
     <p className="secondary">Переход открывает настройки для выбранной сохранённой ревизии. Ничего не запускается автоматически.</p>
           </section>
         </div>
