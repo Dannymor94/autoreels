@@ -68,13 +68,13 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
       {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {t.authorized && t.availability === "ready" ? "Готовность подтверждена" : "Недоступен для запуска"}</p>)}
     </section>}
     {selected?.kind==="mobile"&&bound&&cut.data&&<SavedCutExport key={ref!.revision+":"+ref!.sha} view={cut.data} disabled={false} compact/>}
-    {selected?.kind==="mobile"&&!contextual&&<MobileCodecProbe/>}
+    {selected?.kind==="mobile"&&!contextual&&<details className="settings-disclosure"><summary>Диагностика кодеков</summary><MobileCodecProbe/></details>}
     {ref&&bound&&selected&&selected.kind!=="mobile"&&<p className="secondary">Рендер выбранной ревизии на этом исполнителе пока не подключён. Для явного локального браузерного теста выберите «На телефоне».</p>}
     {contextual&&bound&&!selected&&<p className="secondary">Выберите устройство, чтобы продолжить. Обработка не запускается автоматически.</p>}
     {contextual&&<div className="export-secondary"><button className="v2-button" type="button" onClick={()=>navigate({name:"settings"})}>Настройки и диагностика</button></div>}
-    {!contextual&&<><LocalMediaShelf />
-    <PipelineSettingsPanel />
-    <ModuleSettingsPanel />
+    {!contextual&&<><ModuleSettingsPanel />
+    <details className="settings-disclosure"><summary>Расширенные параметры монтажа и рендера</summary><PipelineSettingsPanel/></details>
+    <details className="settings-disclosure"><summary>Локальные медиа</summary><LocalMediaShelf/></details>
     <button className="render-start" disabled>Запустить рендер</button>
     <p className="secondary">Запуск ещё не подключён. Автоматического переключения на другой узел нет.</p></>}
   </main>;

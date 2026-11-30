@@ -9,7 +9,7 @@ interface Props {
 
 export function ClipList({ groups, current, onPick }: Props) {
   return (
-    <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 4, minWidth: 160 }}>
+    <ul className="review-clip-list" style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 4, minWidth: 160 }}>
       {groups.map((g) => {
         const active = g.clip === current;
         const extra = g.variants.length - 1;

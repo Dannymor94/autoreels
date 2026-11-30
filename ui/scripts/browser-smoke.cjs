@@ -802,7 +802,7 @@ async function main() {
           await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
           console.log("PASS sequential synthetic batch, lost reply, same-ID retry, reload");
           const filterJobs=page.getByRole("group",{name:"Фильтр заданий"});
-          await filterJobs.getByRole("button",{name:/^Завершены/}).click();
+          await filterJobs.getByRole("button",{name:/^Готово/}).click();
           assert.equal(await page.locator(".job-row").count(),1);
           await page.getByText("Детали задания",{exact:true}).click();
           await page.getByText("Нет готового видео для скачивания.",{exact:true}).waitFor();
@@ -816,6 +816,7 @@ async function main() {
           assert.equal(await page.getByRole("radio",{name:/Мой компьютер/}).isChecked(),false);
           await page.getByRole("radio",{name:/На телефоне/}).check();
           await page.getByText("Подключённых исполнителей нет",{exact:true}).waitFor();
+          await page.getByText("Диагностика кодеков",{exact:true}).click();
           await page.getByRole("button",{name:"Проверить локальный H.264",exact:true}).click();
           const probe=page.getByTestId("local-codec-result");
           await probe.waitFor({timeout:12000});
@@ -918,6 +919,7 @@ async function main() {
           console.log("Native AAC encode/decode result: "+nativeResult);
           console.log("Local codec probe result (not mobile readiness): "+codecResult);
           assert.equal(await page.getByRole("button",{name:"Запустить рендер",exact:true}).isDisabled(),true);
+          await page.getByText("Расширенные параметры монтажа и рендера",{exact:true}).click();
           await page.getByLabel("Число роликов для пробной настройки").fill("7");
           await page.getByLabel("Профиль для пробной настройки").selectOption("hevc");
           const previewRequest=page.waitForRequest(req=>req.url().includes("/api/pipeline-settings?"));
@@ -951,6 +953,7 @@ async function main() {
           await page.getByRole("button",{name:"Сбросить пробные изменения",exact:true}).click();
           console.log("PASS local module presets save, reload, explicit off, preview and delete");
           console.log("PASS independent module draft preview and reset");
+          await page.getByText("Локальные медиа",{exact:true}).click();
           const shelf=page.getByRole("region",{name:"Локальная библиотека медиа"});
           const picker=shelf.getByLabel("Выбрать локальные файлы",{exact:true});
           const png={name:"local-fixture.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=","base64")};
@@ -970,10 +973,12 @@ async function main() {
             await picker.setInputFiles(png);
             await shelf.getByText("Выбрано файлов: 1",{exact:true}).waitFor();
             await page.reload();
+            await page.getByText("Локальные медиа",{exact:true}).click();
             await shelf.getByText("Выбрано файлов: 0",{exact:true}).waitFor();
             assert.deepEqual(requests,[],"local file selection must not write over HTTP");
           }finally{page.off("request",observe);}
           console.log("PASS local media selection, digest dedup, reject invalid header, remove, no upload, reload clears");
+          await captureV2(page,"390-settings");
           await layout(page,"390 render modes/settings");
           console.log("PASS read-only configured settings and typed override preview");
           await page.getByRole("button",{name:"Проекты",exact:true}).click();
@@ -997,6 +1002,7 @@ async function main() {
         if (width < 701) await project.tap(); else await project.click();
         await page.getByRole("button", {name: "Смотреть по порядку"}).waitFor();
         await layout(page, width + " grid");
+        if(width===390||width===1440)await captureV2(page,width+"-clip-grid");
         await page.getByRole("button", {name: "Список", exact: true}).click();
         await page.getByRole("button", {name: "Открыть r01", exact: true}).focus();
         await layout(page, width + " table");
@@ -1018,12 +1024,14 @@ async function main() {
           await page.locator('video.review-video[src^="/api/media/DEMO/r01?"]').waitFor();
           await page.locator('video.review-video[src^="/api/media/DEMO/r02?"]').waitFor({state:"detached"});
           console.log("PASS V2 previous/next clip and exact media identity");
+          await page.getByRole("button",{name:"Добавить комментарий",exact:true}).click();
           await page.getByLabel("Комментарий (необязательно)").fill("Синтетическая оценка");
           await page.getByRole("button", {name: "Оставить", exact: true}).click();
           await page.getByText("Сохранено: Оставить", {exact:true}).waitFor();
           await page.reload();
           await page.getByText("Сохранено: Оставить", {exact:true}).waitFor();
           assert.equal(await page.getByLabel("Комментарий (необязательно)").inputValue(), "Синтетическая оценка");
+          await captureV2(page,"390-review-compact");
           console.log("PASS review save and reload (mock API, synthetic video)");
           await page.getByRole("button",{name:"Сравнить варианты",exact:true}).click();
           await page.getByRole("button",{name:"Выбрать Б",exact:true}).waitFor();

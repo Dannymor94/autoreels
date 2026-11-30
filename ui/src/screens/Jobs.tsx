@@ -64,7 +64,7 @@ export function Jobs() {
     {enabled && <>
     <p className="secondary">Здесь отображается только тестовая очередь. Реальные файлы и результаты обработки не создаются.</p>
     <div className="jobs-filters" role="group" aria-label="Фильтр заданий">
-      {([["all","Все"],["active","В работе"],["done","Завершены"],["failed","Ошибки"]] as const).map(([v,label])=><button type="button" className="v2-button" key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label} <strong>{counts[v]}</strong></button>)}
+      {([["all","Все"],["active","В работе"],["done","Готово"],["failed","Ошибки"]] as const).map(([v,label])=><button type="button" className="v2-button" key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label} <strong>{counts[v]}</strong></button>)}
     </div>
     <button className="v2-button jobs-create-toggle" type="button" aria-expanded={showCreate} aria-controls="jobs-create" onClick={()=>setShowCreate(v=>!v)}>{showCreate?"Скрыть тестовые настройки":"Новое тестовое задание"}</button>
     <section id="jobs-create" hidden={!showCreate} className="pipeline-settings jobs-create">

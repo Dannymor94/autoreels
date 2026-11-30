@@ -18,6 +18,7 @@ interface Props {
 
 export function ReviewPanel({ stem, clip, variant, state, ready, position, onSaved, onRefresh }: Props) {
   const [comment, setComment] = useState(state.current?.comment ?? "");
+  const [commentOpen,setCommentOpen]=useState(!!state.current?.comment);
   const retry = useRef<ReviewInput | null>(null);
   const saving = useRef(false);
   const mutation = useMutation({
@@ -52,22 +53,24 @@ export function ReviewPanel({ stem, clip, variant, state, ready, position, onSav
         <span role="status">{state.current ? "Сохранено: " + LABELS[state.current.verdict] :
           state.history.length ? "Версия изменилась — нужна оценка" : "Не оценён"}</span>
       </div>
-      <p className="secondary">Оценка этой версии. Экспорт утверждается отдельно.</p>
-      <label htmlFor="review-comment">Комментарий (необязательно)</label>
-      <textarea id="review-comment" rows={2} maxLength={2000} value={comment}
-        disabled={mutation.isPending} onChange={(e) => setComment(e.target.value)}
-        placeholder="Что хорошо или что исправить?" />
+      <p className="secondary">Оценка версии, не разрешение на экспорт.</p>
       <div className="review-actions">
         {(["keep", "fix", "drop"] as const).map(v => (
-          <button type="button" key={v} aria-pressed={state.current?.verdict === v}
+          <button type="button" key={v} data-verdict={v} aria-pressed={state.current?.verdict === v}
             disabled={!ready || mutation.isPending} onClick={() => save(v)}>{LABELS[v]}</button>
         ))}
       </div>
-      <p className="secondary">При выборе оценки сохраняется текущая секунда видео.</p>
+      <button type="button" className="review-comment-toggle" aria-expanded={commentOpen} aria-controls="review-comment-area" onClick={()=>setCommentOpen(v=>!v)}>{commentOpen?"Скрыть комментарий":comment?"Показать комментарий":"Добавить комментарий"}</button>
+      <div id="review-comment-area" hidden={!commentOpen} className="review-comment-area">
+        <label htmlFor="review-comment">Комментарий (необязательно)</label>
+        <textarea id="review-comment" rows={2} maxLength={2000} value={comment} disabled={mutation.isPending} onChange={e=>setComment(e.target.value)} placeholder="Что хорошо или что исправить?"/>
+        <p className="secondary">Комментарий сохранится при выборе оценки.</p>
+      </div>
+      <p className="secondary">Сохраняется текущая позиция видео.</p>
       {!ready && <p className="secondary">Для оценки дождитесь загрузки видео.</p>}
       {mutation.isPending && <p role="status">Сохранение…</p>}
       {mutation.isError && <p role="alert">Оценка не сохранена. Если версия изменилась, обновите её и проверьте снова.</p>}
-      <button type="button" className="review-refresh" disabled={mutation.isPending} onClick={onRefresh}>Обновить версию</button>
+      <button type="button" className="review-refresh review-secondary-action" disabled={mutation.isPending} onClick={onRefresh}>Обновить версию</button>
       {(state.history.length > 0 || state.legacy.length > 0) && (
         <details>
           <summary>История оценок ({state.history.length + state.legacy.length})</summary>

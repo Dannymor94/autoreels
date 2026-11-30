@@ -9,12 +9,13 @@ interface Props {
 
 export function VariantTabs({ variants, current, onPick }: Props) {
   return (
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+    <div className="variant-tabs" role="group" aria-label="Варианты клипа" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
       {variants.map((v) => {
         const active = v === current;
         return (
           <button
             key={v || "main"}
+            aria-pressed={active}
             onClick={() => onPick(v)}
             style={{
               padding: "4px 12px", borderRadius: "var(--radius)", cursor: "pointer", fontSize: 13,
