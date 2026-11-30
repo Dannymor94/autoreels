@@ -260,6 +260,7 @@ async function main() {
             await page.getByRole("button",{name:"Новый проект",exact:true}).click();
             const wizard=page.getByRole("region",{name:"Создание проекта"});
             assert.equal(await page.locator(".project-list").count(),0,"wizard is a dedicated view");
+            assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false,"mobile wizard has no global navigation");
             await wizard.getByLabel("Выбрать видео",{exact:true}).setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
             await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
             await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
@@ -992,6 +993,7 @@ async function main() {
           await page.locator(".source-row").first().waitFor();
           console.log("PASS explicit render mode, no fake ready target or launch");
         }
+        if(width<=700){const filters=page.getByRole("button",{name:/^Фильтры/});if(await filters.getAttribute("aria-expanded")==="false")await filters.click();}
         await page.getByRole("button", {name: "L", exact: true}).click();
         await layout(page, width + " projects");
         if(width===1440){
