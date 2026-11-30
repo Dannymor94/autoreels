@@ -1,0 +1,5 @@
+# FUNC-05A — bounded native browser soundtrack export
+
+Reuse the saved revision, existing synthetic WAV assets and fixture MP4 muxer. On a silent synthetic source, selected background audio is hashed, decoded/resampled locally to 48 kHz mono, looped on output time with saved gain/fade. Ducking has no speech to operate on. Native AAC-LC only, strict timestamp/count/config/decoded energy checks. No silent or pre-encoded fallback; unsupported platforms return an explicit failure without a downloadable file. Existing video-only and fixed nine-packet AAC probe remain unchanged. Output duration difference is at most one AAC packet (21.34 ms); no general edit list, encoder priming correction, arbitrary source audio or real project export. Native platforms with other packet timing fail closed.
+
+Browser smoke exercises selection and either explicit unsupported/no-download or independent FFmpeg decode with track frequency and A/V duration. Unsupported CI is not evidence that native encoding works on a physical device. Mac/phone verification remains necessary; no user media, dependencies or network destination changes.

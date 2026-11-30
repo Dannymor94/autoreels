@@ -645,6 +645,35 @@ async function main() {
           });
           await cut.getByRole("button",{name:"Пауза",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".synthetic-cut audio")?.paused===true);
+          await tool("MP4-тест");
+          {
+            const region=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
+            await region.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
+            const result=region.getByText(/Тестовый MP4 сформирован\.|Нативный AAC-LC недоступен/);
+            await result.waitFor({timeout:30000});
+            if((await result.innerText()).includes("недоступен")){
+              assert.equal(await region.getByRole("link",{name:"Скачать MP4 этой ревизии",exact:true}).count(),0);
+              console.log("PASS soundtrack export: native AAC unsupported, no silent fallback");
+            }else{
+              const [download]=await Promise.all([page.waitForEvent("download"),region.getByRole("link",{name:"Скачать MP4 этой ревизии",exact:true}).click()]);
+              const fs=require("node:fs"),path=require("node:path"),exec=require("node:child_process").execFileSync;
+              const temp=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"arl-aac-"));
+              try{
+                const file=path.join(temp,"cut.mp4");await download.saveAs(file);
+                const info=JSON.parse(exec("ffprobe",["-v","error","-show_streams","-of","json",file],{encoding:"utf8"}));
+                const v=info.streams.find(s=>s.codec_type==="video"),a=info.streams.find(s=>s.codec_type==="audio");
+                assert.equal(info.streams.length,2);assert.equal(a.codec_name,"aac");assert.equal(Number(a.sample_rate),48000);
+                assert.ok(Math.abs(Number(a.duration)-Number(v.duration))<=0.022);
+                const pcm=exec("ffmpeg",["-v","error","-xerror","-i",file,"-map","0:a:0","-f","s16le","-"],{maxBuffer:1024*1024});
+                let energy=0,crossings=0,prev=0;
+                for(let i=0;i<pcm.length;i+=2){const n=pcm.readInt16LE(i);energy+=n*n;if((n<0&&prev>=0)||(n>=0&&prev<0))crossings++;prev=n;}
+                assert.ok(Math.sqrt(energy/(pcm.length/2))>3);
+                assert.ok(Math.abs(crossings*48000/pcm.length-250)<60);
+                console.log("PASS soundtrack export: decoded selected AAC and A/V duration");
+              }finally{fs.rmSync(temp,{recursive:true,force:true});}
+            }
+          }
+          await tool("Звук");
           await cut.getByRole("button",{name:"Отменить монтаж",exact:true}).click();
           await cut.getByText("Ревизия нарезки: 20",{exact:true}).waitFor();
           assert.equal(await cut.getByRole("combobox",{name:"Громкость фона",exact:true}).inputValue(),"20");

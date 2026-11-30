@@ -1,13 +1,14 @@
-/** Browser-only export of the existing isolated, silent three-second demo.
+/** Browser-only export of the existing isolated three-second demo.
  * No general source paths, upload, server process, or real project rendering. */
 import type {CutDemoView} from "./api/client";
 import {muxFixtureMp4} from "./fixtureMp4";
+import {fixtureSoundtrack,encodeFixtureSoundtrack,type SoundtrackPlan} from "./nativeAacProbe";
 import {captionPresentation,drawStyledCaption,CAPTION_W,CAPTION_H,type CaptionPresentation} from "./lib/captionStyle";
 
 const FPS=30,W=CAPTION_W,H=CAPTION_H,MAX_FRAMES=180;
 type Frame={source:number;text:string;window:number;time:number;dip:number};
 type Layer={x:number;y:number;w:number;h:number;start:number;end:number;kind:number;endX:number;endY:number;easing:number;scale:number};
-export type CutExportPlan={frames:Frame[];crop:[number,number,number,number];revision:number;sha:string;uid:string;duration:number;layers:Layer[];caption:CaptionPresentation|null};
+export type CutExportPlan={frames:Frame[];crop:[number,number,number,number];revision:number;sha:string;uid:string;duration:number;layers:Layer[];caption:CaptionPresentation|null;soundtrack:SoundtrackPlan|null};
 const finite=(n:number)=>Number.isFinite(n);
 const near=(a:number,b:number)=>Math.abs(a-b)<0.00001;
 const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
@@ -38,7 +39,7 @@ export function savedCutPlan(view:CutDemoView):CutExportPlan{
   if(matches.length!==1)throw Error("Неоднозначная ревизия.");
   const p=matches[0];
   if(JSON.stringify(p.removed)!==JSON.stringify(view.current_removed))throw Error("Нарезка изменилась.");
-  if(p.music?.length)throw Error("Для локального тестового экспорта сначала отключите звук.");
+  const soundtrack=fixtureSoundtrack(p.music,view.soundtracks);
   if(!finite(p.duration)||p.duration<=0||p.duration>6||!p.windows.length||p.windows.length>3)
     throw Error("Длительность вне тестового диапазона.");
   const crop=p.crop??[0,0,W,H];
@@ -72,7 +73,7 @@ export function savedCutPlan(view:CutDemoView):CutExportPlan{
     const dip=dipMs?Math.max(0,...p.windows.slice(0,-1).map(w=>1-Math.abs(t-w.output_end)/(dipMs/1000))):0;
     return {source,text:cue?.text??"",window,time:t,dip};
   });
-  return {frames,crop:[crop[0],crop[1],crop[2],crop[3]],revision:view.revision,sha:view.plan_sha256,uid:view.clip_uid,duration:count/FPS,layers,caption:captionPresentation(p.subtitle_style)};
+  return {frames,crop:[crop[0],crop[1],crop[2],crop[3]],revision:view.revision,sha:view.plan_sha256,uid:view.clip_uid,duration:count/FPS,layers,caption:captionPresentation(p.subtitle_style),soundtrack};
 }
 function waitVideo(video:HTMLVideoElement,event:string,signal:AbortSignal,action:()=>void):Promise<void>{
   return new Promise((resolve,reject)=>{
@@ -107,6 +108,8 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
   let encoder:VideoEncoder|undefined,decoder:VideoDecoder|undefined;
   let codecError=false;
   try{
+    live();
+    const audio=plan.soundtrack?await encodeFixtureSoundtrack(plan.soundtrack,plan.frames.length,controller.signal):undefined;
     live();
     const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas недоступен.");
     const config:VideoEncoderConfig={codec:"avc1.42001f",width:W,height:H,framerate:FPS,bitrate:250000,latencyMode:"realtime",avc:{format:"avc"}};
@@ -215,7 +218,7 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
     const raw=dc.description;
     const avcc=ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):new Uint8Array(raw);
     const data=chunks.map(c=>{const data=new Uint8Array(c.byteLength);c.copyTo(data);return {data,key:c.type==="key"};});
-    return new Blob([muxFixtureMp4(data,avcc)],{type:"video/mp4"});
+    return new Blob([muxFixtureMp4(data,avcc,audio)],{type:"video/mp4"});
   }finally{
     clearTimeout(timer);signal.removeEventListener("abort",abort);controller.abort();
     if(encoder&&encoder.state!=="closed")encoder.close();
