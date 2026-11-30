@@ -532,3 +532,48 @@ def test_fixture_batch_admission_and_partial_stop(tmp_path):
         assert blocked.blocked_job_id == "job1" and blocked.reason == "artifact_changed"
         assert calls == ["r01", "r02"]
         assert source.read_bytes() == source_before and plan.read_bytes() == plan_before
+
+
+def test_fixture_admission_durable_exact_intent_and_interrupted_publish(tmp_path, monkeypatch):
+    from autoreels.orchestr import ingest, render_targets
+    import os
+    for folder in ("inputs", "incoming"):
+        (tmp_path / folder).mkdir()
+    raw = b"synthetic durable source"
+    incoming = tmp_path / "incoming/fresh.mp4"
+    source = tmp_path / "inputs/fresh.mp4"
+    incoming.write_bytes(raw)
+    target = render_targets.RenderTarget(target_id="fixture1", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inv = render_targets.RenderInventory(schema_version=1, modes=[], targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="fresh", source_sha256=digest(raw), source_size=len(raw),
+                                 target_id="fixture1", target_kind="desktop", mode="auto")
+    binding = ingest.SourceBinding(intent=intent, adapter_version="fixture-v1")
+    def register(i=intent, inventory=inv):
+        return gateway.register_fixture_source(tmp_path, intent=i, inventory=inventory,
+            workspace_target_id="fixture1", verify=lambda p: p.read_bytes() == raw or pytest.fail("wrong bytes"))
+    source.write_bytes(raw)
+    with pytest.raises(ValueError, match="without binding"):
+        register()
+    source.unlink()
+    real_link = os.link
+    def interrupt(src, dst, **kw):
+        if Path(dst) == source:
+            raise OSError("simulated interruption after receipt")
+        return real_link(src, dst, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(os, "link", interrupt)
+        with pytest.raises(OSError, match="simulated interruption"):
+            register()
+    assert not source.exists()
+    assert ingest.verify_fixture_receipt(tmp_path, binding)
+    with pytest.raises(ValueError, match="binding conflict"):
+        register(intent.model_copy(update={"mode":"manual"}))
+    assert register() == binding and source.read_bytes() == raw
+    changed = target.model_copy(update={"adapter_version":"fixture-v2"})
+    with pytest.raises(ValueError, match="binding conflict"):
+        register(inventory=inv.model_copy(update={"targets":[changed]}))
+    assert register() == binding
+    assert incoming.read_bytes() == raw
+    assert list(source.parent.iterdir()) == [source]

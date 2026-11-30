@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {api,type RenderMode} from "../api/client";
+import {readyTargets,validRenderInventory} from "../lib/renderTargets";
 const modes=[
   {id:"auto",label:"Автомонтаж",detail:"Предложения коротких роликов из длинного видео."},
   {id:"manual",label:"Ручной монтаж",detail:"Самостоятельный выбор фрагментов."},
@@ -45,10 +46,8 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   const [targetKind,setTargetKind]=useState<TargetKind|"">("");
   const [targetId,setTargetId]=useState("");
   const inventory=useQuery({queryKey:["render-targets"],queryFn:api.renderTargets,enabled:step===2,retry:false});
-  const inventoryValid=!inventory.isError&&!inventory.isFetching&&inventory.data?.schema_version===1;
-  const matching=inventoryValid?inventory.data?.targets.filter(t=>t.kind===targetKind)??[]:[];
-  const available=matching.filter(t=>t.authorized&&t.availability==="ready"&&t.capabilities.includes("render")&&
-    matching.filter(other=>other.target_id===t.target_id).length===1);
+  const inventoryValid=!inventory.isError&&!inventory.isFetching&&validRenderInventory(inventory.data);
+  const available=inventoryValid?readyTargets(inventory.data,targetKind):[];
   const selected=available.find(t=>t.target_id===targetId);
   function chooseTarget(kind:TargetKind){setTargetKind(kind);setTargetId("");}
   return <section className="v2-panel" aria-label="Создание проекта">

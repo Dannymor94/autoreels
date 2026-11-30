@@ -7,6 +7,7 @@ import { MobileCodecProbe } from "../components/MobileCodecProbe";
 import { LocalMediaShelf } from "../components/LocalMediaShelf";
 import { SavedCutExport } from "../components/SavedCutExport";
 import { navigate, type Route } from "../lib/route";
+import {readyTargets,validRenderInventory} from "../lib/renderTargets";
 
 const descriptions = {
   desktop: { name: "Мой компьютер", detail: "Обработка на компьютере владельца, без обязательного сервера." },
@@ -26,12 +27,12 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     gcTime:0,refetchOnMount:"always"});
   const bound=!!ref&&cut.isSuccess&&!cut.isFetching&&cut.data.enabled&&cut.data.revision===ref.revision&&
     cut.data.plan_sha256===ref.sha&&cut.data.clip_uid===ref.uid;
-  const supported = data?.schema_version === 1 && Array.isArray(data.modes) && Array.isArray(data.targets);
+  const supported = validRenderInventory(data);
   const modes = supported ? data.modes.filter(m => Object.prototype.hasOwnProperty.call(descriptions, m.kind)) : [];
   const displayModes=contextual?[...modes].sort((a,b)=>Number(b.kind==="mobile")-Number(a.kind==="mobile")):modes;
   const selected = modes.find(m => m.kind === kind);
   const selectedPlan=bound?cut.data?.plans.find(p=>p.plan_sha256===ref?.sha):undefined;
-  const nodes = supported && selected ? data.targets.filter(t => t.kind === selected.kind) : [];
+  const nodes = supported && selected && !error && !isLoading ? readyTargets(data,selected.kind) : [];
   return <main className={"workspace export-setup"+(contextual?" contextual-export":"")}>
     <div className="workspace-heading"><div><h1>{settings?"Настройки":"Экспорт"}</h1>
       <p className="secondary">{contextual?"Сохранение выбранного монтажа":"Подготовка места исполнения"}</p></div></div>
@@ -65,7 +66,7 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     {selected && !contextual && <section className="target-detail">
       <h2>{descriptions[selected.kind].name}</h2>
       <p role="status">{nodes.length === 0 ? "Подключённых исполнителей нет" : "Зарегистрировано исполнителей: " + nodes.length}</p>
-      {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {t.authorized && t.availability === "ready" ? "Готовность подтверждена" : "Недоступен для запуска"}</p>)}
+      {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {data?.execution_enabled ? "Готовность подтверждена" : "Запуск отключён"}</p>)}
     </section>}
     {selected?.kind==="mobile"&&bound&&cut.data&&<SavedCutExport key={ref!.revision+":"+ref!.sha} view={cut.data} disabled={false} compact/>}
     {selected?.kind==="mobile"&&!contextual&&<details className="settings-disclosure"><summary>Диагностика кодеков</summary><MobileCodecProbe/></details>}
