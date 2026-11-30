@@ -642,3 +642,7 @@ body:has(.editor-focus) { overflow:hidden; }
 .caption-example{font-size:13px;font-weight:bold;background:#111;color:#fff;padding:1px 8px;border-radius:3px;}
 .caption-example-accent{color:#ffe000;font-size:15px;}
 .caption-example-minimal{background:transparent;color:var(--fg);font-weight:400;font-size:12px;}
+
+/* FUNC-04A: native browser-local source preview; no server or persistence. */
+.wizard-video{display:block;width:100%;max-height:40dvh;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:10px;}
+.wizard-source-name{overflow-wrap:anywhere;}
