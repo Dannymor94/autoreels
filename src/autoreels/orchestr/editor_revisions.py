@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from autoreels.core.models import Crop, GraphicLayer, LayerMotion, Manifest
 from .synthetic_soundtrack import soundtrack
+from .subtitle_edits import SubtitleCorrections
 from .synthetic_asset_catalog import VISUAL_ASSETS
 
 _VISUALS = dict(VISUAL_ASSETS)
@@ -153,6 +154,7 @@ class FixtureSelection(BaseModel):
     music: tuple[int, int, int, int] | None = None
     dip_ms: int | None = None
     graphic: tuple[int, ...] | None = None
+    corrections: SubtitleCorrections | None = None
 
     @property
     def selection_key(self) -> tuple[int, ...]:
@@ -194,6 +196,12 @@ class FixtureSelection(BaseModel):
         if self.graphic is not None:
             graphic_fields(self.graphic)
             key = (*key, -6, *self.graphic)
+        if self.corrections is not None:
+            indices = tuple(e.index for e in self.corrections.edits)
+            if not indices or indices != tuple(sorted(set(indices))) or len(indices)>3:
+                raise Conflict("noncanonical fixture correction set")
+            # Fixed-length disjoint suffix, including edits to currently omitted words.
+            key = (*key, -7, *hashlib.sha256(self.corrections.model_dump_json().encode("utf-8")).digest())
         return key
 
 
@@ -477,8 +485,16 @@ class Store:
             if len(history) != base.number or base.number >= max_revision:
                 raise Conflict("fixture history unavailable or full")
             undo, redo = self.fixture_stacks(history, _sha(initial))
-            if undo[-1][1] != base.plan_sha256:
+            if undo[-1][1] != base.plan_sha256 or choices.get(undo[-1][0]) != base.plan_bytes:
                 raise Conflict("fixture navigation does not match head")
+            previous = history[-1] if history else None
+            previous_corrections = previous.corrections if previous else None
+            if op.navigation is None and op.corrections != previous_corrections:
+                # A spelling edit is separate from temporal/visual changes.
+                # The adapter verifies its source anchor and canonical candidate.
+                prior_key = previous.model_copy(update={"corrections":None}).selection_key if previous else ()
+                if op.model_copy(update={"corrections":None}).selection_key != prior_key:
+                    raise Conflict("correction set cannot change during montage selection")
             target = (op.selection_key, op.candidate_plan_sha256)
             if op.navigation == "undo" and (len(undo) < 2 or undo[-2] != target):
                 raise Conflict("fixture undo target changed")

@@ -19,6 +19,7 @@ from autoreels.core.models import Crop, Manifest, Reel, SetupProfile, Word
 from autoreels.core.playback_timing import build_window_timing
 
 from . import sentence_edit, editor_revisions as revisions
+from .subtitle_edits import project_tokens, SubtitleEditError
 from .synthetic_editor import _path, _MAX_REVISION
 from .synthetic_soundtrack import TRACKS, soundtrack
 from .synthetic_asset_catalog import VISUAL_ASSETS
@@ -431,6 +432,61 @@ def _selection(fixture, op):
     base = next(p for p in plans if p.plan_sha256 == digest and p.crop is None)
     parent = _dipped(fixture, _scored(fixture, _framed(fixture, base, op.crop), op.music), op.dip_ms)
     return _graphic(fixture, parent, op.graphic)
+
+
+def _materialize_revision(fixture, op):
+    """Trusted internal candidate adapter; no new API command yet.
+
+    A correction set is part of the selection identity, even when its word
+    is absent from the current clip. Materialize only the requested set, not
+    the Cartesian product of edits and montage settings.
+    """
+    base_op = op.model_copy(update={"corrections":None})
+    preview = _selection(fixture, base_op)
+    choices = fixture[3]
+    raw = choices[base_op.selection_key]
+    if op.corrections is None:
+        return raw
+    words, sentences, smap = _fixture_speech()
+    order = tuple(preview.order)
+    # The fixture's original temporal candidates are generated only by the
+    # trusted simple-body planner and its bounded trim/rate transformations.
+    # Get source provenance from that same planner, not displayed cue times.
+    plan = build_manual_plan(words=words, sentences=sentences, smap=smap,
+                             play=order, params=ManualPlanParams(),
+                             source_duration=fixture[0])
+    if plan.errors:
+        raise revisions.Conflict("fixture subtitle provenance unavailable")
+    manifest = Manifest.model_validate_json(raw)
+    reel = manifest.reels[0]
+    try:
+        cues = project_tokens(reel.subtitles, source_keys=plan._subtitle_source_keys,
+                              words=words, sentences=sentences, play=order,
+                              corrections=op.corrections)
+    except SubtitleEditError as exc:
+        raise revisions.Conflict(str(exc)) from exc
+    corrected = manifest.model_copy(update={"reels":[reel.model_copy(update={"subtitles":cues})]})
+    raw = corrected.model_dump_json().encode("utf-8")
+    Manifest.model_validate_json(raw).reels[0].check_segments()
+    choices[op.selection_key] = raw
+    return raw
+
+
+def select_revision_internal(store, op):
+    """Commit trusted mixed synthetic history, without exposing it in the UI.
+
+    Rebuild the previous and requested exact choices on every call; never
+    trust client-supplied bytes or keep a second mutable correction head.
+    """
+    if op.project_id != _PROJECT:
+        raise revisions.Conflict("unsupported fixture project")
+    fixture = _fixture()
+    _initial(store, fixture[3])
+    history = store.selection_history(_PROJECT)
+    if history:
+        _materialize_revision(fixture, history[-1])
+    _materialize_revision(fixture, op)
+    return store.select_fixture(op, choices=fixture[3], max_revision=_MAX_REVISION)
 
 
 def _initial(store, choices):
