@@ -328,3 +328,85 @@ with staged_executor.fixture_lock(root):
     assert partial.read_bytes() == b"partial-output"
     assert source.read_bytes() == b"synthetic-source"
     assert plan.is_file()
+
+
+def test_bind_staged_source_exact_identity_no_writes(tmp_path, monkeypatch):
+    from autoreels.orchestr import ingest, render_targets
+
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    source = folder / "fresh.mp4"
+    raw = b"synthetic-source-identity"
+    source.write_bytes(raw)
+    target = render_targets.RenderTarget(target_id="mac1", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="fresh", source_sha256=digest(raw),
+        source_size=len(raw), target_id="mac1", target_kind="desktop", mode="manual")
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    original_read = Path.read_bytes
+
+    def no_whole_file(self):
+        if self.suffix == ".mp4":
+            pytest.fail("whole-file media read")
+        return original_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", no_whole_file)
+
+    def bind(i=intent, inv=inventory, workspace="mac1"):
+        return gateway.bind_staged_source(tmp_path, intent=i, inventory=inv,
+                                          workspace_target_id=workspace)
+
+    result = bind()
+    assert result.intent == intent and result.source_name == "fresh.mp4"
+    assert result.adapter_version == "fixture-v1" and bind() == result
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+    for bad in (
+        inventory.model_copy(update={"execution_enabled":False}),
+        inventory.model_copy(update={"targets":[]}),
+        inventory.model_copy(update={"targets":[target,target]}),
+        inventory.model_copy(update={"targets":[target.model_copy(update={"authorized":False})]}),
+        inventory.model_copy(update={"targets":[target.model_copy(update={"availability":"unverified"})]}),
+    ):
+        with pytest.raises(ValueError):
+            bind(inv=bad)
+    with pytest.raises(ValueError, match="workspace mismatch"):
+        bind(workspace="other")
+    with pytest.raises(ValueError, match="target unavailable"):
+        bind(i=intent.model_copy(update={"target_kind":"remote"}))
+    with pytest.raises(ValueError, match="source bytes mismatch"):
+        bind(i=intent.model_copy(update={"source_size":len(raw)+1}))
+    source.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="source bytes mismatch"):
+        bind()
+    source.write_bytes(raw)
+    archive = tmp_path / "inputs-archive"
+    archive.mkdir()
+    (archive / source.name).write_bytes(raw)
+    with pytest.raises(ValueError, match="already used or ambiguous"):
+        bind()
+
+
+def test_source_intent_rejects_paths_and_mobile_adapter(tmp_path):
+    from pydantic import ValidationError
+    from autoreels.orchestr import ingest, render_targets
+
+    args = dict(stem="fresh", source_sha256="a"*64, source_size=1,
+        target_id="phone1", target_kind="mobile", mode="auto")
+    with pytest.raises(ValidationError):
+        ingest.SourceIntent(**{**args, "stem":"../source"})
+    with pytest.raises(ValidationError):
+        ingest.SourceIntent(**{**args, "source_size":True})
+    with pytest.raises(ValidationError):
+        ingest.SourceIntent(**{**args, "source_sha256":"a"*32})
+    intent = ingest.SourceIntent(**args)
+    target = render_targets.RenderTarget(target_id="phone1", kind="mobile",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    with pytest.raises(ValueError, match="mobile staging adapter unavailable"):
+        gateway.bind_staged_source(tmp_path, intent=intent, inventory=inventory,
+                                   workspace_target_id="phone1")

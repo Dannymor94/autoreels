@@ -293,6 +293,13 @@ async function main() {
             await captureV2(page,"390-wizard-mode");
             await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
             await wizard.getByText("Локальный черновик",{exact:true}).waitFor();
+            for(const name of ["Mac / ПК","Доверенный сервер","Телефон"]){
+              const choice=wizard.getByRole("radio",{name:new RegExp(name)});
+              await choice.check();
+              await wizard.getByText("Нет подтверждённых исполнителей этого типа.",{exact:true}).waitFor();
+              assert.equal(await choice.isChecked(),true);
+              assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
+            }
             await captureV2(page,"390-wizard-draft");
             assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
             await wizard.getByRole("button",{name:"Закрыть черновик",exact:true}).click();

@@ -258,6 +258,39 @@ def _staged_file_identity(root, path):
         raise ValueError("staged file unavailable or changed") from exc
 
 
+def bind_staged_source(root, *, intent, inventory, workspace_target_id):
+    """Prepare an immutable reference to a new source in an isolated workspace.
+
+    Trusted internal caller owns staging and supplies verified inventory and
+    expected bytes. No HTTP, transfer, writes, process start or codec probing.
+    Desktop/remote FFmpeg adapter only; mobile requires its own evidence.
+    Recheck the binding and acquire the existing process lock before execution.
+    """
+    from pathlib import Path
+    from . import catalog, ingest
+    from .pathguard import safe_path
+
+    intent = ingest.SourceIntent.model_validate_json(intent.model_dump_json())
+    target = ingest.require_target(intent, inventory, workspace_target_id)
+    if target.kind not in ("desktop", "remote"):
+        raise ValueError("mobile staging adapter unavailable")
+    root = Path(root)
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        raise ValueError("explicit isolated root required")
+    source = root / "inputs" / (intent.stem + ".mp4")
+    if not safe_path(root, source) or not source.is_file():
+        raise ValueError("source unavailable")
+    # Catalog is the existing authority for new/unprocessed legacy locators.
+    # Do not silently attach an incoming file to a previously used stem.
+    rows = [r for r in catalog.list_projects(root, []) if r["stem"] == intent.stem]
+    if len(rows) != 1 or rows[0]["status"] != "unprocessed":
+        raise ValueError("source locator already used or ambiguous")
+    sha, signature = _staged_file_identity(root, source)
+    if sha != intent.source_sha256 or signature[2] != intent.source_size:
+        raise ValueError("source bytes mismatch")
+    return ingest.SourceBinding(intent=intent, adapter_version=target.adapter_version)
+
+
 def render_staged_clip(root, *, stem, clip, gate, plan_sha256, run_render):
     """UI-204A: one staged H.264 clip through the existing render entry point.
 
