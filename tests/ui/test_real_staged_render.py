@@ -72,14 +72,31 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
 
     # Moving upper half (freeze detection has a real signal); solid black lower
     # half makes a burned subtitle independently detectable as bright pixels.
-    source = tmp_path / "inputs" / "DEMO.mp4"
+    from autoreels.orchestr import ingest, pipeline_gateway, render_targets
+    (tmp_path / "incoming").mkdir()
+    incoming = tmp_path / "incoming" / "DEMO.mp4"
     run("-hide_banner", "-loglevel", "error", "-nostdin",
         "-f", "lavfi", "-i", "testsrc2=size=640x240:rate=30:duration=4",
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
         "-vf", "pad=640:480:0:0:black", "-c:v", "libx264", "-threads", "2",
         "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
-        "-ar", "48000", "-t", "4", "-movflags", "+faststart", source)
-    source_sha = sha(source)
+        "-ar", "48000", "-t", "4", "-movflags", "+faststart", incoming)
+    source_sha = sha(incoming)
+    target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="DEMO", source_sha256=source_sha,
+        source_size=incoming.stat().st_size, target_id="ci-desktop",
+        target_kind="desktop", mode="manual")
+    def verify_source(path):
+        run("-v", "error", "-xerror", "-nostdin", "-i", path,
+            "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+    binding = pipeline_gateway.register_fixture_source(tmp_path, intent=intent,
+        inventory=inventory, workspace_target_id="ci-desktop", verify=verify_source)
+    source = tmp_path / "inputs" / binding.source_name
+    assert source.is_file() and sha(source) == sha(incoming) == source_sha
     manifest = Manifest(
         source=source.name, source_sha256=source_sha,
         duration_preset="shorts", run_key="synthetic",
