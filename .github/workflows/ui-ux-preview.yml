@@ -1,0 +1,48 @@
+name: autoreels-ux-preview
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ui-ux-preview.yml'
+      - 'ui/scripts/ux-preview-server.cjs'
+      - 'ui/scripts/ux-preview-capture.cjs'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: npm ci && npm run build
+      - run: npm install --prefix "$RUNNER_TEMP/arl-browser" --no-audit --no-fund --save-exact playwright@1.55.0
+      - name: Package exact frontend and isolated synthetic API
+        run: |
+          mkdir -p "$RUNNER_TEMP/autoreels-ux"
+          cp -r dist "$RUNNER_TEMP/autoreels-ux/dist"
+          cp scripts/browser-smoke.cjs "$RUNNER_TEMP/autoreels-ux/"
+          cp scripts/ux-preview-server.cjs "$RUNNER_TEMP/autoreels-ux/demo-server.cjs"
+          cp scripts/ux-preview-readme.md "$RUNNER_TEMP/autoreels-ux/README.md"
+      - name: Capture actual screens from portable demo
+        env:
+          ARL_PLAYWRIGHT: ${{ runner.temp }}/arl-browser/node_modules/playwright
+        run: |
+          node "$RUNNER_TEMP/autoreels-ux/demo-server.cjs" > "$RUNNER_TEMP/arl-ux.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:4178/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4178/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: external.example' http://127.0.0.1:4178/api/health)" = 403
+          node scripts/ux-preview-capture.cjs "$RUNNER_TEMP/autoreels-ux/screenshots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoreels-ui-v2-demo
+          path: ${{ runner.temp }}/autoreels-ux
+          retention-days: 14
+          if-no-files-found: error
