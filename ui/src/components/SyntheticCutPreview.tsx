@@ -189,7 +189,7 @@ export function SyntheticCutPreview() {
       ...(next.crop?{crop:next.crop}:{}),
       ...(next.music?{music:next.music}:{}),
       ...(next.dip_ms?{dip_ms:next.dip_ms}:{}),
-      ...(next.graphic?{graphic:next.graphic}:{})});
+      ...(next.graphic?{graphic:next.graphic}:{}),subtitle_tokens:next.subtitle_tokens});
   }
 
   useEffect(()=>{
@@ -261,7 +261,7 @@ export function SyntheticCutPreview() {
   const frameIndex=frameCodes.findIndex(c=>equal(c,plan.crop??[]));
   const [cx,cy,cw,ch]=plan.crop??[0,0,96,160];
   // Replay the server-validated immutable history; navigation is itself a CAS.
-  const undo:Selection[]=[{revision:0,removed:[],candidate_plan_sha256:baseline.plan_sha256}];
+  const undo:Selection[]=[{revision:0,removed:[],candidate_plan_sha256:q.data.initial_plan_sha256??baseline.plan_sha256}];
   const redo:Selection[]=[];
   for(const h of [...q.data.history].reverse()){
     if(h.navigation==="undo"){if(undo.length>1)redo.push(undo.pop()!);}
@@ -274,7 +274,7 @@ export function SyntheticCutPreview() {
     if(!state||!target||locked||pending.current||guard.current)return;
     void send({op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
       clip_uid:state.clip_uid,candidate_plan_sha256:target.candidate_plan_sha256,
-      removed:target.removed,order:target.order,trim:target.trim,rates:target.rates,crop:target.crop,music:target.music,dip_ms:target.dip_ms,graphic:target.graphic,navigation:kind});
+      removed:target.removed,order:target.order,trim:target.trim,rates:target.rates,crop:target.crop,music:target.music,dip_ms:target.dip_ms,graphic:target.graphic,subtitle_tokens:target.subtitle_tokens,navigation:kind});
   }
   const tracks=q.data.plans.filter(p=>sameDip(p,plan)&&equal(p.removed,removed)&&equal(p.order,plan.order)&&
     equal(p.trim??[],plan.trim??[])&&equal(p.rates??[],plan.rates??[])&&equal(p.crop??[],plan.crop??[]));

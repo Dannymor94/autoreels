@@ -495,6 +495,11 @@ class Store:
                 prior_key = previous.model_copy(update={"corrections":None}).selection_key if previous else ()
                 if op.model_copy(update={"corrections":None}).selection_key != prior_key:
                     raise Conflict("correction set cannot change during montage selection")
+                before={e.index:e.replacement for e in previous_corrections.edits} if previous_corrections else {}
+                after={e.index:e.replacement for e in op.corrections.edits} if op.corrections else {}
+                changed=[i for i in before.keys() | after.keys() if before.get(i)!=after.get(i)]
+                if len(changed)!=1 or changed[0]+1 in op.removed:
+                    raise Conflict("one retained subtitle anchor required")
             target = (op.selection_key, op.candidate_plan_sha256)
             if op.navigation == "undo" and (len(undo) < 2 or undo[-2] != target):
                 raise Conflict("fixture undo target changed")
