@@ -38,11 +38,11 @@ export function Overview({ stem, onBack, onOpen }: Props) {
 
   return (
     <main className="workspace">
-      <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 16, flexWrap: "wrap" }}>
+      <div className="overview-heading" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <button onClick={onBack} style={{ cursor: "pointer", background: "none", border: "none", color: "var(--accent)" }}>
           {L.backToSources}
         </button>
-        <h2>{displayName ?? stem}</h2>
+        <div className="overview-name"><h2 title={displayName??stem}>{displayName ?? stem}</h2>{(displayName??stem).length>60&&<details><summary>Полное название</summary><p>{displayName??stem}</p></details>}</div>
         {displayName && <span style={{ color: "var(--fg2)", fontSize: 12 }}>{L.folder(stem)}</span>}
         {groups.length > 0 && <span style={{ color: "var(--fg2)" }}>{L.overviewSummary(groups.length, variantCount)}</span>}
         <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

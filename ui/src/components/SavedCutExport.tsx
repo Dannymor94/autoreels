@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {api,type CutDemoView} from "../api/client";
 import {abortable,savedCutPlan,renderSavedCut,type CutExportPlan} from "../savedCutExport";
 
-export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolean}){
+export function SavedCutExport({view,disabled,compact=false}:{view:CutDemoView;disabled:boolean;compact?:boolean}){
   let plan:CutExportPlan|undefined,reason="";
   try{plan=savedCutPlan(view);}catch(e){reason=e instanceof Error?e.message:"План недоступен.";}
   const [busy,setBusy]=useState(false),[done,setDone]=useState(0),[message,setMessage]=useState("");
@@ -26,14 +26,14 @@ export function SavedCutExport({view,disabled}:{view:CutDemoView;disabled:boolea
     finally{clearTimeout(timer);current.current=null;if(alive.current)setBusy(false);}
   }
   return <section className="saved-cut-export" aria-label="Экспорт сохранённой тестовой нарезки">
-    <h3>Локальный экспорт тестовой нарезки</h3>
-    <p className="secondary">Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</p>
+    <h3>{compact?"Сохранить видео":"Локальный экспорт тестовой нарезки"}</h3>
+    <p className="secondary">{compact?"Только встроенные материалы, без звука. Переходы и слои включены.":<>Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</>}</p>
     {reason&&<p role="status">{reason}</p>}
     {disabled&&<p className="secondary">Сначала завершите или отмените несохранённые правки.</p>}
-    <button className="v2-primary" type="button" disabled={busy||disabled||!plan} onClick={()=>void run()}>Сформировать MP4 этой ревизии</button>
+    <button className={url&&file?"v2-button":"v2-primary"} type="button" aria-label="Сформировать MP4 этой ревизии" disabled={busy||disabled||!plan} onClick={()=>void run()}>{url&&file?"Сформировать заново":compact?"Сформировать MP4":"Сформировать MP4 этой ревизии"}</button>
     {busy&&<><progress max={plan?.frames.length??1} value={done} aria-label="Кадры локального экспорта"/>
       <button type="button" onClick={()=>{current.current?.abort();setMessage("Экспорт отменяется…");}}>Отменить локальный экспорт</button></>}
     {message&&<p role="status">{message}</p>}
-    {url&&file&&plan&&!disabled&&<p><a className="v2-primary export-download" href={url} download={"autoreels-test-r"+plan.revision+"-"+plan.sha.slice(0,8)+".mp4"}>Скачать MP4 этой ревизии</a> · {plan.duration.toFixed(2)} с</p>}
+    {url&&file&&plan&&!disabled&&<p><a className="v2-primary export-download" aria-label="Скачать MP4 этой ревизии" href={url} download={"autoreels-test-r"+plan.revision+"-"+plan.sha.slice(0,8)+".mp4"}>{compact?"Скачать MP4":"Скачать MP4 этой ревизии"}</a> · {plan.duration.toFixed(2)} с</p>}
   </section>;
 }

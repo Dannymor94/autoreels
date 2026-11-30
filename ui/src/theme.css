@@ -475,3 +475,50 @@ body:has(.editor-focus) { overflow:hidden; }
 .media-catalog>article{display:grid;gap:6px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere;}
 .media-catalog>article>img,.media-catalog>article>video{border-radius:6px;object-fit:contain;background:#101116;}
 @media(max-width:700px){.media-catalog{grid-template-columns:minmax(0,1fr);}.editor-layer-card button{min-height:44px;}}
+
+/* UI V2.1 / screenshot review: hierarchy, compact command bar and disjoint mobile panes. */
+.project-name-text,.overview-name h2 {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.35;}
+.overview-name {min-width:0;max-width:100%;flex:1 1 320px;}
+.overview-name summary {color:var(--fg2);font-size:12px;cursor:pointer;min-height:44px;padding-block:10px;}
+.overview-name details p {overflow-wrap:anywhere;}
+.editor-command-meta {flex:1 1 auto;min-width:0;}
+.editor-demo-label {font-size:11px;font-weight:500;color:var(--fg2);border:1px solid var(--border);border-radius:5px;padding:2px 4px;vertical-align:middle;}
+.editor-command-meta .secondary {font-size:12px;}
+.editor-shell .editor-icon-button {display:grid;place-items:center;min-height:44px;width:44px;padding:0;flex-shrink:0;}
+.editor-command-actions {gap:4px;display:flex;margin-left:0;}
+.editor-shell .editor-export {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;}
+.demo-workspace {width:100%;max-width:1280px;}
+.editor-preview-stage .synthetic-preview {width:min(100%,240px);}
+.editor-focus .editor-workbench {min-width:0;align-items:stretch;}
+.editor-focus .editor-sheet-toggle {display:block;}
+.contextual-export .export-back {border:0;background:transparent;color:var(--accent);text-align:left;padding:4px 0;}
+.contextual-export .target-option {min-height:54px;padding:10px;}
+.contextual-export .export-quality {gap:7px;}
+.contextual-export .saved-cut-export .v2-button {background:var(--bg2);color:var(--fg);border-color:var(--border);}
+@media (max-width:700px){
+ .overview-name {flex-basis:100%;}.overview-name h2 {font-size:20px;}
+ .editor-shell .editor-command-bar,.editor-focus .editor-command-bar {display:grid;grid-template-columns:minmax(0,1fr) 44px auto;gap:5px;align-items:center;}
+ .editor-command-meta {grid-column:1;grid-row:1;}.editor-command-meta h2 {font-size:16px;}
+ .editor-demo-note {display:none;}
+ .editor-shell .editor-focus-toggle {grid-column:2;grid-row:1;max-width:none;}
+ .editor-shell .editor-command-actions {grid-column:1;grid-row:2;display:flex;gap:4px;}
+ .editor-shell .editor-command-bar .editor-export {grid-column:3;grid-row:1 / span 2;width:auto;max-width:none;font-size:13px;padding:6px 9px;}
+ .editor-focus .editor-command-actions button {flex:0 0 44px;}
+ .editor-stage {grid-template-columns:minmax(0,48%) minmax(0,1fr);}
+ .editor-preview-stage .synthetic-preview {width:min(100%,165px);}
+ .editor-shell.editor-focus {overflow:hidden;}
+ .editor-focus .editor-workbench {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;align-items:stretch;flex:1 1 0;min-height:0;}
+ .editor-focus .editor-stage {position:static;overflow-y:auto;overscroll-behavior:contain;min-height:0;align-content:start;grid-template-columns:minmax(0,48%) minmax(0,1fr);}
+ .editor-focus .editor-stage .editor-preview-stage .synthetic-preview {width:min(100%,165px);}
+ .editor-focus .editor-workbench[data-sheet-open="true"] .editor-preview-stage .synthetic-preview {width:min(100%,112px);}
+ .editor-focus .editor-inspector {position:static;min-width:0;width:100%;margin-top:0;box-shadow:none;padding-top:5px;border-top:1px solid var(--border);}
+ .editor-focus .editor-tool-content {max-height:min(28dvh,240px);}
+ .editor-focus .editor-tool-tabs {grid-template-columns:repeat(4,minmax(0,1fr));}
+ .editor-focus .editor-tool-tabs button {min-width:0;}
+ .editor-focus .editor-sheet-toggle {font-size:11px;}
+ .contextual-export {gap:9px;}.contextual-export .pipeline-settings,.contextual-export .v2-panel,.contextual-export .saved-cut-export {padding:10px;gap:6px;}
+}
+@media (max-width:700px) and (max-height:650px){
+ .editor-focus .editor-stage .editor-preview-stage .synthetic-preview {width:min(100%,100px);}
+ .editor-focus .editor-tool-content {max-height:24dvh;}
+}

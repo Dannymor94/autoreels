@@ -85,10 +85,11 @@ export function SourceRow({ source: s, thumbH, onOpen }: Props) {
         ) : (
           <button
             disabled={!s.can_review}
+            title={s.display_name??s.stem}
             onClick={onOpen}
             style={{ textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--fg)", fontSize: 16 }}
           >
-            {s.display_name ?? s.stem}
+            <span className="project-name-text">{s.display_name ?? s.stem}</span>
           </button>
         )}
         <span className="project-status" data-status={s.status}>{STATUS_LABELS[s.status]}</span>

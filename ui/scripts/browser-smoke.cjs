@@ -240,6 +240,8 @@ async function main() {
           const theme=page.getByLabel("Тема оформления");
           await theme.selectOption("light");assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
           await captureV2(page,"390-projects-light");
+          const titleBox=await page.locator(".project-name-text").first().evaluate(e=>({h:e.clientHeight,scroll:e.scrollHeight,line:parseFloat(getComputedStyle(e).lineHeight)}));
+          assert.ok(titleBox.h<=titleBox.line*2+2&&titleBox.scroll>titleBox.h,"long project name visually clamped, full text retained");
           await page.reload();await page.locator(".source-row").first().waitFor();assert.equal(await theme.inputValue(),"light");
           await theme.selectOption("system");assert.equal(await page.locator("html").getAttribute("data-theme"),null);
           await theme.selectOption("dark");
@@ -325,6 +327,8 @@ async function main() {
           const focusToggle=cut.getByRole("button",{name:"На весь экран",exact:true});
           await focusToggle.click();
           await cut.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
+          const nonOverlap=async()=>{const stage=await cut.locator(".editor-stage").boundingBox(),inspector=await cut.locator(".editor-inspector").boundingBox();assert.ok(stage&&inspector&&stage.y+stage.height<=inspector.y+1,"stage and tools must not overlap");assert.ok(Math.abs(stage.width-inspector.width)<2,"full-width mobile panes");};
+          await nonOverlap();
           assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false);
           assert.equal(await cut.locator("#editor-sheet").isVisible(),false);
           const gesture=timeline.getByRole("region",{name:"Дорожки выходного времени"});
@@ -341,6 +345,8 @@ async function main() {
           await timeline.getByRole("button",{name:"Уменьшить масштаб таймлайна",exact:true}).click();
           await tool("Кадр");
           assert.equal(await cut.locator("#editor-sheet").isVisible(),true);
+          await nonOverlap();
+          if(process.env.ARL_V2_SCREENSHOTS)await page.screenshot({path:require("node:path").join(process.env.ARL_V2_SCREENSHOTS,"390-editor-focus-tools.png"),animations:"disabled"});
           await cut.getByRole("button",{name:"Свернуть инструменты",exact:true}).click();
           assert.equal(await cut.locator("#editor-sheet").isVisible(),false);
           if(process.env.ARL_V2_SCREENSHOTS)await page.screenshot({path:require("node:path").join(process.env.ARL_V2_SCREENSHOTS,"390-editor-focus.png"),animations:"disabled"});

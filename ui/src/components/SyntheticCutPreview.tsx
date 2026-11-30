@@ -7,6 +7,7 @@ import { LocalMediaShelf } from "./LocalMediaShelf";
 import { LocalImageOverlay } from "./LocalImageOverlay";
 import { SavedCutExport } from "./SavedCutExport";
 import { EditorTimeline,type TimelineTrack } from "./EditorTimeline";
+import {UiIcon} from "./UiIcon";
 import {persist,type EditorTool,type EditingMode} from "../lib/persist";
 import {outputTextSpans} from "../lib/outputTextSpans";
 import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
@@ -348,16 +349,16 @@ export function SyntheticCutPreview() {
   const proposalKey=(o:typeof q.data.insert_options[number])=>o.sentence+":"+o.asset_number+":"+o.start_ms+":"+o.end_ms;
   const proposals=q.data.insert_options.filter(o=>!dismissed.includes(proposalKey(o)));
   return <section className={"pipeline-settings synthetic-cut editor-shell"+(focusMode?" editor-focus":"")} style={focusMode&&viewportHeight?{height:viewportHeight}:undefined} aria-label="Демонстрационная нарезка предложений">
-    <div className="editor-command-bar"><div><h2>Монтаж видео</h2>
-    <p className="secondary">Демо · встроенный исходник без речи.</p>
+    <div className="editor-command-bar"><div className="editor-command-meta"><h2>Монтаж <span className="editor-demo-label">Демо</span></h2>
+    <p className="secondary editor-demo-note">Встроенный исходник без речи.</p>
     <p className="secondary">Ревизия нарезки: {q.data.revision}</p></div>
-    <button ref={focusButton} type="button" className="editor-focus-toggle" aria-pressed={focusMode} onClick={toggleFocus}>{focusMode?"Выйти из полноэкранного режима":"На весь экран"}</button>
+    <button ref={focusButton} type="button" className="editor-focus-toggle editor-icon-button" aria-label={focusMode?"Выйти из полноэкранного режима":"На весь экран"} title={focusMode?"Выйти из полноэкранного режима":"На весь экран"} aria-pressed={focusMode} onClick={toggleFocus}><UiIcon name={focusMode?"minimize":"maximize"}/></button>
     <div className="editor-command-actions synthetic-word-list">
-      <button disabled={locked||undo.length<2} onClick={()=>navigate("undo")}>Отменить монтаж</button>
-      <button disabled={locked||!redo.length} onClick={()=>navigate("redo")}>Повторить монтаж</button>
+      <button type="button" className="editor-icon-button" aria-label="Отменить монтаж" title="Отменить монтаж" disabled={locked||undo.length<2} onClick={()=>navigate("undo")}><UiIcon name="undo"/></button>
+      <button type="button" className="editor-icon-button" aria-label="Повторить монтаж" title="Повторить монтаж" disabled={locked||!redo.length} onClick={()=>navigate("redo")}><UiIcon name="redo"/></button>
     </div>
-        <button className="v2-primary editor-export" type="button" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
-      onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}>Перейти к настройкам экспорта</button>
+        <button className="v2-primary editor-export" type="button" aria-label="Перейти к настройкам экспорта" disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft}
+      onClick={()=>goToRoute({name:"export",cut:{revision:q.data!.revision,sha:plan.plan_sha256,uid:q.data!.clip_uid}})}><UiIcon name="upload"/>Экспорт</button>
 
     </div>
     <p className="editor-save-state secondary" role="status">{writeError?"Сохранение не подтверждено":busy||previewBusy?"Сохранение…":q.isError?"Ревизия недоступна":q.isFetching?"Проверяем ревизию…":draft||graphicDraft||localDraft?"Есть несохранённый черновик":"Монтаж сохранён"}</p>
@@ -377,7 +378,7 @@ export function SyntheticCutPreview() {
       <button type="button" className="editor-text-toggle" aria-pressed={textOpen} aria-controls="editor-text-panel" onClick={()=>{setTextOpen(v=>!v);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}}>Работа с текстом</button>
       <p className="secondary">{mode==="auto"?"Предложения можно принять вручную. Ничего не применяется само.":"Все ручные инструменты доступны; предложения скрыты."}</p>
     </div>
-    <div className="editor-workbench">
+    <div className="editor-workbench" data-sheet-open={sheetOpen}>
       <div className="editor-stage">
         <div className="editor-preview-stage">
     <div className="synthetic-preview framing-preview">
@@ -434,8 +435,8 @@ export function SyntheticCutPreview() {
         <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
           {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Экспорт"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
             onClick={()=>openTool(id)}>{label}</button>)}
+          <button type="button" className="editor-sheet-toggle" aria-label={sheetOpen?"Свернуть инструменты":"Развернуть инструменты"} aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть":"Открыть"}</button>
         </div>
-        <button type="button" className="editor-sheet-toggle" aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть инструменты":"Развернуть инструменты"}</button>
         <div ref={sheetContent} id="editor-sheet" className="editor-tool-content" hidden={focusMode&&!sheetOpen}>
           <section id="editor-text-panel" className="editor-text-panel" hidden={!textOpen} aria-label="Текст текущей нарезки">
             <div className="v2-inline"><h3>Текст текущей нарезки</h3><span className="secondary">Ревизия {q.data.revision}</span></div>
