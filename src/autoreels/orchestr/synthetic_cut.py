@@ -20,6 +20,7 @@ from autoreels.core.playback_timing import build_window_timing
 
 from . import sentence_edit, editor_revisions as revisions
 from .subtitle_edits import project_tokens, SubtitleEditError, SubtitleCorrections, SourceWordCorrection, transcript_digest
+from autoreels.core.models import SubtitleStyle
 from .synthetic_editor import _path, _MAX_REVISION
 from .synthetic_soundtrack import TRACKS, soundtrack
 from .synthetic_asset_catalog import VISUAL_ASSETS
@@ -56,6 +57,7 @@ class CutPreview(BaseModel):
     dip_ms: int | None = None
     graphic: list[int] | None = None
     subtitle_tokens: list[str] | None = None
+    subtitle_style: SubtitleStyle | None = None
 
 
 class CutSelectionEvent(BaseModel):
@@ -71,6 +73,7 @@ class CutSelectionEvent(BaseModel):
     candidate_plan_sha256: str
     navigation: Literal["undo", "redo"] | None = None
     subtitle_tokens: list[str] | None = None
+    subtitle_style: SubtitleStyle | None = None
 
 
 class CutSoundtrackAsset(BaseModel):
@@ -135,6 +138,7 @@ class CutCommand(BaseModel):
     graphic: list[int] | None = None
     navigation: Literal["undo", "redo"] | None = None
     subtitle_tokens: list[str] | None = None
+    subtitle_style: SubtitleStyle | None = None
 
 
 def _key(removed, order, trim=None, rates=None, crop=None, music=None, dip_ms=None, graphic=None):
@@ -546,7 +550,7 @@ def _view(store, fixture):
     # Normalize transient command candidates so GET and PUT project the same catalog.
     plans[:] = [p for p in plans if p.crop is None and p.music is None and p.dip_ms is None and p.graphic is None]
     for key in list(choices):
-        if -3 in key or -4 in key or -5 in key or -6 in key or -7 in key:
+        if -3 in key or -4 in key or -5 in key or -6 in key or -7 in key or -8 in key:
             del choices[key]
     with store.conn:
         store.conn.execute("BEGIN")
@@ -556,7 +560,8 @@ def _view(store, fixture):
         # product of all historical crop presets and temporal selections.
         last=history[-1] if history else None
         corrections=last.corrections if last else None
-        active=_selection(fixture,last.model_copy(update={"corrections":None})) if last else plans[0]
+        style=last.subtitle_style if last else None
+        active=_selection(fixture,last.model_copy(update={"corrections":None,"subtitle_style":None})) if last else plans[0]
         raw=_materialize_revision(fixture,last) if last else choices[()]
         key=last.selection_key if last else ()
         if (head.plan_bytes!=raw or len(history)!=head.number or head.number>_MAX_REVISION
@@ -616,16 +621,17 @@ def _view(store, fixture):
                 _graphic(fixture,parent,code)
             except revisions.Conflict:
                 continue
-        if corrections is not None:
+        if corrections is not None or style is not None:
             projected=[]
             provenance={}
             tokens=_tokens(corrections)
             for p in plans:
                 op=_op_for_preview(p,last,corrections)
                 raw=_materialize_revision(fixture,op,provenance)
-                projected.append(p.model_copy(update={"plan_sha256":hashlib.sha256(raw).hexdigest(),"subtitle_tokens":tokens}))
+                projected.append(p.model_copy(update={"plan_sha256":hashlib.sha256(raw).hexdigest(),"subtitle_tokens":tokens,"subtitle_style":style}))
             plans=projected
-            sentences=[s.model_copy(update={"text":tokens[s.number-1]}) for s in sentences]
+            if tokens is not None:
+                sentences=[s.model_copy(update={"text":tokens[s.number-1]}) for s in sentences]
         return CutDemoView(enabled=True,source_duration=duration,sentences=sentences,
             initial_plan_sha256=hashlib.sha256(choices[()]).hexdigest(),
             plans=plans,revision=head.number,plan_sha256=head.plan_sha256,
@@ -640,7 +646,7 @@ def _view(store, fixture):
                                        dip_ms=op.dip_ms,
                                        graphic=list(op.graphic) if op.graphic is not None else None,
                                        candidate_plan_sha256=op.candidate_plan_sha256,
-                                       navigation=op.navigation,subtitle_tokens=_tokens(op.corrections))
+                                       navigation=op.navigation,subtitle_tokens=_tokens(op.corrections),subtitle_style=op.subtitle_style)
                      for i,op in reversed(list(enumerate(history,1)))])
 
 
@@ -686,7 +692,7 @@ def preview_graphic(root: Path, enabled: bool, base_revision: int,
              rates=tuple(active.rates) if active.rates is not None else None,
              crop=tuple(active.crop) if active.crop is not None else None,
              music=tuple(active.music) if active.music is not None else None,
-             dip_ms=active.dip_ms,graphic=tuple(map(int,graphic.split(","))),corrections=_corrections(active.subtitle_tokens))
+             dip_ms=active.dip_ms,graphic=tuple(map(int,graphic.split(","))),corrections=_corrections(active.subtitle_tokens),subtitle_style=active.subtitle_style)
         return _preview_revision(op)
     except (ValueError,revisions.Conflict):
         raise HTTPException(409,"graphic incompatible with montage") from None
@@ -694,9 +700,9 @@ def preview_graphic(root: Path, enabled: bool, base_revision: int,
 
 def _preview_revision(op):
     fixture=_fixture()
-    p=_selection(fixture,op.model_copy(update={"corrections":None}))
+    p=_selection(fixture,op.model_copy(update={"corrections":None,"subtitle_style":None}))
     raw=_materialize_revision(fixture,op)
-    return p.model_copy(update={"plan_sha256":hashlib.sha256(raw).hexdigest(),"subtitle_tokens":_tokens(op.corrections)})
+    return p.model_copy(update={"plan_sha256":hashlib.sha256(raw).hexdigest(),"subtitle_tokens":_tokens(op.corrections),"subtitle_style":op.subtitle_style})
 
 
 def preview_subtitle(root: Path, enabled: bool, base_revision: int,
@@ -716,10 +722,32 @@ def preview_subtitle(root: Path, enabled: bool, base_revision: int,
     try:
         template=revisions.FixtureSelection(action="select-fixture",op_id="preview",
             project_id=_PROJECT,clip_uid=clip_uid,base_revision=base_revision,
-            base_plan_sha256=base_plan_sha256,candidate_plan_sha256=base_plan_sha256,removed=())
+            base_plan_sha256=base_plan_sha256,candidate_plan_sha256=base_plan_sha256,removed=(),subtitle_style=active.subtitle_style)
         return _preview_revision(_op_for_preview(active,template,_corrections(tokens)))
     except (ValueError,revisions.Conflict):
         raise HTTPException(422,"invalid subtitle correction") from None
+
+
+def preview_style(root: Path, enabled: bool, base_revision: int,
+                  base_plan_sha256: str, clip_uid: str, style: str) -> CutPreview:
+    state=view(root,enabled)
+    if (not state.enabled or state.revision!=base_revision or
+            state.plan_sha256!=base_plan_sha256 or state.clip_uid!=clip_uid):
+        raise HTTPException(409,"synthetic cut revision conflict")
+    active=next(p for p in state.plans if p.plan_sha256==state.plan_sha256)
+    if style not in ("default","classic","accent","minimal"):
+        raise HTTPException(422,"invalid subtitle style")
+    chosen=None if style=="default" else style
+    if chosen==active.subtitle_style:
+        raise HTTPException(409,"subtitle style unchanged")
+    try:
+        template=revisions.FixtureSelection(action="select-fixture",op_id="preview",
+            project_id=_PROJECT,clip_uid=clip_uid,base_revision=base_revision,
+            base_plan_sha256=base_plan_sha256,candidate_plan_sha256=base_plan_sha256,
+            removed=(),subtitle_style=chosen)
+        return _preview_revision(_op_for_preview(active,template,_corrections(active.subtitle_tokens)))
+    except (ValueError,revisions.Conflict):
+        raise HTTPException(422,"invalid subtitle style") from None
 
 
 def command(root: Path, enabled: bool, body: CutCommand) -> CutDemoView:

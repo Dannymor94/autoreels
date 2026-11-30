@@ -31,7 +31,7 @@ async function mock(page, mode = "normal") {
   const jobs = new Map();
   let lostBatchReply=false;
   let lostBatchId=null;
-  let cutRevision=0,cutRemoved=[],cutHistory=[],cutSha="a".repeat(64),cutTokens=null;
+  let cutRevision=0,cutRemoved=[],cutHistory=[],cutSha="a".repeat(64),cutTokens=null,cutStyle=null;
   let wholeRevision=0,wholeRemoved=[];
   let editor = {enabled:mode==="normal",revision:0,plan_sha256:"a".repeat(64),clip_uid:"b".repeat(64),
     words:[{index:0,word:"Превет",start:0.1,end:0.8},{index:1,word:"друзья!",start:1,end:2}],
@@ -57,7 +57,7 @@ async function mock(page, mode = "normal") {
       }
       return route.fulfill({json:{enabled:mode==="normal",review:{source_duration_ms:20000,review_sha256:"d".repeat(64),sentences:rows,candidates:[]},revision:wholeRevision,plan_sha256:current().plan_sha256,clip_uid:"c".repeat(64),current_removed:wholeRemoved,plans,undo:wholeRemoved.length?full:null,redo:!wholeRemoved.length&&wholeRevision?one:null}});
     }
-    if(path==="/api/synthetic-cut"||path==="/api/synthetic-cut/graphic-preview"||path==="/api/synthetic-cut/subtitle-preview"){
+    if(path==="/api/synthetic-cut"||path==="/api/synthetic-cut/graphic-preview"||path==="/api/synthetic-cut/subtitle-preview"||path==="/api/synthetic-cut/style-preview"){
       const baseline={removed:[],order:[1,2,3],duration:3,plan_sha256:"a".repeat(64),windows:[{source_start:0,source_end:3,output_start:0,output_end:3}]};
       const candidate={removed:[2],order:[1,3],duration:1.8,plan_sha256:"b".repeat(64),windows:[{source_start:0,source_end:0.9,output_start:0,output_end:0.9},{source_start:2.1,source_end:3,output_start:0.9,output_end:1.8}]};
       const permutation=(order,hash)=>({removed:[],order,duration:3,plan_sha256:hash.repeat(64),
@@ -84,7 +84,13 @@ async function mock(page, mode = "normal") {
       const plans=[baseline,candidate,reordered,permutation([3,1,2],"e"),trimmed,rated,framed,scored,quieter,dipped,graphic,image,broll,custom,stack,mixed,allMedia,motion,smooth,scaled];
       assert.equal(new Set(plans.map(p=>p.plan_sha256)).size,plans.length,"mock plan digests must be distinct");
       const originalTokens=["Начало.","Лишнее.","Продолжение."];
-      const withTokens=(p,tokens)=>tokens?{...p,subtitle_tokens:tokens,plan_sha256:require("node:crypto").createHash("sha256").update(p.plan_sha256+JSON.stringify(tokens)).digest("hex")}:p;
+      const withTokens=(p,tokens,style=cutStyle)=>tokens||style?{...p,subtitle_tokens:tokens,subtitle_style:style,plan_sha256:require("node:crypto").createHash("sha256").update(p.plan_sha256+JSON.stringify([tokens,style])).digest("hex")}:p;
+      if(path.endsWith("/style-preview")){
+        assert.equal(url.searchParams.get("base_revision"),String(cutRevision));assert.equal(url.searchParams.get("base_plan_sha256"),cutSha);assert.equal(url.searchParams.get("clip_uid"),"c".repeat(64));
+        const active=plans.find(p=>withTokens(p,cutTokens).plan_sha256===cutSha);assert.ok(active);
+        const style=url.searchParams.get("style");assert.ok(["default","classic","accent","minimal"].includes(style));
+        return route.fulfill({json:withTokens(active,cutTokens,style==="default"?null:style)});
+      }
       if(path.endsWith("/subtitle-preview")){
         assert.equal(url.searchParams.get("base_revision"),String(cutRevision));assert.equal(url.searchParams.get("base_plan_sha256"),cutSha);assert.equal(url.searchParams.get("clip_uid"),"c".repeat(64));
         const active=plans.find(p=>withTokens(p,cutTokens).plan_sha256===cutSha);assert.ok(active);
@@ -108,10 +114,10 @@ async function mock(page, mode = "normal") {
         const order=input.order??[1,2,3].filter(n=>!input.removed.includes(n));
         const target=plans.find(p=>JSON.stringify(p.removed)===JSON.stringify(input.removed)&&JSON.stringify(p.order)===JSON.stringify(order)&&JSON.stringify(p.trim??null)===JSON.stringify(input.trim??null)&&JSON.stringify(p.rates??null)===JSON.stringify(input.rates??null)&&JSON.stringify(p.crop??null)===JSON.stringify(input.crop??null)&&JSON.stringify(p.music??null)===JSON.stringify(input.music??null)&&(p.dip_ms??null)===(input.dip_ms??null)&&JSON.stringify(p.graphic??null)===JSON.stringify(input.graphic??null));
         assert.ok(target,"mock candidate selection not available");
-        const selected=withTokens(target,input.subtitle_tokens??null);
+        const selected=withTokens(target,input.subtitle_tokens??null,input.subtitle_style??null);
         assert.equal(input.candidate_plan_sha256,selected.plan_sha256);
-        cutRemoved=input.removed;cutSha=selected.plan_sha256;cutTokens=input.subtitle_tokens??null;cutRevision++;
-        cutHistory.unshift({revision:cutRevision,removed:cutRemoved,order:input.order??null,trim:input.trim??null,rates:input.rates??null,crop:input.crop??null,music:input.music??null,dip_ms:input.dip_ms??null,graphic:input.graphic??null,subtitle_tokens:cutTokens,navigation:input.navigation??null,candidate_plan_sha256:cutSha});
+        cutRemoved=input.removed;cutSha=selected.plan_sha256;cutTokens=input.subtitle_tokens??null;cutStyle=input.subtitle_style??null;cutRevision++;
+        cutHistory.unshift({revision:cutRevision,removed:cutRemoved,order:input.order??null,trim:input.trim??null,rates:input.rates??null,crop:input.crop??null,music:input.music??null,dip_ms:input.dip_ms??null,graphic:input.graphic??null,subtitle_tokens:cutTokens,subtitle_style:cutStyle,navigation:input.navigation??null,candidate_plan_sha256:cutSha});
       }
       return route.fulfill({json:{enabled:mode==="normal",source_duration:3,revision:cutRevision,clip_uid:"c".repeat(64),
         current_removed:cutRemoved,history:cutHistory,plan_sha256:cutSha,initial_plan_sha256:baseline.plan_sha256,
@@ -820,6 +826,23 @@ async function main() {
           await textToggle.click();
           await checkEffectExport(41,pixel=>{const corrected=captionPixels(pixel);assert.ok(corrected.reduce((sum,v,i)=>sum+Math.abs(v-originalCaption[i]),0)>5000,"corrected caption must change rendered pixels");});
           console.log("PASS mixed subtitle UI, undo/redo, reload and corrected MP4 pixels");
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          const styleGroup=transcript.getByRole("group",{name:"Стиль субтитров"});
+          await styleGroup.getByRole("button",{name:/Акцент/}).click();
+          await cut.getByText("Ревизия нарезки: 42",{exact:true}).waitFor();
+          await transcript.getByRole("button",{name:"Перейти к фразе: Старт.",exact:true}).click();
+          await cut.locator('.synthetic-preview-cue[data-subtitle-style="accent"]').getByText("Старт.",{exact:true}).waitFor();
+          await captureV2(page,"390-caption-style");
+          await page.reload();
+          await cut.getByText("Ревизия нарезки: 42",{exact:true}).waitFor();
+          await timeline.getByRole("button",{name:"Открыть инструменты дорожки: Текст",exact:true}).click();
+          assert.equal(await styleGroup.getByRole("button",{name:/Акцент/}).getAttribute("aria-pressed"),"true");
+          await textToggle.click();
+          await checkEffectExport(42,pixel=>{
+            let yellow=0;for(let y=116;y<142;y++)for(let x=0;x<96;x++){const [r,g,b]=pixel(15,x,y);if(r>150&&g>120&&b<90)yellow++;}
+            assert.ok(yellow>10,"accent caption must be yellow in decoded browser MP4: "+yellow);
+          });
+          console.log("PASS saved subtitle style, corrected text, reload and actual MP4 caption color");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
           await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();

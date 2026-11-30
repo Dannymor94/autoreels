@@ -464,7 +464,7 @@ def test_synthetic_cut_persists_exact_selection_and_restores(client,tmp_root):
     assert response.status_code==200,response.text
     cut=response.json()
     assert cut["revision"]==1 and cut["current_removed"]==[2]
-    assert cut["plan_sha256"]==candidate["plan_sha256"] and cut["history"]==[{"revision":1,"removed":[2],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"candidate_plan_sha256":candidate["plan_sha256"]}]
+    assert cut["plan_sha256"]==candidate["plan_sha256"] and cut["history"]==[{"revision":1,"removed":[2],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"subtitle_style":None,"candidate_plan_sha256":candidate["plan_sha256"]}]
     assert client.get("/api/synthetic-cut").json()==cut
     assert client.get("/api/synthetic-editor").json()==spelling
     assert client.put("/api/synthetic-cut",json=body).json()==cut
@@ -482,7 +482,7 @@ def test_synthetic_cut_persists_exact_selection_and_restores(client,tmp_root):
     restored=result.json()
     assert restored["revision"]==2 and restored["current_removed"]==[]
     assert restored["plan_sha256"]==original["plan_sha256"] and restored["clip_uid"]==original["clip_uid"]
-    assert restored["history"]==[{"revision":2,"removed":[],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"candidate_plan_sha256":restored["plan_sha256"]},{"revision":1,"removed":[2],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"candidate_plan_sha256":candidate["plan_sha256"]}]
+    assert restored["history"]==[{"revision":2,"removed":[],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"subtitle_style":None,"candidate_plan_sha256":restored["plan_sha256"]},{"revision":1,"removed":[2],"order":None,"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"subtitle_style":None,"candidate_plan_sha256":candidate["plan_sha256"]}]
     assert client.put("/api/synthetic-cut",json=body).json()==restored
     assert client.get("/api/synthetic-cut").json()==restored
     assert client.get("/api/synthetic-editor").json()["words"][0]["word"]=="Привет"
@@ -512,7 +512,7 @@ def test_synthetic_reorder_cas_preserves_cut_and_legacy_retry(client,tmp_root):
     moved=response.json()
     assert moved["revision"]==2 and moved["current_removed"]==[2]
     assert moved["plan_sha256"]==reordered["plan_sha256"]
-    assert moved["history"][0]=={"revision":2,"removed":[2],"order":[3,1],"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"candidate_plan_sha256":moved["plan_sha256"]}
+    assert moved["history"][0]=={"revision":2,"removed":[2],"order":[3,1],"trim":None,"rates":None,"crop":None,"music":None,"dip_ms":None,"graphic":None,"navigation":None,"subtitle_tokens":None,"subtitle_style":None,"candidate_plan_sha256":moved["plan_sha256"]}
     assert reordered["windows"][0]["source_start"]>reordered["windows"][-1]["source_start"]
     assert client.get("/api/synthetic-cut").json()==moved
     assert client.put("/api/synthetic-cut",json=op).json()==moved
@@ -1016,3 +1016,46 @@ def test_synthetic_subtitle_api_preserves_mixed_revision(client,tmp_root):
     redo,_=save(undo,p,"redo-text",navigation="redo")
     assert redo["sentences"][2]["text"]=="Финал."
     assert client.get("/api/synthetic-cut").json()==redo
+
+
+
+def test_synthetic_caption_style_api_preserves_text_and_history(client,tmp_root):
+    import autoreels.orchestr.settings as settings
+    from autoreels.orchestr.settings import Settings
+    settings.settings=Settings.from_env(root_override=str(tmp_root),synthetic_editor=True)
+    state=client.get("/api/synthetic-cut").json()
+    path=tmp_root/".ui-synthetic-editor.sqlite3"
+    initial=state["plan_sha256"]
+    def ref(state):
+        return dict(base_revision=state["revision"],base_plan_sha256=state["plan_sha256"],clip_uid=state["clip_uid"])
+    def preview(state,style):
+        result=client.get("/api/synthetic-cut/style-preview",params=dict(**ref(state),style=style))
+        assert result.status_code==200,result.text
+        return result.json()
+    def save(state,p,name,**extra):
+        result=client.put("/api/synthetic-cut",json=dict(op_id=name,**ref(state),
+             candidate_plan_sha256=p["plan_sha256"],removed=p["removed"],
+             subtitle_tokens=p.get("subtitle_tokens"),subtitle_style=p.get("subtitle_style"),**extra))
+        assert result.status_code==200,result.text
+        return result.json()
+    p=preview(state,"accent")
+    assert p["subtitle_style"]=="accent" and p["plan_sha256"]!=initial and not path.exists()
+    assert client.get("/api/synthetic-cut/style-preview",params=dict(**ref(state),style="arbitrary")).status_code==422
+    styled=save(state,p,"style")
+    assert client.get("/api/synthetic-cut").json()==styled
+    assert client.get("/api/synthetic-cut/style-preview",params=dict(**ref(state),style="minimal")).status_code==409
+    correction=client.get("/api/synthetic-cut/subtitle-preview",params=dict(**ref(styled),number=3,replacement="Финал."))
+    assert correction.status_code==200,correction.text
+    corrected=save(styled,correction.json(),"word")
+    assert corrected["sentences"][2]["text"]=="Финал."
+    assert all(p["subtitle_style"]=="accent" for p in corrected["plans"])
+    candidate=next(p for p in corrected["plans"] if p["removed"]==[2] and not any(p[k] for k in ("trim","rates","crop","music","dip_ms","graphic")))
+    cut=save(corrected,candidate,"cut")
+    assert cut["sentences"][2]["text"]=="Финал."
+    restored=save(cut,correction.json(),"undo-cut",navigation="undo")
+    assert restored["plan_sha256"]==corrected["plan_sha256"]
+    before=save(restored,p,"undo-word",navigation="undo")
+    assert before["sentences"][2]["text"]=="Продолжение."
+    reset=save(before,dict(plan_sha256=initial,removed=[]),"undo-style",navigation="undo")
+    assert reset["plan_sha256"]==initial
+    assert all(p["subtitle_style"] is None for p in reset["plans"])

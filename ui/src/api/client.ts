@@ -62,6 +62,8 @@ export const api = {
     "/api/synthetic-cut/graphic-preview?"+new URLSearchParams({
       base_revision:String(state.revision),base_plan_sha256:state.plan_sha256,
       clip_uid:state.clip_uid,graphic:graphic.join(",")}),true),
+  previewStyle: (state:CutDemoView, style:string) => get<CutPreview>(
+    "/api/synthetic-cut/style-preview?"+new URLSearchParams({base_revision:String(state.revision),base_plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,style}),true),
   previewSubtitle: (state:CutDemoView, number:number, replacement:string) => get<CutPreview>(
     "/api/synthetic-cut/subtitle-preview?"+new URLSearchParams({base_revision:String(state.revision),base_plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,number:String(number),replacement}),true),
   syntheticWhole: () => get<WholeView>("/api/synthetic-whole",true),

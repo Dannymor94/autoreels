@@ -470,6 +470,22 @@
             "title": "Removed",
             "type": "array"
           },
+          "subtitle_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "classic",
+                  "accent",
+                  "minimal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Style"
+          },
           "subtitle_tokens": {
             "anyOf": [
               {
@@ -748,6 +764,22 @@
             "title": "Removed",
             "type": "array"
           },
+          "subtitle_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "classic",
+                  "accent",
+                  "minimal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Style"
+          },
           "subtitle_tokens": {
             "anyOf": [
               {
@@ -906,6 +938,22 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "subtitle_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "classic",
+                  "accent",
+                  "minimal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle Style"
           },
           "subtitle_tokens": {
             "anyOf": [
@@ -3490,6 +3538,72 @@
           }
         },
         "summary": "Synthetic Graphic Preview"
+      }
+    },
+    "/api/synthetic-cut/style-preview": {
+      "get": {
+        "operationId": "synthetic_style_preview_api_synthetic_cut_style_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "base_revision",
+            "required": true,
+            "schema": {
+              "title": "Base Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base_plan_sha256",
+            "required": true,
+            "schema": {
+              "title": "Base Plan Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clip_uid",
+            "required": true,
+            "schema": {
+              "title": "Clip Uid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "style",
+            "required": true,
+            "schema": {
+              "title": "Style",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CutPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Synthetic Style Preview"
       }
     },
     "/api/synthetic-cut/subtitle-preview": {

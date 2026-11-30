@@ -2,11 +2,12 @@
  * No general source paths, upload, server process, or real project rendering. */
 import type {CutDemoView} from "./api/client";
 import {muxFixtureMp4} from "./fixtureMp4";
+import {captionPresentation,type CaptionPresentation} from "./lib/captionStyle";
 
 const FPS=30,W=96,H=160,MAX_FRAMES=180;
 type Frame={source:number;text:string;window:number;time:number;dip:number};
 type Layer={x:number;y:number;w:number;h:number;start:number;end:number;kind:number;endX:number;endY:number;easing:number;scale:number};
-export type CutExportPlan={frames:Frame[];crop:[number,number,number,number];revision:number;sha:string;uid:string;duration:number;layers:Layer[]};
+export type CutExportPlan={frames:Frame[];crop:[number,number,number,number];revision:number;sha:string;uid:string;duration:number;layers:Layer[];caption:CaptionPresentation|null};
 const finite=(n:number)=>Number.isFinite(n);
 const near=(a:number,b:number)=>Math.abs(a-b)<0.00001;
 const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
@@ -71,7 +72,7 @@ export function savedCutPlan(view:CutDemoView):CutExportPlan{
     const dip=dipMs?Math.max(0,...p.windows.slice(0,-1).map(w=>1-Math.abs(t-w.output_end)/(dipMs/1000))):0;
     return {source,text:cue?.text??"",window,time:t,dip};
   });
-  return {frames,crop:[crop[0],crop[1],crop[2],crop[3]],revision:view.revision,sha:view.plan_sha256,uid:view.clip_uid,duration:count/FPS,layers};
+  return {frames,crop:[crop[0],crop[1],crop[2],crop[3]],revision:view.revision,sha:view.plan_sha256,uid:view.clip_uid,duration:count/FPS,layers,caption:captionPresentation(p.subtitle_style)};
 }
 function waitVideo(video:HTMLVideoElement,event:string,signal:AbortSignal,action:()=>void):Promise<void>{
   return new Promise((resolve,reject)=>{
@@ -180,9 +181,18 @@ export async function renderSavedCut(plan:CutExportPlan,signal:AbortSignal,onPro
         }
       }
       if(frame.text){
-        ctx.fillStyle="#000000";ctx.fillRect(0,126,W,26);
-        ctx.fillStyle="#ffffff";ctx.font="bold 12px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
-        ctx.fillText(frame.text,W/2,139,W-6);
+        const p=plan.caption;
+        ctx.textAlign="center";ctx.textBaseline="middle";
+        if(p){
+          ctx.font=(p.bold?"bold ":"")+p.size+"px sans-serif";
+          const y=H-p.bottom-p.size/2;
+          if(p.box){const width=Math.min(W-2,ctx.measureText(frame.text).width+4);ctx.fillStyle="#000000";ctx.fillRect((W-width)/2,y-p.size/2-2,width,p.size+4);}
+          else{ctx.strokeStyle="#000000";ctx.lineWidth=1;ctx.strokeText(frame.text,W/2,y,W-6);}
+          ctx.fillStyle=p.color;ctx.fillText(frame.text,W/2,y,W-6);
+        }else{
+          ctx.fillStyle="#000000";ctx.fillRect(0,126,W,26);
+          ctx.fillStyle="#ffffff";ctx.font="bold 12px sans-serif";ctx.fillText(frame.text,W/2,139,W-6);
+        }
       }
       const vf=new VideoFrame(canvas,{timestamp:stamps[i],duration:Math.round((i+1)*1e6/FPS)-stamps[i]});
       try{encoder.encode(vf,{keyFrame:i===0||frame.window!==plan.frames[i-1].window});}finally{vf.close();}
