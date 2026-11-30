@@ -352,14 +352,14 @@
             "type": "boolean"
           },
           "font_size": {
-            "maximum": 180,
-            "minimum": 72,
+            "maximum": 180.0,
+            "minimum": 72.0,
             "title": "Font Size",
             "type": "integer"
           },
           "position_v": {
-            "maximum": 960,
-            "minimum": 96,
+            "maximum": 960.0,
+            "minimum": 96.0,
             "title": "Position V",
             "type": "integer"
           },

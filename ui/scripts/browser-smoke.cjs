@@ -429,7 +429,7 @@ async function main() {
             await overlay.locator('canvas').waitFor();
             await page.waitForFunction(()=>document.querySelector('[data-testid="local-image-overlay"]')?.getAttribute("data-state")==="ready");
             assert.equal(await overlay.locator("canvas").evaluate(c=>c.width>0&&c.height>0),true);
-            const scrubLocal=cut.locator('input[type="range"]');
+            const scrubLocal=cut.getByRole("slider",{name:"Позиция монтажа",exact:true});
             await scrubLocal.fill("2");
             await overlay.waitFor({state:"hidden"});
             await scrubLocal.fill("0");
@@ -650,8 +650,8 @@ async function main() {
           await page.reload();
           await cut.getByText("Ревизия нарезки: 23",{exact:true}).waitFor();
           assert.equal(await transition.inputValue(),"200");
-          const scrub=cut.locator('input[type="range"]');
-          await page.waitForFunction(()=>!document.querySelector('.synthetic-cut input[type="range"]')?.disabled);
+          const scrub=cut.getByRole("slider",{name:"Позиция монтажа",exact:true});
+          await page.waitForFunction(()=>!document.querySelector('.synthetic-cut [aria-label="Позиция монтажа"] input[type="range"], .synthetic-cut input[aria-label="Позиция монтажа"]')?.disabled);
           await scrub.evaluate(el=>{
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"1");
             el.dispatchEvent(new Event("input",{bubbles:true}));
