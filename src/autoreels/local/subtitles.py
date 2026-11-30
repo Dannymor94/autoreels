@@ -11,7 +11,7 @@ AA — альфа (00 непрозрачно, FF прозрачно). Коорд
 from __future__ import annotations
 
 from autoreels.core.config import SubtitlesConfig
-from autoreels.core.models import Word, SubtitleStyle
+from autoreels.core.models import Word, SubtitleStyle, CustomSubtitleStyle
 from autoreels.core.playback_timing import build_window_timing
 
 # alignment (нижний ряд numpad ASS): center=2, left=1, right=3.
@@ -185,8 +185,14 @@ def caption_preset(cfg: SubtitlesConfig, style: SubtitleStyle | None) -> Subtitl
         "minimal": dict(font_size=96, text_color="FFFFFF", bold=False,
                         position_v=240, fill_enabled=False, fill_opacity=0),
     }
+    if isinstance(style, CustomSubtitleStyle):
+        chosen = dict(font_size=style.font_size, text_color=style.text_color,
+                      bold=True, position_v=style.position_v,
+                      fill_enabled=style.background, fill_opacity=100 if style.background else 0)
+    else:
+        chosen = options[style]
     return SubtitlesConfig.model_validate({
-        **cfg.model_dump(), **options[style],
+        **cfg.model_dump(), **chosen,
         "uppercase": False, "alignment": "center", "outline_color": "000000",
         "outline_width": 2, "shadow": 0, "fill_color": "000000",
         "words_per_line": 1, "fade_in_ms": 0, "fade_out_ms": 0,

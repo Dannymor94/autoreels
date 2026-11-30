@@ -66,7 +66,7 @@ def _stage_config(tmp_path, monkeypatch):
     return ffprobe
 
 
-@pytest.mark.parametrize("style", [None, "accent"])
+@pytest.mark.parametrize("style", [None, "accent", dict(background=False,font_size=132,position_v=336,text_color="FF00FF")])
 def test_actual_staged_render(tmp_path, monkeypatch, style):
     ffprobe = _stage_config(tmp_path, monkeypatch)
 
@@ -131,12 +131,13 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
         before, during = bright_pixels(0.1), bright_pixels(1.0)
         if style is None:
             assert during > before + 50, (before, during)
-        if style=="accent":
+        if style=="accent" or isinstance(style,dict):
             rgb=run("-v","error","-nostdin","-ss","1","-i",output,"-frames:v","1",
                     "-vf","crop=360:280:0:360,format=rgb24","-threads","1","-f","rawvideo","-")
-            yellow=sum(r>150 and g>120 and b<90 for r,g,b in zip(rgb[0::3],rgb[1::3],rgb[2::3]))
-            assert yellow>50, yellow
-            print(f"FUNC-02A PASS: explicit accent caption pixels={yellow}")
+            colors=zip(rgb[0::3],rgb[1::3],rgb[2::3])
+            pixels=sum(r>150 and b>150 and g<100 for r,g,b in colors) if isinstance(style,dict) else sum(r>150 and g>120 and b<90 for r,g,b in colors)
+            assert pixels>50, pixels
+            print(f"FUNC-02 PASS: explicit caption color pixels={pixels}")
         observed.update(video=vd, audio=ad, before=before, during=during, sha=sha(output))
 
     with closing(sqlite3.connect(tmp_path / "fixture-jobs.sqlite")) as db:

@@ -344,6 +344,40 @@
         "title": "ComparisonState",
         "type": "object"
       },
+      "CustomSubtitleStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "boolean"
+          },
+          "font_size": {
+            "maximum": 180.0,
+            "minimum": 72.0,
+            "title": "Font Size",
+            "type": "integer"
+          },
+          "position_v": {
+            "maximum": 960.0,
+            "minimum": 96.0,
+            "title": "Position V",
+            "type": "integer"
+          },
+          "text_color": {
+            "pattern": "^[0-9A-F]{6}$",
+            "title": "Text Color",
+            "type": "string"
+          }
+        },
+        "required": [
+          "background",
+          "font_size",
+          "position_v",
+          "text_color"
+        ],
+        "title": "CustomSubtitleStyle",
+        "type": "object"
+      },
       "CutCommand": {
         "additionalProperties": false,
         "properties": {
@@ -479,6 +513,9 @@
                   "minimal"
                 ],
                 "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
               },
               {
                 "type": "null"
@@ -775,6 +812,9 @@
                 "type": "string"
               },
               {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -948,6 +988,9 @@
                   "minimal"
                 ],
                 "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
               },
               {
                 "type": "null"

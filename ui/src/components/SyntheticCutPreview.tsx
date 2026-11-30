@@ -10,7 +10,7 @@ import { EditorTimeline,type TimelineTrack } from "./EditorTimeline";
 import {UiIcon} from "./UiIcon";
 import {persist,type EditorTool,type EditingMode} from "../lib/persist";
 import {outputTextSpans} from "../lib/outputTextSpans";
-import {captionPresentation,captionCss,captionNames} from "../lib/captionStyle";
+import {captionPresentation,captionCss,captionNames,captionLabel,customCaptionDefaults,type CustomSubtitleStyle} from "../lib/captionStyle";
 import {ModuleSettingsPanel} from "./ModuleSettingsPanel";
 import type { SelectedMedia } from "../lib/localMedia";
 import { navigate as goToRoute } from "../lib/route";
@@ -51,6 +51,19 @@ function BrollPreview({time,playing}:{time:number;playing:boolean}) {
   return <>{failed?<span className="secondary">Предпросмотр недоступен</span>:
     <video ref={ref} src="/synthetic-broll.mp4" muted playsInline preload="auto" onLoadedMetadata={sync}
       onError={()=>setFailed(true)} style={{width:"100%",height:"100%",objectFit:"contain",display:"block"}}/>}</>;
+}
+
+function CustomCaptionControls({initial,disabled,onApply}:{initial:CustomSubtitleStyle;disabled:boolean;onApply:(style:CustomSubtitleStyle)=>void}){
+  const [value,setValue]=useState(initial);
+  const changed=Object.keys(value).some(k=>value[k as keyof CustomSubtitleStyle]!==initial[k as keyof CustomSubtitleStyle]);
+  return <details className="caption-presets"><summary>Свой стиль</summary>
+    <label>Размер текста: {value.font_size}<input aria-label="Размер субтитров" type="range" min={72} max={180} step={12} value={value.font_size} disabled={disabled} onChange={e=>setValue({...value,font_size:Number(e.target.value)})}/></label>
+    <label>Цвет текста <input aria-label="Цвет субтитров" type="color" value={"#"+value.text_color} disabled={disabled} onChange={e=>setValue({...value,text_color:e.target.value.slice(1).toUpperCase()})}/></label>
+    <label>Высота от нижнего края: {Math.round(value.position_v/1920*100)}%<input aria-label="Положение субтитров" type="range" min={96} max={960} step={12} value={value.position_v} disabled={disabled} onChange={e=>setValue({...value,position_v:Number(e.target.value)})}/></label>
+    <label><input type="checkbox" checked={value.background} disabled={disabled} onChange={e=>setValue({...value,background:e.target.checked})}/> Чёрный фон</label>
+    <div className="editor-spelling-actions"><button type="button" disabled={disabled||!changed} onClick={()=>setValue(initial)}>Сбросить</button><button type="button" disabled={disabled} onClick={()=>onApply(value)}>Сохранить оформление</button></div>
+    <p className="secondary">Настройки вступят в силу после сохранения. При смене ревизии черновик сбрасывается.</p>
+  </details>;
 }
 
 export function SyntheticCutPreview() {
@@ -365,11 +378,14 @@ export function SyntheticCutPreview() {
     finally{guard.current=false;setPreviewBusy(false);}
     if(next){setSpelling(null);changePlan(next,true);}
   }
-  async function applyCaptionStyle(style:string){
-    const state=q.data;if(!state||!plan||locked||draft||graphicDraft||localDraft||guard.current||style===(plan.subtitle_style??"default"))return;
+  async function applyCaptionStyle(style:string|CustomSubtitleStyle){
+    const state=q.data;if(!state||!plan||locked||draft||graphicDraft||localDraft||guard.current)return;
+    const current=plan.subtitle_style??"default";
+    if(typeof style==="object"&&typeof current==="object"&&Object.keys(style).every(k=>style[k as keyof CustomSubtitleStyle]===current[k as keyof CustomSubtitleStyle]))return;
+    if(style===current)return;
     guard.current=true;setPreviewBusy(true);setStyleError(false);
     let next:CutPreview|undefined;
-    try{next=await api.previewStyle(state,style);}
+    try{next=await api.previewStyle(state,typeof style==='string'?style:JSON.stringify(style));}
     catch{setStyleError(true);}
     finally{guard.current=false;setPreviewBusy(false);}
     if(next)changePlan(next);
@@ -431,7 +447,7 @@ export function SyntheticCutPreview() {
         {graphic[6]===4&&<BrollPreview time={position-graphic[4]/1000} playing={playing&&!busy}/>} 
       </div>)}
       {localDraft&&<LocalImageOverlay key={localDraft.asset.sha256} asset={localDraft.asset} visible={!error&&position>=localDraft.start&&position<localDraft.end}/>}
-      {!error&&<div className="synthetic-preview-cue" data-subtitle-style={plan.subtitle_style??undefined} style={captionCss(captionPresentation(plan.subtitle_style))}>{cue?.text??""}</div>}
+      {!error&&<div className="synthetic-preview-cue" data-subtitle-style={typeof plan.subtitle_style==="object"&&plan.subtitle_style!==null?"custom":plan.subtitle_style??undefined} style={captionCss(captionPresentation(plan.subtitle_style))}>{cue?.text??""}</div>}
     </div>
         </div>
         <div className="editor-transport">
@@ -472,6 +488,7 @@ export function SyntheticCutPreview() {
             <div className="caption-presets" role="group" aria-label="Стиль субтитров">
               <h4>Оформление</h4>
               <div className="caption-presets-grid">{Object.entries(captionNames).map(([id,name])=><button type="button" key={id} aria-pressed={(plan.subtitle_style??"default")===id} disabled={locked||!!draft||!!graphicDraft||!!localDraft} onClick={()=>void applyCaptionStyle(id)}><span className={"caption-example caption-example-"+id}>Текст</span><span>{name}</span></button>)}</div>
+              <CustomCaptionControls key={q.data.revision+":"+q.data.plan_sha256} initial={customCaptionDefaults(plan.subtitle_style)} disabled={locked||!!draft||!!graphicDraft||!!localDraft} onApply={value=>void applyCaptionStyle(value)}/>
               {styleError&&<p role="alert">Стиль не сохранён. Проверьте актуальность монтажа.</p>}
             </div>
             <p className="secondary">Нажмите фразу для перехода. Отметьте удаление и сохраните; стрелки меняют порядок видео сразу.</p>
@@ -778,7 +795,7 @@ export function SyntheticCutPreview() {
           </section>
           <section className="editor-tool-panel" id="editor-panel-history" hidden={tool!=="history"} aria-label="Инструменты: История">
     <details><summary>История нарезки ({q.data.history.length})</summary>
-      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.subtitle_style?"Стиль: "+captionNames[h.subtitle_style]+" · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
+      {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.subtitle_style?"Стиль: "+captionLabel(h.subtitle_style)+" · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
     </details>
           </section>
           <section className="editor-tool-panel" id="editor-panel-export" hidden={tool!=="export"} aria-label="Инструменты: Экспорт">

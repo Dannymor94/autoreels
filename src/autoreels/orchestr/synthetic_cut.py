@@ -20,7 +20,7 @@ from autoreels.core.playback_timing import build_window_timing
 
 from . import sentence_edit, editor_revisions as revisions
 from .subtitle_edits import project_tokens, SubtitleEditError, SubtitleCorrections, SourceWordCorrection, transcript_digest
-from autoreels.core.models import SubtitleStyle
+from autoreels.core.models import SubtitleStyle, CustomSubtitleStyle
 from .synthetic_editor import _path, _MAX_REVISION
 from .synthetic_soundtrack import TRACKS, soundtrack
 from .synthetic_asset_catalog import VISUAL_ASSETS
@@ -735,9 +735,15 @@ def preview_style(root: Path, enabled: bool, base_revision: int,
             state.plan_sha256!=base_plan_sha256 or state.clip_uid!=clip_uid):
         raise HTTPException(409,"synthetic cut revision conflict")
     active=next(p for p in state.plans if p.plan_sha256==state.plan_sha256)
-    if style not in ("default","classic","accent","minimal"):
-        raise HTTPException(422,"invalid subtitle style")
-    chosen=None if style=="default" else style
+    if style in ("default","classic","accent","minimal"):
+        chosen = None if style == "default" else style
+    else:
+        try:
+            if len(style) > 160:
+                raise ValueError("style too long")
+            chosen = CustomSubtitleStyle.model_validate_json(style)
+        except ValueError:
+            raise HTTPException(422,"invalid subtitle style") from None
     if chosen==active.subtitle_style:
         raise HTTPException(409,"subtitle style unchanged")
     try:

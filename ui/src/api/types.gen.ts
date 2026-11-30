@@ -500,6 +500,17 @@ export interface components {
             /** Right Variant */
             right_variant: string;
         };
+        /** CustomSubtitleStyle */
+        CustomSubtitleStyle: {
+            /** Background */
+            background: boolean;
+            /** Font Size */
+            font_size: number;
+            /** Position V */
+            position_v: number;
+            /** Text Color */
+            text_color: string;
+        };
         /** CutCommand */
         CutCommand: {
             /** Base Plan Sha256 */
@@ -529,7 +540,7 @@ export interface components {
             /** Removed */
             removed: number[];
             /** Subtitle Style */
-            subtitle_style?: ("classic" | "accent" | "minimal") | null;
+            subtitle_style?: ("classic" | "accent" | "minimal") | components["schemas"]["CustomSubtitleStyle"] | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
@@ -599,7 +610,7 @@ export interface components {
             /** Removed */
             removed: number[];
             /** Subtitle Style */
-            subtitle_style?: ("classic" | "accent" | "minimal") | null;
+            subtitle_style?: ("classic" | "accent" | "minimal") | components["schemas"]["CustomSubtitleStyle"] | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
@@ -630,7 +641,7 @@ export interface components {
             /** Revision */
             revision: number;
             /** Subtitle Style */
-            subtitle_style?: ("classic" | "accent" | "minimal") | null;
+            subtitle_style?: ("classic" | "accent" | "minimal") | components["schemas"]["CustomSubtitleStyle"] | null;
             /** Subtitle Tokens */
             subtitle_tokens?: string[] | null;
             /** Trim */
