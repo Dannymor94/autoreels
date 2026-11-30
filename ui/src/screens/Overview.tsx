@@ -37,7 +37,7 @@ export function Overview({ stem, onBack, onOpen }: Props) {
   });
 
   return (
-    <main className="workspace">
+    <main className="workspace clip-overview">
       <div className="overview-heading" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <button onClick={onBack} style={{ cursor: "pointer", background: "none", border: "none", color: "var(--accent)" }}>
           {L.backToSources}
@@ -45,7 +45,7 @@ export function Overview({ stem, onBack, onOpen }: Props) {
         <div className="overview-name"><h2 title={displayName??stem}>{displayName ?? stem}</h2>{(displayName??stem).length>60&&<details><summary>Полное название</summary><p>{displayName??stem}</p></details>}</div>
         {displayName && <span style={{ color: "var(--fg2)", fontSize: 12 }}>{L.folder(stem)}</span>}
         {groups.length > 0 && <span style={{ color: "var(--fg2)" }}>{L.overviewSummary(groups.length, variantCount)}</span>}
-        <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="overview-controls" style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {view === "grid" && <SizePicker value={size} onChange={setSize} />}
           <button style={btn(view === "grid")} onClick={() => setView("grid")}>{L.viewGrid}</button>
           <button style={btn(view === "list")} onClick={() => setView("list")}>{L.viewList}</button>
@@ -70,7 +70,7 @@ export function Overview({ stem, onBack, onOpen }: Props) {
       {!isLoading && !error && groups.length === 0 && <p>{L.noClips}</p>}
 
       {view === "grid" ? (
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${SIZES[size].cardMin}px), 1fr))`, gap: 16 }}>
+        <div className="clip-grid" data-size={size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${SIZES[size].cardMin}px), 1fr))`, gap: 12 }}>
           {groups.map((g) => (
             <ClipCard key={g.clip} stem={stem} group={g} onOpen={() => onOpen(g.clip, g.variants[0])} />
           ))}

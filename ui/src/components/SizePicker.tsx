@@ -6,7 +6,7 @@ const ORDER: SizeMode[] = ["s", "m", "l"];
 /** Three-step scale for thumbnails: small / medium / large. */
 export function SizePicker({ value, onChange }: { value: SizeMode; onChange: (v: SizeMode) => void }) {
   return (
-    <div role="group" aria-label={L.sizeLabel} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+    <div className="size-picker" role="group" aria-label={L.sizeLabel} style={{ display: "flex", gap: 4, alignItems: "center" }}>
       <span style={{ color: "var(--fg2)", fontSize: 12, marginRight: 4 }}>{L.sizeLabel}</span>
       {ORDER.map((v) => {
         const active = v === value;

@@ -177,7 +177,7 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
           {L.backToOverview}
         </button>
         <h2>{stem}</h2>
-        <span style={{ marginLeft: "auto", color: "var(--fg2)", fontSize: 13 }}>{L.helpHint}</span>
+        <button className="review-help" type="button" onClick={()=>setHelp(true)} aria-label="Помощь по клавишам">?</button>
         <div className="review-clip-switch" role="group" aria-label="Переключение клипов">
           <button className="v2-button" disabled={!clip||groups[0]?.clip===clip} onClick={()=>step(-1)}>← Предыдущий</button>
           <span className="secondary">{Math.max(0,groups.findIndex(g=>g.clip===clip)+1)} / {groups.length}</span>
@@ -189,10 +189,10 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
         <div className="review-player">
           {group ? (
             <>
-              <VariantTabs variants={group.variants} current={variant} onPick={switchVariant} />
-              {group.variants.length > 1 && !comparing && <button className="compare-open" onClick={() => { video.current?.pause(); setComparing(true); }}>Сравнить варианты</button>}
+              <div className="review-variant-bar"><VariantTabs variants={group.variants} current={variant} onPick={switchVariant} />
+              {group.variants.length > 1 && !comparing && <button className="compare-open" onClick={() => { video.current?.pause(); setComparing(true); }}>Сравнить варианты</button>}</div>
               {comparing && group.variants.length > 1 && <ComparisonPanel key={group.clip + variant} stem={stem} clip={group.clip} variants={group.variants} active={variant} onClose={() => setComparing(false)} />}
-              <div key={JSON.stringify([group.clip,variant])} hidden={comparing}>
+              <div className="review-current" key={JSON.stringify([group.clip,variant])} hidden={comparing}>
               {review.isLoading && <p role="status">Проверка версии видео…</p>}
               {review.isError && <p role="alert">Версия недоступна. <button onClick={refreshReview}>Повторить</button></p>}
               {state && mediaUrl && (
@@ -222,6 +222,7 @@ export function Source({ stem, initialClip, initialVariant, onBack, onChange }: 
           )}
         </div>
         <aside className="review-clips" aria-label="Клипы">
+          <h3 className="review-clip-list-heading">Клипы · {groups.length}</h3>
           <ClipList groups={groups} current={clip} onPick={(c) => openClip(c, true)} />
         </aside>
       </div>

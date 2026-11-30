@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "../api/client";
 import { formatDuration, type ClipGroup } from "../lib/clips";
 import { L } from "../labels";
@@ -14,11 +14,15 @@ interface Props {
 /** Grid card: poster + duration + variants; muted preview while hovered. */
 export function ClipCard({ stem, group, onOpen }: Props) {
   const [preview, setPreview] = useState(false);
+  const [posterFailed,setPosterFailed]=useState(false);
   const timer = useRef<number | undefined>(undefined);
   const variant = group.variants[0];
   const extra = group.variants.length - 1;
 
+  useEffect(()=>()=>window.clearTimeout(timer.current),[]);
   const enter = () => {
+    if(!window.matchMedia("(hover: hover) and (pointer: fine)").matches)return;
+    window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setPreview(true), HOVER_DELAY_MS);
   };
   const leave = () => {
@@ -32,7 +36,7 @@ export function ClipCard({ stem, group, onOpen }: Props) {
   };
 
   return (
-    <button
+    <button className="clip-card" title={group.info.title??group.clip}
       onClick={onOpen}
       onMouseEnter={enter}
       onMouseLeave={leave}
@@ -41,14 +45,14 @@ export function ClipCard({ stem, group, onOpen }: Props) {
         background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--fg)",
       }}
     >
-      <div style={{ position: "relative", width: "100%", aspectRatio: "9/16", background: "#000", borderRadius: "var(--radius)", overflow: "hidden" }}>
-        <img
+      <div className="clip-poster" style={{ position: "relative", width: "100%", aspectRatio: "9/16", borderRadius: "var(--radius)", overflow: "hidden" }}>
+        {posterFailed?<span className="clip-poster-fallback">Нет обложки</span>:<img
           src={api.thumbUrl(stem, group.clip, variant)}
           alt=""
           loading="lazy"
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-          onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")}
-        />
+          onError={()=>setPosterFailed(true)}
+        />}
         {preview && (
           <video
             src={api.mediaUrl(stem, group.clip, variant)}
@@ -63,7 +67,7 @@ export function ClipCard({ stem, group, onOpen }: Props) {
         {extra > 0 && <span style={{ ...badge, right: 6 }}>{L.variantsMore(extra)}</span>}
       </div>
       <strong style={{ fontWeight: 600 }}>{group.clip}</strong>
-      {group.info.title && <span style={{ fontSize: 13, lineHeight: 1.3 }}>{group.info.title}</span>}
+      {group.info.title && <span className="clip-card-title" style={{ fontSize: 13, lineHeight: 1.3 }}>{group.info.title}</span>}
       {group.info.caption && (
         <span
           style={{
