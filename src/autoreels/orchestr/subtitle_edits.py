@@ -38,12 +38,13 @@ class SubtitleCorrections(BaseModel):
     edits: tuple[SourceWordCorrection, ...] = ()
 
 
-def project_tokens(cues: Sequence[Word], *, words: Sequence[Word],
+def project_tokens(cues: Sequence[Word], *, source_keys: Sequence[int], words: Sequence[Word],
                    sentences: Sequence[Sequence[Word]], play: tuple[int, ...],
                    corrections: SubtitleCorrections) -> list[Word]:
     """Project onto a trusted freshly reproduced uncorrected simple body.
 
-    Caller binds original evidence to the exact media/project/revision and
+    source_keys must be the provenance emitted by the trusted planner, not
+    reconstructed from displayed cues. Caller binds original evidence to the exact media/project/revision and
     verifies speech order with the manual planner. Removed words retain their
     corrections in the set. Never infer identity from clamped cue timestamps.
     """
@@ -75,7 +76,9 @@ def project_tokens(cues: Sequence[Word], *, words: Sequence[Word],
             if index is None or words[index] != word:
                 raise SubtitleEditError("sentence anchor changed")
             indices.append(index)
-    if len(set(indices)) != len(indices) or len(indices) != len(cues):
+    expected_keys = tuple(round(words[i].t0 * 1000) for i in indices)
+    if (len(set(indices)) != len(indices) or len(indices) != len(cues)
+            or tuple(source_keys) != expected_keys):
         raise SubtitleEditError("ambiguous subtitle projection")
     if any(cue.word != words[i].word or cue.emph != words[i].emph
            for cue, i in zip(cues, indices)):

@@ -7,11 +7,12 @@ hooks and partial-word selections are intentionally outside this first slice.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from autoreels.cloud.plan import ManualPlan, ManualPlanParams, build_manual_plan
 from autoreels.core.models import Reel, Word
+from .subtitle_edits import SubtitleCorrections, SubtitleEditError, project_tokens
 
 
 class Unavailable(ValueError):
@@ -71,6 +72,20 @@ def _speech_evidence(
     return by_key
 
 
+def _corrected(plan: ManualPlan, *, corrections: SubtitleCorrections | None,
+               words, sentences, play) -> ManualPlan:
+    if corrections is None:
+        return plan
+    try:
+        cues = project_tokens(plan.subtitles, source_keys=plan._subtitle_source_keys,
+                              words=words, sentences=sentences,
+                              play=play, corrections=corrections)
+    except SubtitleEditError as exc:
+        raise Unavailable(str(exc)) from exc
+    # last_word and speech evidence describe the spoken original.
+    return replace(plan, subtitles=cues)
+
+
 def remove_sentences(
     base: Reel,
     *,
@@ -81,6 +96,7 @@ def remove_sentences(
     selected: tuple[int, ...],
     params: ManualPlanParams,
     source_duration: float,
+    corrections: SubtitleCorrections | None = None,
 ) -> Proposal:
     """Preview removal of a contiguous range in a simple existing body plan.
 
@@ -115,7 +131,8 @@ def remove_sentences(
             raise Unavailable("manual planner changed sentence selection")
         return plan
 
-    baseline = build(play)
+    baseline = _corrected(build(play), corrections=corrections, words=words,
+                          sentences=sentences, play=play)
     # Do not silently overwrite accepted windows/subtitles with a different
     # planner result. Only the exact reproducible body slice is supported.
     if (base.start != baseline.start or base.end != baseline.end
@@ -136,7 +153,8 @@ def remove_sentences(
     expected_text = [w.word for n in kept for w in sentences[n-1]]
     if [w.word for w in proposal.subtitles] != expected_text:
         raise Unavailable("proposed subtitles do not match selected sentences")
-    return Proposal(kept, selected, proposal)
+    return Proposal(kept, selected, _corrected(proposal, corrections=corrections,
+                    words=words, sentences=sentences, play=kept))
 
 
 def reorder_sentences(
@@ -149,6 +167,7 @@ def reorder_sentences(
     order: tuple[int, ...],
     params: ManualPlanParams,
     source_duration: float,
+    corrections: SubtitleCorrections | None = None,
 ) -> Reel:
     """Read-only permutation of an exactly reproducible simple body.
 
@@ -182,7 +201,8 @@ def reorder_sentences(
             raise Unavailable("manual planner changed sentence selection")
         return plan
 
-    baseline = build(play)
+    baseline = _corrected(build(play), corrections=corrections, words=words,
+                          sentences=sentences, play=play)
     if (base.start != baseline.start or base.end != baseline.end
             or base.effective_segments() != _segments(baseline)
             or base.subtitles != baseline.subtitles
@@ -219,6 +239,8 @@ def reorder_sentences(
         w.word for n in order for w in sentences[n - 1]
     ]:
         raise Unavailable("proposed subtitles do not match playback")
+    proposal = _corrected(proposal, corrections=corrections, words=words,
+                          sentences=sentences, play=order)
     reel = base.model_copy(update={
         "start": proposal.start, "end": proposal.end, "segments": segments,
         "subtitles": proposal.subtitles, "tail_last_word_end": proposal.last_audible_end,
@@ -247,6 +269,7 @@ def trim_silence(
     end: float,
     params: ManualPlanParams,
     source_duration: float,
+    corrections: SubtitleCorrections | None = None,
 ) -> Reel:
     """Preview one inward trim of an exactly reproducible simple body.
 
@@ -258,7 +281,7 @@ def trim_silence(
     # verification, including nonchronological bodies and previous cuts.
     reorder_sentences(base, sentences=sentences, words=words, smap=smap,
                       play=play, order=play, params=params,
-                      source_duration=source_duration)
+                      source_duration=source_duration, corrections=corrections)
     segments = base.effective_segments()
     if type(segment_index) is not int or not 0 <= segment_index < len(segments):
         raise Unavailable("invalid segment index")

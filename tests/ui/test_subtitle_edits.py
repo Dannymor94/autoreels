@@ -2,8 +2,8 @@
 import pytest
 from autoreels.cloud.plan import ManualPlanParams, build_manual_plan
 from autoreels.core.models import Reel, Word
-from autoreels.orchestrator import sentence_edit as edit
-from autoreels.orchestrator.subtitle_edits import (
+from autoreels.orchestr import sentence_edit as edit
+from autoreels.orchestr.subtitle_edits import (
     SourceWordCorrection, SubtitleCorrections, SubtitleEditError,
     project_tokens, transcript_digest,
 )
@@ -36,8 +36,11 @@ def test_correction_survives_cut_reorder_and_trim():
                                edits=(SourceWordCorrection(index=2, expected="Превет.",
                                                            replacement="Привет."),))
     def corrected(r, play):
+        plan = build_manual_plan(**args, play=play)
+        assert r.subtitles == plan.subtitles
         return r.model_copy(update={"subtitles": project_tokens(
-            r.subtitles, **{k: args[k] for k in ("words", "sentences")},
+            r.subtitles, source_keys=plan._subtitle_source_keys,
+            **{k: args[k] for k in ("words", "sentences")},
             play=play, corrections=fixes)})
     base = corrected(original, (1, 2, 3))
     assert [w.word for w in base.subtitles] == ["Превет.", "Лишнее.", "Привет."]
@@ -68,7 +71,9 @@ def test_unsafe_or_unchanged_token_is_rejected(replacement):
     fixes = SubtitleCorrections(transcript_sha256=transcript_digest(args["words"]),
         edits=(SourceWordCorrection(index=2, expected="Превет.", replacement=replacement),))
     with pytest.raises(SubtitleEditError):
-        project_tokens(reel((1, 2, 3)).subtitles, words=args["words"],
+        project_tokens(reel((1, 2, 3)).subtitles,
+                       source_keys=build_manual_plan(**args, play=(1, 2, 3))._subtitle_source_keys,
+                       words=args["words"],
                        sentences=args["sentences"], play=(1, 2, 3), corrections=fixes)
 
 
@@ -79,5 +84,20 @@ def test_stale_digest_and_duplicate_anchor_fail_closed():
     for fixes in (SubtitleCorrections(transcript_sha256="f"*64, edits=(op,)),
                   SubtitleCorrections(transcript_sha256=digest, edits=(op, op))):
         with pytest.raises(SubtitleEditError):
-            project_tokens(reel((1, 2, 3)).subtitles, words=args["words"],
+            project_tokens(reel((1, 2, 3)).subtitles,
+                       source_keys=build_manual_plan(**args, play=(1, 2, 3))._subtitle_source_keys,
+                       words=args["words"],
                            sentences=args["sentences"], play=(1, 2, 3), corrections=fixes)
+
+
+def test_equal_tokens_cannot_hide_swapped_source_anchors():
+    args, reel = fixture()
+    plan = build_manual_plan(**args, play=(1, 2, 3))
+    assert plan._subtitle_source_keys == (0, 1000, 2000)
+    assert build_manual_plan(**args, play=(3, 1))._subtitle_source_keys == (2000, 0)
+    fixes = SubtitleCorrections(transcript_sha256=transcript_digest(args["words"]),
+        edits=(SourceWordCorrection(index=2, expected="Превет.", replacement="Привет."),))
+    with pytest.raises(SubtitleEditError, match="ambiguous subtitle projection"):
+        project_tokens(plan.subtitles, source_keys=(2000, 1000, 0),
+                       words=args["words"], sentences=args["sentences"],
+                       play=(1, 2, 3), corrections=fixes)

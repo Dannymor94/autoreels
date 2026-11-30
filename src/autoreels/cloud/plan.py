@@ -246,6 +246,8 @@ class ManualPlan:
     # filled by build_manual_plan: per window {sentence: (rel_start, rel_end)}
     _sent_bounds: dict = field(default_factory=dict, repr=False)
     _times: "SpeechTimes | None" = field(default=None, repr=False)
+    # Original transcript millisecond keys in emitted subtitle order; not serialized into Manifest.
+    _subtitle_source_keys: tuple[int, ...] = field(default=(), repr=False, compare=False)
 
     def describe(self, sentences: Sequence[Sequence[Word]]) -> list[str]:
         """Human-readable plan (printed at --apply so the plan is checked BEFORE any render)."""
@@ -1548,7 +1550,7 @@ def build_manual_plan(
                 t1 = min(max(word.t1, t0), pb)
                 subs[key] = word if (t0 == word.t0 and t1 == word.t1) else \
                     word.model_copy(update={"t0": t0, "t1": t1})
-    subtitles = sorted(subs.values(), key=lambda x: x.t0)
+    ordered_subs = sorted(subs.items(), key=lambda kv: kv[1].t0)
     body_starts = [w.start for w in windows if not w.cold_open]
     _bw = [w for w in windows if not w.cold_open]
     # M194 (m191: a montage hook from another block, h:37.2 after the body — its words sorted after the body's, the
@@ -1564,7 +1566,8 @@ def build_manual_plan(
             for n in w.sentences:
                 for word in sentences[n - 1]:
                     order.setdefault(round(word.t0 * 1000), -1 if w.cold_open else i)
-        subtitles = [v for _, v in sorted(subs.items(), key=lambda kv: (order.get(kv[0], 0), kv[1].t0))]
+        ordered_subs = sorted(subs.items(), key=lambda kv: (order.get(kv[0], 0), kv[1].t0))
+    subtitles = [v for _, v in ordered_subs]
 
     for n in close_set:
         if not any(n in w.sentences for w in windows):
@@ -1575,6 +1578,7 @@ def build_manual_plan(
                       hook_replayed=hook_replayed, warnings=warnings, errors=errors, hook_air=hook_air)
     plan._sent_bounds = sent_bounds
     plan._times = times
+    plan._subtitle_source_keys = tuple(key for key, _ in ordered_subs)
     if params.short_shot_sec > 0:
         for w in windows:
             w.min_span_sec = params.short_shot_sec
