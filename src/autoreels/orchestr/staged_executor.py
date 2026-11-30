@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import execution, pipeline_gateway, process_supervisor
+from . import execution, ingest, pipeline_gateway, process_supervisor, render_targets
 from .pathguard import safe_path
 
 _CONFIG_FILES = ("r0.yaml", "render.yaml", "render.local.yaml", "subtitles.yaml")
@@ -30,9 +30,12 @@ class BoundStaged:
     clip: str
     gate: str
     request: execution.Request
+    source_binding: ingest.SourceBinding | None = None
 
 
-def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate: str) -> BoundStaged:
+def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate: str,
+         source_binding: ingest.SourceBinding | None = None,
+         expected_plan_sha256: str | None = None) -> BoundStaged:
     """Bind the narrow H.264 fixture to the plan and staged config byte digests.
 
     The config digest is fixture-specific, NOT a full production effective
@@ -58,6 +61,25 @@ def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate:
     if hashlib.sha256(raw).hexdigest() != plan_sha:
         raise ValueError("staged plan changed")
     manifest = Manifest.model_validate_json(raw)
+    if source_binding is not None:
+        source_binding = ingest.SourceBinding.model_validate_json(source_binding.model_dump_json())
+        intent = source_binding.intent
+        if (intent.stem != stem or intent.target_id != target_id or intent.target_kind != "desktop"
+                or plan_sha != expected_plan_sha256 or manifest.source != source_binding.source_name
+                or manifest.source_path or manifest.source_hash_scheme != "full"
+                or manifest.source_sha256 != intent.source_sha256
+                or sum(r.id == clip for r in manifest.reels) != 1):
+            raise ValueError("registered source or accepted plan mismatch")
+        if not ingest.verify_fixture_receipt(root, source_binding):
+            raise ValueError("registered source binding unavailable")
+        source_sha, signature = pipeline_gateway._staged_file_identity(
+            root, root / "inputs" / source_binding.source_name)
+        if source_sha != intent.source_sha256 or signature[2] != intent.source_size:
+            raise ValueError("registered source bytes changed")
+        files.append(("source-binding-v1", hashlib.sha256(
+            source_binding.model_dump_json().encode("utf-8")).hexdigest()))
+    elif expected_plan_sha256 is not None:
+        raise ValueError("accepted plan requires a registered source")
     # The CLI resolves all explicitly selected tracks; bind all of them.
     for digest, asset in sorted({r.background_track.asset.sha256:r.background_track.asset
                                 for r in manifest.reels if r.background_track is not None}.items()):
@@ -98,12 +120,34 @@ def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate:
         job_id=job_id, target_id=target_id, target_kind="desktop",
         plan_sha256=plan_sha, config_sha256=config_sha, output_key=output_key,
     )
-    return BoundStaged(root, stem, clip, gate, req)
+    return BoundStaged(root, stem, clip, gate, req, source_binding)
+
+
+def bind_registered_fixture(root: Path, *, source_binding: ingest.SourceBinding,
+                            inventory: render_targets.RenderInventory,
+                            workspace_target_id: str, accepted_plan_sha256: str,
+                            job_id: str, clip: str, gate: str) -> BoundStaged:
+    """Trusted synthetic desktop only. No job creation, launch or HTTP here.
+
+    The caller supplies the explicitly accepted review manifest digest, not a
+    base-plan digest from the overview. The stored source identity becomes part
+    of the existing request fingerprint; rebind checks it before/after render.
+    """
+    binding = ingest.SourceBinding.model_validate_json(source_binding.model_dump_json())
+    target = ingest.require_target(binding.intent, inventory, workspace_target_id)
+    if (target.kind != "desktop" or target.platform != "synthetic"
+            or target.adapter_version != binding.adapter_version):
+        raise ValueError("registered synthetic desktop unavailable")
+    return bind(root, job_id=job_id, target_id=target.target_id, stem=binding.intent.stem,
+                clip=clip, gate=gate, source_binding=binding,
+                expected_plan_sha256=accepted_plan_sha256)
 
 
 def _rebind(bound: BoundStaged) -> BoundStaged:
     return bind(bound.root, job_id=bound.request.job_id, target_id=bound.request.target_id,
-                stem=bound.stem, clip=bound.clip, gate=bound.gate)
+                stem=bound.stem, clip=bound.clip, gate=bound.gate,
+                source_binding=bound.source_binding,
+                expected_plan_sha256=bound.request.plan_sha256 if bound.source_binding else None)
 
 
 @contextmanager
@@ -303,6 +347,7 @@ def admit_fixture_batch(ledger: execution.Ledger,
     if (len({b.clip for b in bounds}) != len(bounds)
             or len({b.gate for b in bounds}) != len(bounds)
             or len({b.request.job_id for b in bounds}) != len(bounds)
+            or any(b.source_binding != first.source_binding for b in bounds)
             or any((b.root, b.stem, b.request.target_id, b.request.target_kind, b.request.plan_sha256)
                    != (first.root, first.stem, first.request.target_id, first.request.target_kind,
                        first.request.plan_sha256) for b in bounds)):
