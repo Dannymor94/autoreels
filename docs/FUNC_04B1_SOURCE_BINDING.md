@@ -1,0 +1,9 @@
+# FUNC-04B1 — staged source identity and explicit target selection
+
+Scope: synthetic/offline internal admission and read-only wizard integration. No production ingest or new storage authority. The catalog already derives unprocessed projects from `inputs/<stem>.mp4`; reuse it. A trusted coordinator may prepare an immutable SourceBinding for already staged bytes: canonical stem, full SHA-256, exact byte size, requested mode, concrete target ID/kind and adapter version. Target must be uniquely registered, authorized, ready and execution-enabled; the workspace identity must match. Existing/ambiguous catalog locators are rejected. Streaming hash uses the existing gateway and detects ordinary file changes. Desktop/remote only at this stage; mobile is explicitly rejected by this adapter.
+
+The wizard offers three execution preferences and reads the existing target inventory. An unavailable or unverified target cannot become a concrete selection. A selection does not authorize or perform transfer or registration. No HTTP write endpoint, persistent binding, process, provider, data copy or source deletion. No source bytes sent to the server by the wizard. Metadata preflight is not a full decode. A binding is not execution permission and must be rechecked under the existing process lock before use. Current production inventory deliberately remains empty/disabled.
+
+Tests extend existing CI: isolated byte identity, target/workspace mismatch, changed bytes, duplicate source locator, mobile refusal; mobile browser wizard still performs no writes. No real media, external worker or account changes.
+
+Next FUNC-04B2: trusted coordinator/adapter integration and actual source registration on the selected device; requires scoped HIGH review for real media or new write/transfer boundary. Do not copy bytes, enable a public write route, register real nodes or start the pipeline without that scope.
