@@ -291,6 +291,103 @@ def bind_staged_source(root, *, intent, inventory, workspace_target_id):
     return ingest.SourceBinding(intent=intent, adapter_version=target.adapter_version)
 
 
+def register_fixture_source(root, *, intent, inventory, workspace_target_id, verify):
+    """Trusted, isolated POSIX synthetic source admission; never an HTTP API.
+
+    No owner media, network, worker activation or deletion of original bytes.
+    Caller owns the fixture workspace and provides a decoder validator.
+    """
+    import hashlib
+    import os
+    import stat
+    import tempfile
+    from pathlib import Path
+    from . import catalog, ingest, staged_executor
+    from .pathguard import safe_path
+
+    intent = ingest.SourceIntent.model_validate_json(intent.model_dump_json())
+    target = ingest.require_target(intent, inventory, workspace_target_id)
+    if target.kind not in ("desktop", "remote") or target.platform != "synthetic":
+        raise ValueError("synthetic desktop/remote fixture required")
+    if intent.source_size > 64 * 1024 * 1024:
+        raise ValueError("fixture source exceeds byte limit")
+    root = Path(root)
+    if not root.is_absolute() or not root.is_dir() or root != root.resolve():
+        raise ValueError("canonical isolated root required")
+    name = intent.stem + ".mp4"
+    incoming, destination = root / "incoming" / name, root / "inputs" / name
+    for folder in (incoming.parent, destination.parent):
+        if not safe_path(root, folder) or not folder.is_dir():
+            raise ValueError("fixture directories unavailable")
+
+    def expected(path):
+        identity = _staged_file_identity(root, path)
+        if identity[0] != intent.source_sha256 or identity[1][2] != intent.source_size:
+            raise ValueError("source bytes mismatch")
+        return identity
+
+    def occupied():
+        locators = (root / "inputs-archive" / name,
+                    root / "manifests" / (intent.stem + ".json"),
+                    root / "reviews" / (intent.stem + ".review.json"),
+                    root / "reels-out" / intent.stem)
+        if any(not safe_path(root, p) or os.path.lexists(p) for p in locators):
+            raise ValueError("source locator already used or ambiguous")
+        rows = [r for r in catalog.list_projects(root, []) if r["stem"] == intent.stem]
+        if rows and (len(rows) != 1 or rows[0]["status"] != "unprocessed"
+                     or not destination.is_file()):
+            raise ValueError("source locator already used or ambiguous")
+
+    def bind():
+        return bind_staged_source(root, intent=intent, inventory=inventory,
+                                  workspace_target_id=workspace_target_id)
+
+    with staged_executor.fixture_lock(root):
+        occupied()
+        original = expected(incoming)
+        if os.path.lexists(destination):
+            identity = expected(destination)
+            verify(destination)
+            if expected(destination) != identity or expected(incoming) != original:
+                raise ValueError("fixture source changed")
+            return bind()
+
+        fd, tmp_name = tempfile.mkstemp(prefix=".ui-import-", suffix=".tmp",
+                                        dir=destination.parent)
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                with os.fdopen(os.open(incoming, flags), "rb") as src:
+                    if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+                        raise ValueError("fixture source is not regular")
+                    h = hashlib.sha256()
+                    count = 0
+                    for block in iter(lambda: src.read(1024 * 1024), b""):
+                        count += len(block)
+                        if count > intent.source_size:
+                            raise ValueError("source bytes mismatch")
+                        h.update(block)
+                        out.write(block)
+                    if count != intent.source_size or h.hexdigest() != intent.source_sha256:
+                        raise ValueError("source bytes mismatch")
+                out.flush()
+                os.fsync(out.fileno())
+            staged = expected(tmp)
+            verify(tmp)
+            if expected(tmp) != staged or expected(incoming) != original:
+                raise ValueError("fixture source changed")
+            occupied()
+            # Same-filesystem publication without overwrite or rename fallback.
+            try:
+                os.link(tmp, destination, follow_symlinks=False)
+            except FileExistsError as exc:
+                raise ValueError("source destination already exists") from exc
+            return bind()
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 def render_staged_clip(root, *, stem, clip, gate, plan_sha256, run_render):
     """UI-204A: one staged H.264 clip through the existing render entry point.
 

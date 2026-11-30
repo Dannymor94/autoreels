@@ -410,3 +410,70 @@ def test_source_intent_rejects_paths_and_mobile_adapter(tmp_path):
     with pytest.raises(ValueError, match="mobile staging adapter unavailable"):
         gateway.bind_staged_source(tmp_path, intent=intent, inventory=inventory,
                                    workspace_target_id="phone1")
+
+
+def test_fixture_registration_atomic_and_byte_idempotent(tmp_path):
+    from autoreels.orchestr import catalog, ingest, render_targets, staged_executor, execution
+
+    for folder in ("inputs", "incoming"):
+        (tmp_path / folder).mkdir()
+    raw = b"synthetic-fixture" * 100
+    incoming = tmp_path / "incoming/fresh.mp4"
+    incoming.write_bytes(raw)
+    destination = tmp_path / "inputs/fresh.mp4"
+    target = render_targets.RenderTarget(target_id="fixture1", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="fresh", source_sha256=digest(raw),
+        source_size=len(raw), target_id="fixture1", target_kind="desktop", mode="manual")
+
+    def register(verify, inv=inventory):
+        return gateway.register_fixture_source(tmp_path, intent=intent, inventory=inv,
+            workspace_target_id="fixture1", verify=verify)
+
+    def rejected(path):
+        assert not destination.exists()
+        assert path.read_bytes() == raw
+        raise ValueError("decoder rejected")
+
+    with pytest.raises(ValueError, match="decoder rejected"):
+        register(rejected)
+    assert list(destination.parent.iterdir()) == [] and incoming.read_bytes() == raw
+
+    def changed(path):
+        path.write_bytes(b"modified")
+    with pytest.raises(ValueError, match="source bytes mismatch"):
+        register(changed)
+    assert list(destination.parent.iterdir()) == []
+
+    def collision(path):
+        destination.write_bytes(b"existing")
+    with pytest.raises(ValueError, match="destination already exists"):
+        register(collision)
+    assert destination.read_bytes() == b"existing"
+    destination.unlink()
+
+    with staged_executor.fixture_lock(tmp_path):
+        with pytest.raises(execution.Conflict, match="busy"):
+            register(lambda p: None)
+
+    verified = []
+    def verify(path):
+        assert path.read_bytes() == raw
+        verified.append(path)
+    bound = register(verify)
+    assert bound.intent == intent and destination.read_bytes() == raw
+    assert incoming.read_bytes() == raw and verified[0].suffix == ".tmp"
+    assert catalog.list_projects(tmp_path, [])[0]["status"] == "unprocessed"
+    assert register(verify) == bound and verified[-1] == destination
+    assert list(destination.parent.iterdir()) == [destination]
+
+    destination.write_bytes(b"existing")
+    with pytest.raises(ValueError, match="source bytes mismatch"):
+        register(verify)
+    assert destination.read_bytes() == b"existing"
+    unavailable = inventory.model_copy(update={"targets":[target.model_copy(update={"platform":"linux"})]})
+    with pytest.raises(ValueError, match="synthetic desktop/remote"):
+        register(verify, unavailable)
