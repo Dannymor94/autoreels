@@ -761,6 +761,7 @@ async function main() {
           await captureV2(page,"390-editor-layers");
 
           await page.getByRole("button",{name:"Задания",exact:true}).click();
+          await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();
           await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
           await page.getByRole("button",{name:"Создать тестовое задание",exact:true}).click();
           await page.getByText("Телефон · В очереди",{exact:true}).waitFor();
@@ -770,8 +771,10 @@ async function main() {
           await page.getByText("Телефон · Отменено",{exact:true}).waitFor();
           await layout(page,"390 jobs");
           console.log("PASS synthetic job creation, cancellation and reload");
+          await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();
           await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
           await page.getByLabel("Тестовый результат").selectOption("failed");
+          await page.getByText("Несколько тестовых заданий",{exact:true}).click();
           await page.getByLabel("Размер тестового пакета").selectOption("3");
           await page.getByRole("button",{name:"Создать тестовый пакет",exact:true}).click();
           await page.getByText("Подтверждено заданий: 1 / 3",{exact:true}).waitFor();
@@ -781,6 +784,16 @@ async function main() {
           await page.reload();
           await page.waitForFunction(()=>document.querySelectorAll(".job-row").length===4);
           console.log("PASS sequential synthetic batch, lost reply, same-ID retry, reload");
+          const filterJobs=page.getByRole("group",{name:"Фильтр заданий"});
+          await filterJobs.getByRole("button",{name:/^Завершены/}).click();
+          assert.equal(await page.locator(".job-row").count(),1);
+          await page.getByText("Детали задания",{exact:true}).click();
+          await page.getByText("Нет готового видео для скачивания.",{exact:true}).waitFor();
+          await filterJobs.getByRole("button",{name:/^В работе/}).click();
+          assert.equal(await page.locator(".job-row").count(),3);
+          await filterJobs.getByRole("button",{name:/^Все/}).click();
+          await captureV2(page,"390-jobs");
+          console.log("PASS V2 job filters, details, compact mobile queue");
           await page.getByRole("button",{name:"Настройки",exact:true}).click();
           await page.getByRole("radio",{name:/На телефоне/}).waitFor();
           assert.equal(await page.getByRole("radio",{name:/Мой компьютер/}).isChecked(),false);

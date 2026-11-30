@@ -12,6 +12,8 @@ const MAX_BATCH=8;
 export function Jobs() {
   const q = useQuery({queryKey:["synthetic-jobs"],queryFn:api.jobs,retry:false,
     refetchInterval:query=>query.state.data?.enabled ? 1000 : false});
+  const [filter,setFilter]=useState<"all"|"active"|"done"|"failed">("all");
+  const [showCreate,setShowCreate]=useState(false);
   const [kind,setKind] = useState<SyntheticJob["target_kind"] | "">("");
   const [outcome,setOutcome] = useState<SyntheticJob["outcome"]>("success");
   const [busy,setBusy] = useState(false);
@@ -48,13 +50,25 @@ export function Jobs() {
   }
   const enabled=q.data?.enabled === true && !q.isError;
   const locked=busy || error || !enabled;
+  const jobs=q.data?.jobs??[];
+  const active=(j:SyntheticJob)=>j.status==="queued"||j.status==="running";
+  const failed=(j:SyntheticJob)=>j.status==="failed";
+  const finished=(j:SyntheticJob)=>!active(j)&&!failed(j);
+  const counts={all:jobs.length,active:jobs.filter(active).length,done:jobs.filter(finished).length,failed:jobs.filter(failed).length};
+  const visible=jobs.filter(j=>filter==="all"||(filter==="active"?active(j):filter==="done"?finished(j):failed(j)));
   return <main className="workspace jobs-screen">
     <div className="workspace-heading"><div><h1>Задания</h1><p className="secondary">Тестовая очередь — без обработки видео</p></div></div>
     {q.isLoading && <p role="status">Загрузка заданий…</p>}
     {q.isError && <p role="alert">Не удалось загрузить очередь. <button onClick={()=>void q.refetch()}>Повторить</button></p>}
     {q.data && !q.data.enabled && <p>Тестовая очередь отключена. Реальный запуск пока не подключён.</p>}
-    {enabled && <><section className="pipeline-settings">
-      <h2>Новое тестовое задание</h2>
+    {enabled && <>
+    <p className="secondary">Здесь отображается только тестовая очередь. Реальные файлы и результаты обработки не создаются.</p>
+    <div className="jobs-filters" role="group" aria-label="Фильтр заданий">
+      {([["all","Все"],["active","В работе"],["done","Завершены"],["failed","Ошибки"]] as const).map(([v,label])=><button type="button" className="v2-button" key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label} <strong>{counts[v]}</strong></button>)}
+    </div>
+    <button className="v2-button jobs-create-toggle" type="button" aria-expanded={showCreate} aria-controls="jobs-create" onClick={()=>setShowCreate(v=>!v)}>{showCreate?"Скрыть тестовые настройки":"Новое тестовое задание"}</button>
+    <section id="jobs-create" hidden={!showCreate} className="pipeline-settings jobs-create">
+      <h2>Имитация задания</h2>
       <label>Тестовый исполнитель<select value={kind} disabled={locked} onChange={e=>setKind(e.target.value as typeof kind)}>
         <option value="">Выберите устройство</option>
         {Object.entries(targets).map(([v,n])=><option key={v} value={v}>{n} (имитация)</option>)}
@@ -62,25 +76,27 @@ export function Jobs() {
       <label>Тестовый результат<select value={outcome} disabled={locked} onChange={e=>setOutcome(e.target.value as typeof outcome)}>
         {Object.entries(outcomes).map(([v,n])=><option key={v} value={v}>{n}</option>)}
       </select></label>
-      <button disabled={locked || !kind} onClick={()=>create()}>Создать тестовое задание</button>
+      <button className="v2-primary" disabled={locked || !kind} onClick={()=>create()}>Создать тестовое задание</button>
+      <details className="jobs-batch"><summary>Несколько тестовых заданий</summary>
       <label>Размер тестового пакета<select aria-label="Размер тестового пакета" value={batchSize} disabled={locked} onChange={e=>setBatchSize(Number(e.target.value))}>
         {Array.from({length:MAX_BATCH-1},(_,i)=><option key={i+2} value={i+2}>{i+2}</option>)}
       </select></label>
       <button disabled={locked||!kind} onClick={()=>create(batchSize)}>Создать тестовый пакет</button>
-      {batchProgress&&<p role="status">Подтверждено заданий: {batchProgress.done} / {batchProgress.total}</p>}
       <p className="secondary">Пакет отправляется последовательно в существующую тестовую очередь. Уже подтверждённые задания остаются при ошибке; при выходе с экрана новые запросы пакета не отправляются. Автоматического повтора или реального рендера нет.</p>
+      </details>
     </section>
+    {batchProgress&&<p className="v2-panel" role="status">Подтверждено заданий: {batchProgress.done} / {batchProgress.total}</p>}
     {error && <section role="alert" className="pipeline-settings"><p>Ответ не подтверждён. Повтор использует прежние идентификаторы неподтверждённых заданий.</p>
       <button disabled={busy} onClick={()=>{if(pending.current.length)void send(pending.current,batchProgress);}}>Повторить запрос</button>
       <button disabled={busy} onClick={()=>{pending.current=[];setError(false);setBatchProgress(null);void q.refetch();}}>Обновить очередь без повтора</button>
     </section>}
-    {!q.data?.jobs.length && <p>Заданий нет.</p>}
-    {q.data?.jobs.map(j=><article key={j.job_id} className="pipeline-settings job-row">
-      <h2>{targets[j.target_kind]} · {statusNames[j.status]}</h2>
-      <p className="secondary">{stages[j.stage]} · {j.progress}% · тестовая версия {j.revision}</p>
+    {!visible.length&&<section className="v2-panel"><h2>{jobs.length?"Нет заданий в этом разделе":"Заданий нет."}</h2><p className="secondary">{jobs.length?"Выберите другой фильтр.":"После запуска здесь появится состояние обработки."}</p></section>}
+    <div className="jobs-list">{visible.map(j=><article key={j.job_id} className="v2-panel job-row" data-status={j.status}>
+      <div className="job-title"><h2>{targets[j.target_kind]} · {statusNames[j.status]}</h2><span className="job-percent">{j.progress}%</span></div>
+      <p className="secondary">{stages[j.stage]} · имитация</p>
       <progress max={100} value={j.progress} aria-label="Прогресс задания"/>
-      <p className="secondary">Имитация · {j.job_id.slice(0,8)}</p>
-      {(j.status==="queued"||j.status==="running")&&<button disabled={locked} onClick={()=>cancel(j.job_id)}>Отменить задание</button>}
-    </article>)}</>}
+      {active(j)&&<button className="v2-button" disabled={locked} onClick={()=>cancel(j.job_id)}>Отменить задание</button>}
+      <details><summary>Детали задания</summary><p className="secondary">Тестовая версия {j.revision} · ID {j.job_id.slice(0,8)}</p><p className="secondary">Нет готового видео для скачивания.</p></details>
+    </article>)}</div></>}
   </main>;
 }
