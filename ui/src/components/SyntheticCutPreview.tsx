@@ -366,7 +366,7 @@ export function SyntheticCutPreview() {
     if(next){setSpelling(null);changePlan(next,true);}
   }
   async function applyCaptionStyle(style:string){
-    const state=q.data;if(!state||locked||draft||graphicDraft||localDraft||guard.current||style===(plan.subtitle_style??"default"))return;
+    const state=q.data;if(!state||!plan||locked||draft||graphicDraft||localDraft||guard.current||style===(plan.subtitle_style??"default"))return;
     guard.current=true;setPreviewBusy(true);setStyleError(false);
     let next:CutPreview|undefined;
     try{next=await api.previewStyle(state,style);}
