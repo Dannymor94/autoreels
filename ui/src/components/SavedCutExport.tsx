@@ -27,7 +27,7 @@ export function SavedCutExport({view,disabled,compact=false}:{view:CutDemoView;d
   }
   return <section className="saved-cut-export" aria-label="Экспорт сохранённой тестовой нарезки">
     <h3>{compact?"Сохранить видео":"Локальный экспорт тестовой нарезки"}</h3>
-    <p className="secondary">{compact?"Только встроенные материалы, без звука. Переходы и слои включены.":<>Ревизия {view.revision} · H.264, 96×160, 30 кадров/с, без звука. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</>}</p>
+    <p className="secondary">{compact?"Только встроенные материалы. Переходы и слои включены.":<>Ревизия {view.revision} · H.264, 96×160, 30 кадров/с. Только встроенный исходник и тестовые визуальные материалы. Переходы и слои включены. Не экспорт рабочего проекта.</>} {plan?.soundtrack?"Фоновый WAV → нативный AAC-LC; без речи и без подмены звука.":"Без звука."}</p>
     {reason&&<p role="status">{reason}</p>}
     {disabled&&<p className="secondary">Сначала завершите или отмените несохранённые правки.</p>}
     <button className={url&&file?"v2-button":"v2-primary"} type="button" aria-label="Сформировать MP4 этой ревизии" disabled={busy||disabled||!plan} onClick={()=>void run()}>{url&&file?"Сформировать заново":compact?"Сформировать MP4":"Сформировать MP4 этой ревизии"}</button>

@@ -2,6 +2,7 @@
  * Optional fixed AAC-LC tone only. Not a general muxer: no B-frame composition
  * offsets, arbitrary formats, edit lists, fragmented output, or long clips. */
 type Sample={data:Uint8Array;key:boolean};
+export type NativeFixtureAudio={samples:readonly Uint8Array[];asc:Uint8Array};
 const bytes=(...values:number[])=>Uint8Array.from(values);
 const ascii=(value:string)=>bytes(...Array.from(value,c=>c.charCodeAt(0)));
 const u16=(n:number)=>bytes(n>>>8,n&255);
@@ -25,15 +26,15 @@ const descriptor=(tag:number,...parts:Uint8Array[])=>{
   if(data.length>=128)throw new Error("fixture descriptor too long");
   return concat(bytes(tag,data.length),data);
 };
-function audioTrack(samples:readonly Uint8Array[],offset:number):Uint8Array{
-  // Exactly nine pre-encoded AAC-LC frames, mono 48 kHz, 1024 samples each.
-  const rate=48000,duration=9216,movieDuration=5760;
+function audioTrack(samples:readonly Uint8Array[],offset:number,asc:Uint8Array):Uint8Array{
+  // Mono AAC-LC 48 kHz, complete 1024-sample packets only.
+  const rate=48000,duration=samples.length*1024,movieDuration=duration*30000/rate;
   const tkhd=full("tkhd",3,zero(8),u32(2),zero(4),u32(movieDuration),zero(8),
     zero(4),u16(0x100),zero(2),matrix(),zero(8));
   const mdhd=full("mdhd",0,zero(8),u32(rate),u32(duration),u16(0x55c4),zero(2));
   const hdlr=full("hdlr",0,zero(4),ascii("soun"),zero(12),ascii("SoundHandler"),bytes(0));
   const esds=full("esds",0,descriptor(3,u16(2),bytes(0),
-    descriptor(4,bytes(0x40,0x15),zero(3),u32(64000),u32(32000),descriptor(5,bytes(0x11,0x88))),
+    descriptor(4,bytes(0x40,0x15),zero(3),u32(64000),u32(32000),descriptor(5,asc)),
     descriptor(6,bytes(2))));
   const mp4a=box("mp4a",zero(6),u16(1),zero(8),u16(1),u16(16),zero(4),u32(rate*65536),esds);
   const stsd=full("stsd",0,u32(1),mp4a);
@@ -46,11 +47,15 @@ function audioTrack(samples:readonly Uint8Array[],offset:number):Uint8Array{
     box("minf",full("smhd",0,zero(4)),dinf,box("stbl",stsd,stts,stsc,stsz,stco))));
 }
 
-export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:readonly Uint8Array[]):ArrayBuffer{
-  if(audio&&(audio.length!==9||audio.some(s=>!s.length||s.length>4096)))
+export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:readonly Uint8Array[]|NativeFixtureAudio):ArrayBuffer{
+  const native=audio&&"samples" in audio?audio:undefined;
+  const packets=native?native.samples:audio as readonly Uint8Array[]|undefined;
+  const asc=native?native.asc:bytes(0x11,0x88);
+  if(packets&&(packets.some(s=>!s.length||s.length>8192)||(!native&&(packets.length!==9||samples.length!==6))||
+      (native&&(packets.length!==Math.ceil(samples.length*1600/1024)||asc.length<2||asc.length>16||asc[0]!==0x11||asc[1]!==0x88))))
     throw new Error("unsupported fixture audio");
   // Restrict input to the generated fixture and length-prefixed 4-byte AVC NAL units.
-  if(samples.length<1||samples.length>180||(audio&&samples.length!==6)||!samples[0].key||avcc.length<7||avcc.length>65536||
+  if(samples.length<1||samples.length>180||!samples[0].key||avcc.length<7||avcc.length>65536||
       avcc[0]!==1||(avcc[4]&3)!==3)throw new Error("unsupported AVC configuration");
   for(const {data} of samples){
     if(!data.length||data.length>1024*1024)throw new Error("fixture sample too large");
@@ -66,10 +71,11 @@ export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:r
   }
   if(samples.reduce((n,s)=>n+s.data.byteLength,0)>16*1024*1024)throw Error("fixture output too large");
   const timescale=30000,duration=samples.length*1000,width=96,height=160;
+  const movieDuration=native?Math.max(duration,native.samples.length*640):duration;
   const ftyp=box("ftyp",ascii("isom"),u32(0x200),ascii("isomiso2avc1mp41"));
   const audioOffset=ftyp.length+8+samples.reduce((n,s)=>n+s.data.length,0);
-  const mdat=box("mdat",...samples.map(s=>s.data),...(audio??[]));
-  const mvhd=full("mvhd",0,zero(8),u32(timescale),u32(duration),u32(0x10000),
+  const mdat=box("mdat",...samples.map(s=>s.data),...(packets??[]));
+  const mvhd=full("mvhd",0,zero(8),u32(timescale),u32(movieDuration),u32(0x10000),
     u16(0x100),zero(10),matrix(),zero(24),u32(audio?3:2));
   const tkhd=full("tkhd",3,zero(8),u32(1),zero(4),u32(duration),zero(8),
     zero(8),matrix(),u32(width*65536),u32(height*65536));
@@ -88,7 +94,7 @@ export function muxFixtureMp4(samples:readonly Sample[],avcc:Uint8Array,audio?:r
   const stss=full("stss",0,u32(keys.length),...keys);
   const videoTrack=box("trak",tkhd,box("mdia",mdhd,hdlr,
     box("minf",vmhd,dinf,box("stbl",stsd,stts,stsc,stsz,stco,stss))));
-  const moov=box("moov",mvhd,videoTrack,...(audio?[audioTrack(audio,audioOffset)]:[]));
+  const moov=box("moov",mvhd,videoTrack,...(packets?[audioTrack(packets,audioOffset,asc)]:[]));
   // Copy to an ordinary ArrayBuffer (never shared memory).
   const output=concat(ftyp,mdat,moov);
   return Uint8Array.from(output).buffer;
