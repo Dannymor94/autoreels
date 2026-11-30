@@ -564,3 +564,62 @@ body:has(.editor-focus) { overflow:hidden; }
  .overview-controls {margin-left:0!important;}
  .jobs-filters button {white-space:nowrap;font-size:12px;}
 }
+
+/* Approved V2.1: final everyday mobile workflow, not another visual redesign. */
+.wizard-workspace{width:100%;max-width:560px;margin-inline:auto;}
+.wizard-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.wizard-workspace .v2-panel{gap:16px;}
+.wizard-workspace .wizard-file{overflow-wrap:anywhere;}
+.project-filter-toggle{display:none;}
+.project-filter-fields{display:contents;}
+.editor-shell .editor-play{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;}
+.editor-mode-bar .editor-info-toggle{width:44px;}
+.editor-mode-bar #editor-mode-info[hidden]{display:none!important;}
+.editor-focus .editor-mode-bar #editor-mode-info:not([hidden]){display:block;}
+@media(max-width:700px){
+ .project-home{gap:10px;}
+ .project-stat{padding:9px 8px;display:grid;gap:2px;align-content:start;}
+ .project-stat strong{font-size:20px;line-height:1.15;}
+ .project-stat span{font-size:11px;line-height:1.25;}
+ .project-toolbar{grid-template-columns:minmax(0,1fr) auto;align-items:end;}
+ .project-toolbar>label:first-child{grid-column:1;}
+ .project-filter-toggle{display:inline-flex;font-size:12px;padding:8px;}
+ .project-filter-toggle .ui-icon{width:16px;}
+ .project-filter-fields{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+ .project-filter-fields[data-open="false"]{display:none;}
+ .project-filter-fields .size-picker{grid-column:1 / -1;min-width:0;}
+ .wizard-workspace .v2-panel{padding:14px;}
+ .editor-shell .editor-command-bar,.editor-focus .editor-command-bar{grid-template-columns:minmax(0,1fr) 44px 92px auto;gap:4px;}
+ .editor-command-meta{grid-row:1;grid-column:1;}
+ .editor-command-meta h2{font-size:14px;white-space:nowrap;}
+ .editor-command-meta .editor-revision{font-size:10px;overflow-wrap:anywhere;}
+ .editor-command-meta .editor-demo-label{font-size:9px;padding:1px 2px;}
+ .editor-shell .editor-focus-toggle{grid-row:1;grid-column:2;}
+ .editor-shell .editor-command-actions{grid-row:1;grid-column:3;gap:4px;}
+ .editor-shell .editor-command-actions button{flex:0 0 44px;}
+ .editor-shell .editor-command-bar .editor-export{grid-row:1;grid-column:4;padding:5px 7px;font-size:12px;}
+ .editor-shell .editor-export .ui-icon{width:16px;}
+ .editor-mode-bar,.editor-focus .editor-mode-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:4px;}
+ .editor-mode-buttons{grid-column:1 / 3;}
+ .editor-shell .editor-text-toggle{grid-row:2;grid-column:1 / 3;width:100%;min-height:44px;}
+ .editor-info-toggle{grid-column:3;grid-row:1 / 3;align-self:stretch;}
+ .editor-mode-bar #editor-mode-info{grid-column:1 / -1;}
+ .editor-focus .editor-mode-bar{grid-template-columns:minmax(0,1fr) 92px 44px;}
+ .editor-focus .editor-mode-buttons{grid-column:1;}
+ .editor-focus .editor-mode-buttons button{font-size:11px;padding:4px 2px;}
+ .editor-focus .editor-text-toggle{grid-row:1;grid-column:2;font-size:11px;padding:4px;}
+ .editor-focus .editor-info-toggle{grid-row:1;grid-column:3;}
+ .editor-focus .editor-tool-content{max-height:min(23dvh,200px);}
+ .editor-focus .editor-workbench[data-sheet-open="true"] .editor-preview-stage .synthetic-preview{width:min(100%,98px);}
+ .editor-focus .editor-transport{gap:3px;}
+ .editor-focus .timeline-heading{gap:4px;}
+ .editor-focus .editor-tool-tabs button{font-size:11px;}
+}
+@media(max-width:360px){.editor-command-meta .editor-demo-label{display:none;}.editor-shell .editor-export .ui-icon{display:none;}.editor-focus .editor-mode-bar{grid-template-columns:minmax(0,1fr) 80px 44px;}}
+
+@media(max-width:700px){
+ .app-shell:has(.wizard-workspace)>.app-header,.app-shell:has(.wizard-workspace)>.app-nav{display:none!important;}
+ .wizard-workspace{min-height:100dvh;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));}
+ .wizard-workspace .v2-panel{border:0;background:transparent;padding:0;}
+ .wizard-workspace .wizard-heading h2{font-size:22px;}
+}

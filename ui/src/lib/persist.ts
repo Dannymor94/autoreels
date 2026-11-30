@@ -40,6 +40,8 @@ function write(key: string, value: unknown): void {
 }
 
 export const persist = {
+  mobileFocus: ():boolean => read<boolean>("arl.mobileFocus")!==false,
+  setMobileFocus: (value:boolean) => write("arl.mobileFocus",value),
   editingMode: ():EditingMode => read<EditingMode>("arl.editingMode")==="manual"?"manual":"auto",
   setEditingMode: (mode:EditingMode) => write("arl.editingMode",mode),
   editorTool: ():EditorTool => {const t=read<EditorTool>("arl.editorTool");return t&&["cut","frame","sound","visual","transition","history","export"].includes(t)?t:"cut";},

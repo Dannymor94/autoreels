@@ -68,8 +68,9 @@ export function SyntheticCutPreview() {
   const guard=useRef(false);
   const [position,setPosition]=useState(0);
   const [tool,setTool]=useState<EditorTool>(()=>persist.editorTool());
-  const [focusMode,setFocusMode]=useState(false);
-  const [sheetOpen,setSheetOpen]=useState(true);
+  const [focusMode,setFocusMode]=useState(()=>window.matchMedia("(max-width:700px)").matches&&persist.mobileFocus());
+  const [sheetOpen,setSheetOpen]=useState(()=>!window.matchMedia("(max-width:700px)").matches||!persist.mobileFocus());
+  const [infoOpen,setInfoOpen]=useState(false);
   const [viewportHeight,setViewportHeight]=useState<number|null>(null);
   const focusButton=useRef<HTMLButtonElement>(null);
   const sheetContent=useRef<HTMLDivElement>(null);
@@ -77,11 +78,11 @@ export function SyntheticCutPreview() {
     if(!focusMode)return;
     const viewport=window.visualViewport;
     const resize=()=>setViewportHeight(Math.max(1,Math.floor(viewport?.height??window.innerHeight)));
-    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented){setFocusMode(false);setSheetOpen(true);}};
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented){setFocusMode(false);setSheetOpen(true);if(window.matchMedia("(max-width:700px)").matches)persist.setMobileFocus(false);}};
     resize();viewport?.addEventListener("resize",resize);window.addEventListener("resize",resize);window.addEventListener("keydown",escape);
     return()=>{viewport?.removeEventListener("resize",resize);window.removeEventListener("resize",resize);window.removeEventListener("keydown",escape);};
   },[focusMode]);
-  function toggleFocus(){setFocusMode(v=>!v);setSheetOpen(focusMode);focusButton.current?.focus();}
+  function toggleFocus(){const next=!focusMode;setFocusMode(next);setSheetOpen(!next);if(window.matchMedia("(max-width:700px)").matches)persist.setMobileFocus(next);focusButton.current?.focus();}
   const [mode,setMode]=useState<EditingMode>(()=>persist.editingMode());
   const [textOpen,setTextOpen]=useState(false);
   const [modulesOpen,setModulesOpen]=useState(false);
@@ -351,7 +352,7 @@ export function SyntheticCutPreview() {
   return <section className={"pipeline-settings synthetic-cut editor-shell"+(focusMode?" editor-focus":"")} style={focusMode&&viewportHeight?{height:viewportHeight}:undefined} aria-label="Демонстрационная нарезка предложений">
     <div className="editor-command-bar"><div className="editor-command-meta"><h2>Монтаж <span className="editor-demo-label">Демо</span></h2>
     <p className="secondary editor-demo-note">Встроенный исходник без речи.</p>
-    <p className="secondary">Ревизия нарезки: {q.data.revision}</p></div>
+    <p className="secondary editor-revision">Ревизия нарезки: {q.data.revision}</p></div>
     <button ref={focusButton} type="button" className="editor-focus-toggle editor-icon-button" aria-label={focusMode?"Выйти из полноэкранного режима":"На весь экран"} title={focusMode?"Выйти из полноэкранного режима":"На весь экран"} aria-pressed={focusMode} onClick={toggleFocus}><UiIcon name={focusMode?"minimize":"maximize"}/></button>
     <div className="editor-command-actions synthetic-word-list">
       <button type="button" className="editor-icon-button" aria-label="Отменить монтаж" title="Отменить монтаж" disabled={locked||undo.length<2} onClick={()=>navigate("undo")}><UiIcon name="undo"/></button>
@@ -376,7 +377,8 @@ export function SyntheticCutPreview() {
         {(["auto","manual"] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>{setMode(m);persist.setEditingMode(m);}}>{m==="auto"?"Автомонтаж":"Ручной монтаж"}</button>)}
       </div>
       <button type="button" className="editor-text-toggle" aria-pressed={textOpen} aria-controls="editor-text-panel" onClick={()=>{setTextOpen(v=>!v);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}}>Работа с текстом</button>
-      <p className="secondary">{mode==="auto"?"Предложения можно принять вручную. Ничего не применяется само.":"Все ручные инструменты доступны; предложения скрыты."}</p>
+      <button type="button" className="editor-info-toggle editor-icon-button" aria-label="О режимах монтажа" aria-expanded={infoOpen} aria-controls="editor-mode-info" onClick={()=>setInfoOpen(v=>!v)}><UiIcon name="info"/></button>
+      <p id="editor-mode-info" className="secondary" hidden={!infoOpen}>{mode==="auto"?"Предложения можно принять вручную. Ничего не применяется само.":"Все ручные инструменты доступны; предложения скрыты."}</p>
     </div>
     <div className="editor-workbench" data-sheet-open={sheetOpen}>
       <div className="editor-stage">
@@ -415,14 +417,14 @@ export function SyntheticCutPreview() {
       <button type="button" aria-label="На 0,1 секунды назад" disabled={!usable||position<=0} onClick={()=>{video.current?.pause();stopMusic();move(position-0.1);}}>−0,1 с</button>
       <button type="button" aria-label="На 0,1 секунды вперёд" disabled={!usable||position>=plan.duration} onClick={()=>{video.current?.pause();stopMusic();move(position+0.1);}}>+0,1 с</button>
     </div>
-    <button disabled={!usable} onClick={()=>{
+    <button className="editor-play" type="button" aria-label={playing?"Пауза":"Смотреть нарезку"} disabled={!usable} onClick={()=>{
       const v=video.current;if(!v)return;
       if(!v.paused){v.pause();stopMusic();return;}
       const start=position>=plan.duration-0.01?0:position;
       if(start===0)move(0);
       startMusic(plan,start,"montage");
       void v.play().catch(()=>{stopMusic();setError(true);setPlaying(false);});
-    }}>{playing?"Пауза":"Смотреть нарезку"}</button>
+    }}><UiIcon name={playing?"pause":"play"}/><span>{playing?"Пауза":"Смотреть"}</span></button>
     {error&&<p role="alert">Видео недоступно; план нарезки можно посмотреть без воспроизведения.</p>}
 
         </div>
@@ -433,7 +435,7 @@ export function SyntheticCutPreview() {
       </div>
       <div className="editor-inspector">
         <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
-          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Экспорт"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
+          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","MP4-тест"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
             onClick={()=>openTool(id)}>{label}</button>)}
           <button type="button" className="editor-sheet-toggle" aria-label={sheetOpen?"Свернуть инструменты":"Развернуть инструменты"} aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть":"Открыть"}</button>
         </div>
