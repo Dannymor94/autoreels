@@ -477,11 +477,21 @@ def _materialize_revision(fixture, op, provenance=None):
     is absent from the current clip. Materialize only the requested set, not
     the Cartesian product of edits and montage settings.
     """
-    base_op = op.model_copy(update={"corrections":None})
+    base_op = op.model_copy(update={"corrections":None,"subtitle_style":None})
     preview = _selection(fixture, base_op)
     choices = fixture[3]
     raw = choices[base_op.selection_key]
+    if op.corrections is None and op.subtitle_style is None:
+        return raw
+    manifest = Manifest.model_validate_json(raw)
+    reel = manifest.reels[0]
+    if op.subtitle_style is not None:
+        reel=reel.model_copy(update={"subtitle_style":op.subtitle_style})
     if op.corrections is None:
+        styled=manifest.model_copy(update={"reels":[reel]})
+        raw=styled.model_dump_json().encode("utf-8")
+        Manifest.model_validate_json(raw).reels[0].check_segments()
+        choices[op.selection_key]=raw
         return raw
     words, sentences, smap = _fixture_speech()
     order = tuple(preview.order)
@@ -496,8 +506,6 @@ def _materialize_revision(fixture, op, provenance=None):
     plan=provenance[order]
     if plan.errors:
         raise revisions.Conflict("fixture subtitle provenance unavailable")
-    manifest = Manifest.model_validate_json(raw)
-    reel = manifest.reels[0]
     try:
         cues = project_tokens(reel.subtitles, source_keys=plan._subtitle_source_keys,
                               words=words, sentences=sentences, play=order,

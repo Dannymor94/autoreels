@@ -39,7 +39,7 @@ from autoreels.core.progress import is_tty, render_bar
 from autoreels.core.calibration import face_close_crop
 from autoreels.core.models import Crop, GraphicLayer, Manifest, Segment, SetupProfile
 from autoreels.core.playback_timing import build_window_timing
-from autoreels.local.subtitles import build_ass, remap_to_output
+from autoreels.local.subtitles import build_ass, remap_to_output, caption_preset
 from autoreels.local.assets import resolve_audio_asset, resolve_image_asset, resolve_video_asset
 from autoreels.local.fx import output_time as fx_output_time, plate_start, punch_point, punch_times, push_vf
 from autoreels.local.fx import timeline as fx_timeline
@@ -3509,7 +3509,7 @@ def _render_segments(
                                          cold_open=getattr(reel, "cold_open", None) is not None)
                              if _title and _fx.get("plate_after_hook") else 0.0)
                 ass_path.write_text(
-                    build_ass(ass_words, cfg=subtitles_cfg, clip_start=0.0, title=_title,
+                    build_ass(ass_words, cfg=caption_preset(subtitles_cfg,reel.subtitle_style), clip_start=0.0, title=_title,
                               enable_keywords=_kw_on, fx=_fx_ass, title_start=_title_t0),
                     encoding="utf-8",
                 )
@@ -4382,6 +4382,14 @@ def render_crop(
     zoom_cfg = render_cfg.zoom
     if zoom is not None and zoom != zoom_cfg.enabled:
         zoom_cfg = zoom_cfg.model_copy(update={"enabled": zoom})
+    if any(r.subtitle_style is not None for r in manifest.reels):
+        if subtitles_cfg is None:
+            raise RenderError("explicit subtitle style requires subtitle rendering")
+        if any(r.subtitle_style is not None and
+               (r.title_overlay or r.open_thought or r.fx or r.montage or
+                r.subtitle_emph_words or any(w.emph for w in r.subtitles))
+               for r in manifest.reels):
+            raise RenderError("explicit subtitle styles currently support plain captions only")
     outputs = _render_segments(
         manifest, inputs_dir=inputs_dir, out_dir=out_dir, render_cfg=render_cfg,
         ffmpeg=ffmpeg, encoder=encoder, vf=_crop_vf(manifest.setup), suffix="",

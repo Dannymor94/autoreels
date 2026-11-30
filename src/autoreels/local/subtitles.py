@@ -11,7 +11,7 @@ AA — альфа (00 непрозрачно, FF прозрачно). Коорд
 from __future__ import annotations
 
 from autoreels.core.config import SubtitlesConfig
-from autoreels.core.models import Word
+from autoreels.core.models import Word, SubtitleStyle
 from autoreels.core.playback_timing import build_window_timing
 
 # alignment (нижний ряд numpad ASS): center=2, left=1, right=3.
@@ -167,6 +167,30 @@ def _ass_time(seconds: float) -> str:
     m, cs = divmod(cs, 6000)
     s, cs = divmod(cs, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def caption_preset(cfg: SubtitlesConfig, style: SubtitleStyle | None) -> SubtitlesConfig:
+    """V1 presets in the existing 1080x1920 ASS space; never mutate config.
+
+    No override retains the original config object. Keep installed font and
+    metrics; browser glyph parity is not implied.
+    """
+    if style is None:
+        return cfg
+    options = {
+        "classic": dict(font_size=120, text_color="FFFFFF", bold=True,
+                        position_v=156, fill_enabled=True, fill_opacity=100),
+        "accent": dict(font_size=144, text_color="FFE000", bold=True,
+                       position_v=336, fill_enabled=True, fill_opacity=100),
+        "minimal": dict(font_size=96, text_color="FFFFFF", bold=False,
+                        position_v=240, fill_enabled=False, fill_opacity=0),
+    }
+    return SubtitlesConfig.model_validate({
+        **cfg.model_dump(), **options[style],
+        "uppercase": False, "alignment": "center", "outline_color": "000000",
+        "outline_width": 2, "shadow": 0, "fill_color": "000000",
+        "words_per_line": 1, "fade_in_ms": 0, "fade_out_ms": 0,
+    })
 
 
 def _style_line(cfg: SubtitlesConfig) -> str:
