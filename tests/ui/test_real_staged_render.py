@@ -66,7 +66,7 @@ def _stage_config(tmp_path, monkeypatch):
     return ffprobe
 
 
-@pytest.mark.parametrize("style", [None, "accent"])
+@pytest.mark.parametrize("style", [None, "accent", dict(background=True,font_size=144,position_v=336,text_color="FFE000")])
 def test_actual_staged_render(tmp_path, monkeypatch, style):
     ffprobe = _stage_config(tmp_path, monkeypatch)
 
@@ -131,7 +131,7 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
         before, during = bright_pixels(0.1), bright_pixels(1.0)
         if style is None:
             assert during > before + 50, (before, during)
-        if style=="accent":
+        if style=="accent" or isinstance(style,dict):
             rgb=run("-v","error","-nostdin","-ss","1","-i",output,"-frames:v","1",
                     "-vf","crop=360:280:0:360,format=rgb24","-threads","1","-f","rawvideo","-")
             yellow=sum(r>150 and g>120 and b<90 for r,g,b in zip(rgb[0::3],rgb[1::3],rgb[2::3]))

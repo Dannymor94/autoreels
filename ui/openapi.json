@@ -344,6 +344,40 @@
         "title": "ComparisonState",
         "type": "object"
       },
+      "CustomSubtitleStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "boolean"
+          },
+          "font_size": {
+            "maximum": 180,
+            "minimum": 72,
+            "title": "Font Size",
+            "type": "integer"
+          },
+          "position_v": {
+            "maximum": 960,
+            "minimum": 96,
+            "title": "Position V",
+            "type": "integer"
+          },
+          "text_color": {
+            "pattern": "^[0-9A-F]{6}$",
+            "title": "Text Color",
+            "type": "string"
+          }
+        },
+        "required": [
+          "background",
+          "font_size",
+          "position_v",
+          "text_color"
+        ],
+        "title": "CustomSubtitleStyle",
+        "type": "object"
+      },
       "CutCommand": {
         "additionalProperties": false,
         "properties": {
@@ -479,6 +513,9 @@
                   "minimal"
                 ],
                 "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
               },
               {
                 "type": "null"
@@ -775,6 +812,9 @@
                 "type": "string"
               },
               {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -948,6 +988,9 @@
                   "minimal"
                 ],
                 "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/CustomSubtitleStyle"
               },
               {
                 "type": "null"
@@ -2141,7 +2184,7 @@
           "position_s": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -2555,7 +2598,7 @@
     }
   },
   "info": {
-    "title": "\u0410\u0432\u0442\u043e-\u0420\u0438\u043b\u0441 UI",
+    "title": "Авто-Рилс UI",
     "version": "1"
   },
   "openapi": "3.1.0",

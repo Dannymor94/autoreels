@@ -249,7 +249,17 @@ class GraphicLayer(BaseModel):
         return self
 
 
-SubtitleStyle = Literal["classic", "accent", "minimal"]
+class CustomSubtitleStyle(BaseModel):
+    # ASS reference canvas (1080x1920); bounded, canonical user settings.
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    background: bool = Field(strict=True)
+    font_size: int = Field(strict=True, ge=72, le=180)
+    position_v: int = Field(strict=True, ge=96, le=960)
+    text_color: str = Field(strict=True, pattern=r"^[0-9A-F]{6}$")
+
+
+SubtitleStyle = Literal["classic", "accent", "minimal"] | CustomSubtitleStyle
 
 
 class Reel(BaseModel):

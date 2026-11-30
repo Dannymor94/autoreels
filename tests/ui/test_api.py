@@ -1059,3 +1059,39 @@ def test_synthetic_caption_style_api_preserves_text_and_history(client,tmp_root)
     reset=save(before,dict(plan_sha256=initial,removed=[]),"undo-style",navigation="undo")
     assert reset["plan_sha256"]==initial
     assert all(p["subtitle_style"] is None for p in reset["plans"])
+
+
+def test_custom_caption_settings_revision(client,tmp_root):
+    import json
+    import autoreels.orchestr.settings as settings
+    from autoreels.orchestr.settings import Settings
+    settings.settings=Settings.from_env(root_override=str(tmp_root),synthetic_editor=True)
+    path="/api/synthetic-cut"
+    initial=client.get(path).json()
+    custom=dict(background=False,font_size=132,position_v=480,text_color="22CCAA")
+    def ref(state):
+        return dict(base_revision=state["revision"],base_plan_sha256=state["plan_sha256"],clip_uid=state["clip_uid"])
+    def preview(state,style):
+        return client.get(path+"/style-preview",params=dict(**ref(state),style=json.dumps(style)))
+    def save(state,p,name,**extra):
+        r=client.put(path,json=dict(op_id=name,**ref(state),candidate_plan_sha256=p["plan_sha256"],
+            removed=p["removed"],subtitle_style=p.get("subtitle_style"),subtitle_tokens=p.get("subtitle_tokens"),**extra))
+        assert r.status_code==200,r.text
+        return r.json()
+    for invalid in ({**custom,"font_size":181},{**custom,"background":1},{**custom,"text_color":"invalid"},{**custom,"position_v":0},{**custom,"extra":True}):
+        assert preview(initial,invalid).status_code==422
+    r=preview(initial,custom)
+    assert r.status_code==200,r.text
+    p=r.json()
+    assert p["subtitle_style"]==custom and p["plan_sha256"]!=initial["plan_sha256"]
+    styled=save(initial,p,"custom")
+    assert client.get(path).json()==styled
+    assert preview(initial,{**custom,"font_size":144}).status_code==409
+    cut=next(x for x in styled["plans"] if x["removed"]==[2] and not any(x[k] for k in ("trim","rates","crop","music","dip_ms","graphic")))
+    removed=save(styled,cut,"cut")
+    assert all(x["subtitle_style"]==custom for x in removed["plans"])
+    restored=save(removed,p,"undo-cut",navigation="undo")
+    reset=save(restored,dict(plan_sha256=initial["plan_sha256"],removed=[]),"undo-style",navigation="undo")
+    assert reset["plan_sha256"]==initial["plan_sha256"]
+    redo=save(reset,p,"redo-style",navigation="redo")
+    assert redo["plan_sha256"]==styled["plan_sha256"]
