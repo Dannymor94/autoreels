@@ -37,28 +37,28 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
       <p className="secondary">{contextual?"Сохранение выбранного монтажа":"Подготовка места исполнения"}</p></div></div>
     {!contextual&&<p>Выберите предпочтительный режим. Это не запускает обработку и не передаёт файлы.</p>}
     {(ref||route.invalidCut)&&<section className="pipeline-settings" aria-label="Выбранный демонстрационный монтаж">
-      <h2>Выбранный демонстрационный монтаж</h2>
+      <h2>{contextual?"Монтаж · демо":"Выбранный демонстрационный монтаж"}</h2>
       {ref&&<p>Запрошена ревизия: {ref.revision}</p>}
       {ref&&cut.isFetching&&<p role="status">Проверяем сохранённую ревизию…</p>}
       {bound&&<p role="status">Ревизия подтверждена.</p>}
       {selectedPlan&&<p className="secondary">Длительность монтажа: {selectedPlan.duration.toFixed(2)} с</p>}
       {(route.invalidCut||(!cut.isFetching&&!bound))&&<p role="alert">Ревизия недоступна или изменилась. Выберите монтаж заново в редакторе.</p>}
-      <button type="button" onClick={()=>navigate({name:"editor"})}>Вернуться к монтажу</button>
+      <button type="button" className="export-back" onClick={()=>navigate({name:"editor"})}>Вернуться к монтажу</button>
     </section>}
     {isLoading && <p role="status">Загрузка возможностей…</p>}
     {(error || (data && !supported)) && <p role="alert">Возможности недоступны. <button onClick={() => void refetch()}>Повторить</button></p>}
     {contextual&&bound&&<section className="v2-panel export-quality" aria-label="Качество экспорта">
       <h2>Качество</h2>
       <div className="export-format"><strong>Тестовый MP4</strong><span>96 × 160 · H.264 · 30 кадр/с · без звука</span></div>
-      <p className="secondary">Это единственный доступный профиль локального демо. 720p, 1080p и экспорт со звуком ещё не подключены.</p>
+      <p className="secondary">720p, 1080p и звук пока недоступны.</p>
     </section>}
     {supported && (!contextual||bound) && <fieldset className="target-modes">
       <legend>Где выполнять рендер?</legend>
       {displayModes.map(m => <label key={m.kind} className="target-option">
         <input type="radio" name="render-mode" checked={kind === m.kind} onChange={() => setKind(m.kind)} />
         <span><strong>{descriptions[m.kind].name}</strong>
-          <span className="secondary">{descriptions[m.kind].detail}</span>
-          <span className="secondary">{contextual?(m.kind==="mobile"?"Тестовый MP4 в этом браузере, если поддерживается H.264":"Экспорт этой ревизии пока недоступен"):m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
+          {!contextual&&<span className="secondary">{descriptions[m.kind].detail}</span>}
+          <span className="secondary">{contextual?(m.kind==="mobile"?"Локальный тест в браузере · при поддержке H.264":"Пока недоступен для этой ревизии"):m.integration === "device_spike_pending" ? "Нужна проверка рендера на устройстве" : "Подключение исполнителя запланировано"}</span>
         </span>
       </label>)}
     </fieldset>}
@@ -67,7 +67,7 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
       <p role="status">{nodes.length === 0 ? "Подключённых исполнителей нет" : "Зарегистрировано исполнителей: " + nodes.length}</p>
       {nodes.map(t => <p key={t.target_id} className="secondary">{t.platform} · {t.authorized && t.availability === "ready" ? "Готовность подтверждена" : "Недоступен для запуска"}</p>)}
     </section>}
-    {selected?.kind==="mobile"&&bound&&cut.data&&<SavedCutExport key={ref!.revision+":"+ref!.sha} view={cut.data} disabled={false}/>}
+    {selected?.kind==="mobile"&&bound&&cut.data&&<SavedCutExport key={ref!.revision+":"+ref!.sha} view={cut.data} disabled={false} compact/>}
     {selected?.kind==="mobile"&&!contextual&&<MobileCodecProbe/>}
     {ref&&bound&&selected&&selected.kind!=="mobile"&&<p className="secondary">Рендер выбранной ревизии на этом исполнителе пока не подключён. Для явного локального браузерного теста выберите «На телефоне».</p>}
     {contextual&&bound&&!selected&&<p className="secondary">Выберите устройство, чтобы продолжить. Обработка не запускается автоматически.</p>}
