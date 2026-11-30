@@ -249,6 +249,7 @@ async function main() {
           await page.getByLabel("Поиск",{exact:true}).fill("Новый исходник");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Поиск",{exact:true}).fill("");
+          await page.getByRole("button",{name:"Фильтры",exact:true}).click();
           await page.getByLabel("Фильтр проектов").selectOption("ready");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Фильтр проектов").selectOption("all");
@@ -258,6 +259,7 @@ async function main() {
           try{
             await page.getByRole("button",{name:"Новый проект",exact:true}).click();
             const wizard=page.getByRole("region",{name:"Создание проекта"});
+            assert.equal(await page.locator(".project-list").count(),0,"wizard is a dedicated view");
             await wizard.getByLabel("Выбрать видео",{exact:true}).setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
             await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
             await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
@@ -273,6 +275,11 @@ async function main() {
           console.log("PASS V2 theme persistence, project search/filter, local wizard without writes");
           await page.getByRole("button",{name:"Открыть деморедактор",exact:true}).click();
           await page.waitForURL(/#\/editor$/);
+          await page.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
+          assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false);
+          assert.equal(await page.locator("#editor-sheet").isVisible(),false);
+          await captureV2(page,"390-editor-default-focus");
+          await page.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).click();
           const textDemo=page.getByText("Текст · отдельная демонстрация",{exact:true});
           await textDemo.click();
           const demo=page.getByRole("region",{name:"Демонстрационный текстовый редактор"});
@@ -634,7 +641,7 @@ async function main() {
           });
           await page.waitForFunction(()=>Number(document.querySelector(".cut-dip-overlay")?.style.opacity)>0.9);
           async function checkEffectExport(revision,check){
-            await tool("Экспорт");
+            await tool("MP4-тест");
             const region=cut.getByRole("region",{name:"Экспорт сохранённой тестовой нарезки"});
             await region.getByRole("button",{name:"Сформировать MP4 этой ревизии",exact:true}).click();
             await region.getByText("Тестовый MP4 сформирован.",{exact:true}).waitFor({timeout:30000});

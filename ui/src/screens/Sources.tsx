@@ -13,6 +13,7 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   const q=useQuery({queryKey:["projects"],queryFn:api.projects,retry:false});
   const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [size,setSize]=useSize();
+  const [filtersOpen,setFiltersOpen]=useState(false);
   const [search,setSearch]=useState(""),[status,setStatus]=useState("all"),[sort,setSort]=useState("default"),[creating,setCreating]=useState(false);
   const items=q.data??[];
   const term=search.trim().toLocaleLowerCase("ru");
@@ -20,11 +21,11 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   if(sort==="name")visible=[...visible].sort((a,b)=>(a.display_name??a.stem).localeCompare(b.display_name??b.stem,"ru"));
   if(sort==="clips")visible=[...visible].sort((a,b)=>b.clip_count-a.clip_count);
   const ready=items.filter(x=>x.status==="ready").length;
+  if(creating)return <main className="workspace wizard-workspace"><ProjectWizard onClose={()=>setCreating(false)}/></main>;
   return <main className="workspace project-home">
     <div className="workspace-heading"><div><h1>Проекты</h1><p className="secondary">Продолжите монтаж или подготовьте новое видео</p></div>
-      <button type="button" className="v2-primary" aria-expanded={creating} onClick={()=>setCreating(v=>!v)}><UiIcon name="plus"/>{creating?"Закрыть создание":"Новый проект"}</button>
+      <button type="button" className="v2-primary" aria-expanded={creating} onClick={()=>setCreating(v=>!v)}><UiIcon name="plus"/>Новый проект</button>
     </div>
-    {creating&&<ProjectWizard onClose={()=>setCreating(false)}/>}
     {q.isLoading&&<section className="v2-panel" role="status">Загрузка проектов…</section>}
     {q.isError&&<section className="v2-panel" role="alert"><h2 className="v2-alert">Ошибка: не удалось загрузить проекты</h2><p className="secondary">Проверьте подключение к локальному серверу.</p><div><button className="v2-button" onClick={()=>void q.refetch()}>Повторить загрузку</button></div></section>}
     {q.isSuccess&&<>
@@ -35,12 +36,15 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
       </section>
       <div className="project-toolbar">
         <label>Поиск<input className="v2-input" value={search} maxLength={120} placeholder="Название проекта" onChange={e=>setSearch(e.target.value)}/></label>
+        <button className="v2-button project-filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="project-filters" onClick={()=>setFiltersOpen(v=>!v)}><UiIcon name="settings"/>Фильтры{status!=="all"||sort!=="default"?" · активны":""}</button>
+        <div id="project-filters" className="project-filter-fields" data-open={filtersOpen}>
         <label>Статус<select className="v2-input" value={status} onChange={e=>setStatus(e.target.value)} aria-label="Фильтр проектов">
           <option value="all">Все проекты</option>{(Object.entries({ready:"Есть ролики",unprocessed:"Не обработан",draft:"Черновик",failed:"Ошибка",empty:"Нет роликов",unknown:"Неясный статус"}) as [ProjectItem["status"],string][]).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select></label>
         <label>Сортировка<select className="v2-input" value={sort} onChange={e=>setSort(e.target.value)}>
           <option value="default">По умолчанию</option><option value="name">По названию</option><option value="clips">По числу клипов</option></select></label>
         <SizePicker value={size} onChange={setSize}/>
+        </div>
       </div>
       {!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите видео в мастере создания проекта или попробуйте деморедактор.</p></section>}
       {!!items.length&&!visible.length&&<section className="v2-panel"><h2>Ничего не найдено</h2><div><button className="v2-button" onClick={()=>{setSearch("");setStatus("all");}}>Сбросить фильтры</button></div></section>}
