@@ -180,7 +180,7 @@ def _publish(w,path,receipt):
         temp.unlink(missing_ok=True)
 
 
-def _validate_artifact(output):
+def _validate_artifact(output,expected_duration):
     if not 0<output.stat().st_size<=LIMIT:
         raise ValueError("artifact size out of bounds")
     info=json.loads(subprocess.run(["ffprobe","-v","error","-show_streams","-of","json",str(output)],
@@ -191,7 +191,8 @@ def _validate_artifact(output):
     vd,ad=float(v["duration"]),float(a["duration"])
     if (len(streams)!=2 or (v["codec_name"],a["codec_name"])!=("h264","aac")
             or (v["width"],v["height"])!=(360,640)
-            or not 0<vd<=10 or not 0<ad<=10 or abs(vd-ad)>0.1):
+            or not 0<vd<=10 or not 0<ad<=10 or abs(vd-ad)>0.1
+            or abs(vd-expected_duration)>0.15):
         raise ValueError("artifact validation failed")
     subprocess.run(["ffmpeg","-v","error","-xerror","-nostdin","-i",str(output),
         "-map","0:v:0","-map","0:a:0","-f","null","-"],check=True,capture_output=True,timeout=20)
@@ -238,7 +239,7 @@ def command(root,config,body):
                     staged_executor.run_supervised_bound(ledger,prepared.bound,worker_id="registered-worker",
                         clock_ms=lambda:time.monotonic_ns()//1_000_000,
                         fixture_argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w)),
-                        verify=_validate_artifact,timeout_sec=60)
+                        verify=lambda path:_validate_artifact(path,snap.plan.planned_duration_s),timeout_sec=60)
                 except Exception:
                     # No inferred failure or retry. Quarantine if ownership
                     # can be acquired; this is NOT proof that the child died.

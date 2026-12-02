@@ -1139,3 +1139,84 @@ def test_registered_export_default_off(client,tmp_root):
     assert client.put(path,json=body).status_code==409
     assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
     assert not (tmp_root/".ui-registered-export-v1").exists()
+
+
+@pytest.mark.parametrize("outcome",["cancel","uncertain"])
+def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_root,monkeypatch,outcome):
+    """Test HTTP lifecycle against the real Ledger and real process supervisor.
+    Use a controlled Python child, not FFmpeg, for deterministic cancellation
+    and abnormal exit. Actual FFmpeg acceptance is the HTTPS browser test.
+    """
+    import concurrent.futures
+    import shutil
+    import sys
+    import time
+    from autoreels.orchestr import (settings,registered_editor,registered_render,
+                                     pipeline_gateway,staged_executor)
+    from tests.ui.registered_editor_fixture import provision
+    config=provision(tmp_root,b"generated-fixture-placeholder")
+    workspace=tmp_root.parent/"export-slot"
+    workspace.mkdir()
+    for name in ("config","incoming","inputs","reviews"):
+        (workspace/name).mkdir()
+    repo=Path(__file__).resolve().parents[2]
+    for name in ("r0.yaml","render.yaml","subtitles.yaml"):
+        shutil.copyfile(repo/"config"/name,workspace/"config"/name)
+    (workspace/"config/render.local.yaml").write_text("role: both\n",encoding="utf-8")
+    (workspace/"incoming"/config.binding.source_name).write_bytes(b"generated-fixture-placeholder")
+    assert pipeline_gateway.register_fixture_source(workspace,intent=config.binding.intent,
+        inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
+        verify=lambda p:None)==config.binding
+    config=registered_editor.RegisteredEditorConfig(binding=config.binding,
+        initial_plan_sha256=config.initial_plan_sha256,export_workspace=workspace)
+    registered_render.provision(tmp_root,config)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-export"
+    state=client.get("/api/registered-editor").json()
+    body={"action":"start","op_id":"fixture-export","editor_revision":state["revision"],
+          "plan_sha256":state["plan_sha256"],"clip_uid":state["clip_uid"],"job_revision":None}
+    assert client.get(path).json()["status"]=="idle"
+    assert client.put(path,json={**body,"editor_revision":1}).status_code==409
+    assert client.get(path).json()["status"]=="idle"
+    assert client.put(path,json={**body,"argv":["sh"]}).status_code==422
+    original=staged_executor.run_supervised_bound
+    launches=[]
+    def child(ledger,bound,**kw):
+        launches.append(bound.request.job_id)
+        code="import time; time.sleep(20)" if outcome=="cancel" else "raise SystemExit(7)"
+        kw.update(fixture_argv=(sys.executable,"-c",code),timeout_sec=10)
+        return original(ledger,bound,**kw)
+    monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
+    if outcome=="cancel":
+        from autoreels.orchestr.app import app
+        def start():
+            with TestClient(app,base_url="http://127.0.0.1:8765") as other:
+                return other.put(path,json=body)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(start)
+            end=time.monotonic()+7
+            while time.monotonic()<end:
+                current=client.get(path).json()
+                if current["status"]=="running":
+                    break
+                time.sleep(0.05)
+            assert current["status"]=="running",current
+            cancel={**body,"action":"cancel","job_revision":current["job_revision"]}
+            assert client.put(path,json={**cancel,"job_revision":999}).status_code==409
+            response=client.put(path,json=cancel)
+            assert response.status_code==200,response.text
+            assert response.json()["status"] in ("cancelling","cancelled")
+            finished=future.result(timeout=12)
+        expected="cancelled"
+    else:
+        finished=client.put(path,json=body)
+        expected="reconcile"
+    assert finished.status_code==200,finished.text
+    final=finished.json()
+    assert final["status"]==expected and not final["artifact_ready"]
+    assert client.get(path).json()==final
+    assert client.put(path,json=body).json()==final
+    assert launches==["fixture-export"]
+    assert client.put(path,json={**body,"op_id":"another"}).status_code==409
+    assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
+    assert not (workspace/"reels-out").exists()
