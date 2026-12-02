@@ -279,13 +279,13 @@ def set_source_meta(stem: str, body: SourceMetaIn) -> SourceMetaOut:
     return SourceMetaOut(stem=stem, display_name=stored)
 
 
-@app.get("/api/registered-batch", response_model=list[registered_render.ExportView])
+@app.get("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
 def registered_batch_view():
     s = _cfg.settings
     return registered_batch.view(s.root,s.registered_editor)
 
 
-@app.put("/api/registered-batch", response_model=list[registered_render.ExportView])
+@app.put("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
 def registered_batch_command(body: list[registered_render.ExportCommand]):
     s = _cfg.settings
     return registered_batch.command(s.root,s.registered_editor,body)

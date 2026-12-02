@@ -1259,3 +1259,72 @@ def test_registered_batch_default_off(client):
     assert client.get("/api/registered-batch").json()==[]
     assert client.put("/api/registered-batch",json=[]).status_code==409
     assert client.get("/api/registered-batch/artifact?artifact="+"a"*64+"&op_id=x").status_code==409
+
+
+@pytest.mark.parametrize("outcome",["uncertain","cancel_before_claim"])
+def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,outcome):
+    import shutil
+    import sys
+    import yaml
+    from autoreels.orchestr import (settings,registered_editor,registered_render,registered_batch,
+                                     pipeline_gateway,staged_executor)
+    from tests.ui.registered_editor_fixture import provision
+    raw=b"generated-batch-fixture"
+    config=provision(tmp_root,raw,batch=True)
+    workspace=tmp_root.with_name(tmp_root.name+"-batch")
+    workspace.mkdir()
+    for name in ("config","incoming","inputs","reviews"):
+        (workspace/name).mkdir()
+    repo=Path(__file__).resolve().parents[2]
+    for name in ("r0.yaml","render.yaml","subtitles.yaml"):
+        shutil.copyfile(repo/"config"/name,workspace/"config"/name)
+    (workspace/"config/render.local.yaml").write_text("role: both\n")
+    sub=workspace/"config/subtitles.yaml"
+    cfg=yaml.safe_load(sub.read_text())
+    cfg.update(font="DejaVu Sans",font_metrics="")
+    sub.write_text(yaml.safe_dump(cfg))
+    (workspace/"incoming"/config.binding.source_name).write_bytes(raw)
+    assert pipeline_gateway.register_fixture_source(workspace,intent=config.binding.intent,
+        inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
+        verify=lambda p:None)==config.binding
+    config=registered_editor.RegisteredEditorConfig(binding=config.binding,
+        initial_plan_sha256=config.initial_plan_sha256,export_workspace=workspace,batch_mode=True)
+    registered_render.provision(tmp_root,config)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-batch"
+    rows=client.get(path).json()
+    assert [r["clip_alias"] for r in rows]==["r01","r02"]
+    assert client.get("/api/registered-export").json()["status"]=="disabled"
+    bodies=[{"action":"start","op_id":f"batch-{i}","editor_revision":r["editor_revision"],
+        "plan_sha256":r["plan_sha256"],"clip_uid":r["clip_uid"],"job_revision":None} for i,r in enumerate(rows)]
+    assert client.put(path,json=[bodies[0],bodies[0]]).status_code==422
+    assert client.put(path,json=[bodies[0],{**bodies[1],"editor_revision":1}]).status_code==422
+    assert client.put(path,json=[bodies[0],{**bodies[1],"clip_uid":"0"*64}]).status_code==409
+    assert all(r["status"]=="idle" for r in client.get(path).json())
+    launches=[]
+    original=staged_executor.run_supervised_bound
+    def child(ledger,bound,**kw):
+        launches.append(bound.request.job_id)
+        kw.update(fixture_argv=(sys.executable,"-c","raise SystemExit(7)"),timeout_sec=10)
+        return original(ledger,bound,**kw)
+    monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
+    # Reverse selection order: the returned clip aliases must remain stable.
+    bodies.reverse()
+    accepted=client.put(path,json=bodies)
+    assert accepted.status_code==200,accepted.text
+    rows=accepted.json()
+    assert [r["clip_alias"] for r in rows]==["r02","r01"]
+    assert [r["status"] for r in rows]==["queued","queued"] and not launches
+    assert client.put(path,json=bodies).json()==rows
+    if outcome=="cancel_before_claim":
+        cancel={**bodies[0],"action":"cancel","job_revision":rows[0]["job_revision"]}
+        assert client.put(path,json=[cancel]).status_code==200
+    assert registered_batch.worker_once(tmp_root,config) is True
+    final=client.get(path).json()
+    assert [r["status"] for r in final]==(["cancelled","reconcile"] if outcome=="cancel_before_claim" else ["reconcile","reconcile"])
+    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    assert registered_batch.worker_once(tmp_root,config) is True
+    assert client.put(path,json=bodies).json()==final
+    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    assert not any(r["artifact_ready"] for r in final)
+    assert client.get(path+"/artifact?artifact="+"a"*64+"&op_id="+bodies[0]["op_id"]).status_code==409

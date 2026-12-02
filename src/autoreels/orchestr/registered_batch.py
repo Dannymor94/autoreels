@@ -18,6 +18,10 @@ from .plan_view import project_plan,MAX_PLAN_BYTES
 from .review_draft import _read
 from .registered_runtime import snapshot
 
+class BatchMemberView(single.ExportView):
+    clip_alias: str | None
+
+
 class Member(BaseModel):
     model_config=ConfigDict(strict=True,extra="forbid",frozen=True)
     clip: str
@@ -71,8 +75,8 @@ def _jobs(ledger,r):
         raise execution.Conflict("partial batch reservation")
     return jobs
 
-def _row(command,status,job=None,ready=False):
-    return single.ExportView(enabled=True,status=status,op_id=command.op_id if command else None,
+def _row(command,status,job=None,ready=False,clip=None):
+    return BatchMemberView(enabled=True,status=status,clip_alias=clip,op_id=command.op_id if command else None,
         editor_revision=command.editor_revision if command else None,
         plan_sha256=command.plan_sha256 if command else None,clip_uid=command.clip_uid if command else None,
         job_revision=job.revision if job else None,artifact_sha256=job.artifact_sha256 if job else None,
@@ -95,10 +99,10 @@ def _views(root,config,w,ledger,receipt_path,plan):
             rev=store.current(registered_editor.PROJECT)
             if not registered_editor._valid_clips(rev,config):
                 raise ValueError("unsupported batch inventory")
-            return [single.ExportView(enabled=True,status="idle",op_id=None,editor_revision=rev.number,
+            return [BatchMemberView(enabled=True,status="idle",clip_alias=alias,op_id=None,editor_revision=rev.number,
                 plan_sha256=rev.plan_sha256,clip_uid=uid,job_revision=None,artifact_sha256=None,artifact_ready=False)
-                for _,uid in rev.clip_uids]
-    return [_row(m.command,j.status if j else "preparation_unconfirmed",j,_ready(w,m,j,config))
+                for alias,uid in rev.clip_uids]
+    return [_row(m.command,j.status if j else "preparation_unconfirmed",j,_ready(w,m,j,config),m.clip)
             for m,j in zip(r.members,_jobs(ledger,r))]
 
 def view(root,config):
@@ -159,7 +163,7 @@ def command(root,config,bodies):
                         for b,it in zip(bodies,batch.items)))
                     single._publish(w,receipt,r)
                     jobs=staged_executor.admit_fixture_batch(ledger,batch.bounds)
-                    return [_row(m.command,j.status,j) for m,j in zip(r.members,jobs)]
+                    return [_row(m.command,j.status,j,clip=m.clip) for m,j in zip(r.members,jobs)]
             if len(bodies)!=1 or bodies[0].action!="cancel":
                 raise ValueError("only individual cancellation supported")
             b=bodies[0]

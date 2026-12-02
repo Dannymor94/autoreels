@@ -53,6 +53,126 @@
         "title": "AnalysisDefaults",
         "type": "object"
       },
+      "BatchMemberView": {
+        "properties": {
+          "artifact_ready": {
+            "title": "Artifact Ready",
+            "type": "boolean"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "clip_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Alias"
+          },
+          "clip_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Uid"
+          },
+          "editor_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editor Revision"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "job_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Revision"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op Id"
+          },
+          "plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Sha256"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "idle",
+              "preparation_unconfirmed",
+              "queued",
+              "running",
+              "cancelling",
+              "reconcile",
+              "success",
+              "empty",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "status",
+          "op_id",
+          "editor_revision",
+          "plan_sha256",
+          "clip_uid",
+          "job_revision",
+          "artifact_sha256",
+          "artifact_ready",
+          "clip_alias"
+        ],
+        "title": "BatchMemberView",
+        "type": "object"
+      },
       "CapabilitiesResponse": {
         "properties": {
           "source": {
@@ -3460,7 +3580,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ExportView"
+                    "$ref": "#/components/schemas/BatchMemberView"
                   },
                   "title": "Response Registered Batch View Api Registered Batch GET",
                   "type": "array"
@@ -3494,7 +3614,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ExportView"
+                    "$ref": "#/components/schemas/BatchMemberView"
                   },
                   "title": "Response Registered Batch Command Api Registered Batch PUT",
                   "type": "array"

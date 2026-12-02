@@ -497,6 +497,32 @@ export interface components {
             /** Target Sec */
             target_sec: number;
         };
+        /** BatchMemberView */
+        BatchMemberView: {
+            /** Artifact Ready */
+            artifact_ready: boolean;
+            /** Artifact Sha256 */
+            artifact_sha256: string | null;
+            /** Clip Alias */
+            clip_alias: string | null;
+            /** Clip Uid */
+            clip_uid: string | null;
+            /** Editor Revision */
+            editor_revision: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Job Revision */
+            job_revision: number | null;
+            /** Op Id */
+            op_id: string | null;
+            /** Plan Sha256 */
+            plan_sha256: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "disabled" | "idle" | "preparation_unconfirmed" | "queued" | "running" | "cancelling" | "reconcile" | "success" | "empty" | "failed" | "cancelled";
+        };
         /** CapabilitiesResponse */
         CapabilitiesResponse: {
             /** Source */
@@ -1664,7 +1690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportView"][];
+                    "application/json": components["schemas"]["BatchMemberView"][];
                 };
             };
         };
@@ -1688,7 +1714,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportView"][];
+                    "application/json": components["schemas"]["BatchMemberView"][];
                 };
             };
             /** @description Validation Error */

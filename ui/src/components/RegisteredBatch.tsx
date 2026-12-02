@@ -6,7 +6,10 @@ const active=(s:ExportView)=>["queued","running","cancelling"].includes(s.status
 export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;locked:boolean}){
   const key=["registered-batch",editor.revision,editor.plan_sha256];
   const qc=useQueryClient();
-  const [picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(false);
+  const identity=editor.revision+":"+editor.plan_sha256;
+  const [selection,setSelection]=useState<{identity:string;uids:string[]}>({identity:"",uids:[]});
+  const picked=selection.identity===identity?selection.uids:[];
+  const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const guard=useRef(false);
   const q=useQuery({queryKey:key,queryFn:api.registeredBatch,retry:false,
     refetchInterval:query=>query.state.data?.some(active)?500:false});
@@ -32,13 +35,13 @@ export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;loc
   return <section className="v2-panel registered-export" aria-label="Пакетный экспорт">
     <h3>Пакетный экспорт MP4</h3>
     <p>{idle?"Выберите клипы одной ревизии":"Зафиксированный пакет · "+rows.filter(r=>r.status==="success").length+" из "+rows.length+" готово"}</p>
-    {rows.map((r,i)=><div className="plan-window" key={r.clip_uid??i}>
+    {rows.map((r,i)=>{const label=r.clip_alias?Number(r.clip_alias.slice(1)):i+1;return <div className="plan-window" key={r.clip_uid??i}>
       {idle&&r.clip_uid?<label><input type="checkbox" checked={picked.includes(r.clip_uid)} disabled={locked||busy||error}
-        onChange={e=>setPicked(old=>e.target.checked?[...old,r.clip_uid!]:old.filter(x=>x!==r.clip_uid))}/> Клип {i+1}</label>:<strong>Клип {i+1}</strong>}
+        onChange={e=>setSelection({identity,uids:e.target.checked?[...picked,r.clip_uid!]:picked.filter(x=>x!==r.clip_uid)})}/> Клип {label}</label>:<strong>Клип {label}</strong>}
       <p role="status">{labels[r.status]}{r.editor_revision!==null?" · ревизия "+r.editor_revision:""}</p>
-      {active(r)&&<button disabled={busy||r.status==="cancelling"} onClick={()=>cancel(r)}>Отменить клип {i+1}</button>}
-      {r.artifact_ready&&r.artifact_sha256&&r.op_id&&<a download={"clip-"+(i+1)+".mp4"} href={"/api/registered-batch/artifact?artifact="+r.artifact_sha256+"&op_id="+encodeURIComponent(r.op_id)}>Скачать клип {i+1}</a>}
-    </div>)}
+      {active(r)&&<button disabled={busy||r.status==="cancelling"} onClick={()=>cancel(r)}>Отменить клип {label}</button>}
+      {r.artifact_ready&&r.artifact_sha256&&r.op_id&&<a download={"clip-"+label+".mp4"} href={"/api/registered-batch/artifact?artifact="+r.artifact_sha256+"&op_id="+encodeURIComponent(r.op_id)}>Скачать клип {label}</a>}
+    </div>;})}
     {idle&&<button disabled={locked||busy||error||q.isError||q.isFetching||chosen.length<2} onClick={start}>Запустить пакет ({chosen.length})</button>}
     {rows.some(r=>r.status==="reconcile"||r.status==="preparation_unconfirmed")&&<p role="alert">Пакет остановлен до сверки. Автоматический повтор запрещён.</p>}
     {(error||q.isError)&&<p role="alert">Ответ не подтверждён. Обновите состояние.</p>}
