@@ -72,9 +72,19 @@ def _workspace(root,config):
     if (w is None or not w.is_absolute() or not w.is_dir() or w!=w.resolve()
             or w==root or w.is_relative_to(root) or root.is_relative_to(w)):
         raise ValueError("separate trusted export workspace required")
-    if not ingest.verify_fixture_receipt(w,config.binding):
-        raise ValueError("export source not provisioned")
     return w
+
+
+def _source_valid(w,config):
+    try:
+        return ingest.verify_fixture_receipt(w,config.binding)
+    except (OSError,ValueError):
+        return False
+
+
+def _require_source(w,config):
+    if not _source_valid(w,config):
+        raise ValueError("export source not provisioned")
 
 
 def _paths(w):
@@ -92,6 +102,7 @@ def _paths(w):
 def provision(root,config):
     """Trusted offline bootstrap of one fresh slot, not a request handler."""
     w=_workspace(root,config)
+    _require_source(w,config)
     control,db,receipt,plan,output=_paths(w)
     if any(os.path.lexists(p) for p in (control,plan,output.parent)):
         raise ValueError("export slot already used")
@@ -136,12 +147,15 @@ def _job(ledger,r):
     return job
 
 
-def _view(w,ledger,receipt_path,plan,output):
+def _view(w,ledger,receipt_path,plan,output,config):
     r=_receipt(w,receipt_path)
     job=_job(ledger,r)
     status=job.status if job else ("preparation_unconfirmed" if r or plan.exists() or output.parent.exists() else "idle")
+    source_valid=_source_valid(w,config)
+    if not source_valid and job is None:
+        status="preparation_unconfirmed"
     ready=False
-    if job and job.status=="success":
+    if source_valid and job and job.status=="success":
         try:
             ready=pipeline_gateway._staged_file_identity(w,output)[0]==job.artifact_sha256
         except (OSError,ValueError):
@@ -161,7 +175,7 @@ def view(root,config):
         w=_workspace(root,config)
         _,db,receipt,plan,output=_paths(w)
         with _ledger(db) as ledger:
-            return _view(w,ledger,receipt,plan,output)
+            return _view(w,ledger,receipt,plan,output,config)
     except (OSError,ValueError,sqlite3.Error,execution.Conflict):
         raise HTTPException(503,"registered export unavailable") from None
 
@@ -214,7 +228,8 @@ def command(root,config,body):
                     if r is not None:
                         if r.command!=body:
                             raise execution.Conflict("export slot already reserved")
-                        return _view(w,ledger,receipt_path,plan,output)
+                        return _view(w,ledger,receipt_path,plan,output,config)
+                    _require_source(w,config)
                     if plan.exists() or output.parent.exists():
                         raise execution.Conflict("export preparation unconfirmed")
                     with registered_editor._store(root,config,writable=True) as store:
@@ -254,7 +269,7 @@ def command(root,config,body):
                 # accepting an artifact, claiming again, or signaling a PID.
                 with staged_executor.fixture_lock(w):
                     ledger.apply(job.request.job_id,job.revision,execution.abandon)
-            return _view(w,ledger,receipt_path,plan,output)
+            return _view(w,ledger,receipt_path,plan,output,config)
     except (execution.Conflict,editor_revisions.Conflict):
         raise HTTPException(409,"registered export conflict") from None
     except ValueError:
@@ -293,6 +308,7 @@ def worker_once(root,config):
             return True
         bound=None
         try:
+            _require_source(w,config)
             if job.fence!=0:
                 raise execution.Conflict("previous attempt must not restart")
             raw=_read(w,plan,MAX_PLAN_BYTES)
@@ -338,5 +354,7 @@ def artifact(root,config,expected,request):
         raise HTTPException(409,"validated artifact unavailable")
     w=_workspace(root,config)
     _,_,_,_,output=_paths(w)
+    if not _source_valid(w,config):
+        raise HTTPException(409,"registered source unavailable")
     from .reviews import versioned_media
     return versioned_media(output,expected,request)

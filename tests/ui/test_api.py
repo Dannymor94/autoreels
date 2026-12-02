@@ -1144,7 +1144,7 @@ def test_registered_export_default_off(client,tmp_root):
     assert not (tmp_root/".ui-registered-export-v1").exists()
 
 
-@pytest.mark.parametrize("outcome",["cancel","uncertain","drift","restart"])
+@pytest.mark.parametrize("outcome",["cancel","uncertain","drift","restart","receipt_lost","receipt_corrupt_running"])
 def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_root,monkeypatch,outcome):
     """Test HTTP lifecycle against the real Ledger and real process supervisor.
     Use a controlled Python child, not FFmpeg, for deterministic cancellation
@@ -1227,12 +1227,21 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
     else:
         if outcome=="drift":
             (workspace/"config/render.local.yaml").write_text("role: both\n# changed\n")
-        elif outcome=="restart":
+        elif outcome in ("restart","receipt_corrupt_running"):
             from autoreels.orchestr import execution
             _,db,_,_,_=registered_render._paths(workspace)
             with registered_render._ledger(db,writable=True) as ledger:
                 ledger.apply(body["op_id"],0,execution.claim,registered_editor.TARGET,
                     "previous-worker",0,execution.MAX_LEASE_MS)
+        if outcome in ("receipt_lost","receipt_corrupt_running"):
+            from autoreels.orchestr import ingest
+            receipt=ingest.fixture_receipt_path(workspace,config.binding)
+            if outcome=="receipt_lost":
+                receipt.unlink()
+            else:
+                receipt.write_text("invalid")
+            assert client.get(path).json()["status"] in ("queued","running")
+            assert not client.get(path).json()["artifact_ready"]
         assert registered_render.worker_once(tmp_root,config) is True
         expected="reconcile"
     assert registered_render.worker_once(tmp_root,config) is True
