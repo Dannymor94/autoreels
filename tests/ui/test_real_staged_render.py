@@ -880,3 +880,122 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     assert sha(db_path)==db_before and whole.view(editor,True)==state
     assert not (stage/"inputs-archive").exists()
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
+
+
+def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
+    """One exact synthetic source -> existing Autocut -> owner subset -> FFmpeg.
+
+    Transcript and thought map are generated text fixtures, not ASR of the
+    artificial sine tone. All actual video encoding/decoding is unmocked.
+    """
+    import math
+    from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
+    from tests.test_m231_trace import _montage_project
+
+    # Reuse the already-tested deterministic offline input, then stamp its
+    # artificial transcript/map with the actual generated source's full hash.
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    proj = _montage_project(seed)
+    cli = proj["cli"]
+    root = tmp_path / "executor"
+    root.mkdir()
+    ffprobe = _stage_config(root, monkeypatch)
+    shutil.copyfile(seed / "config/r0.yaml", root / "config/r0.yaml")
+    for folder in ("incoming", "manifests", "transcripts", "cache"):
+        (root / folder).mkdir()
+    tx_file, = (seed / "cache").glob("*.transcript.json")
+    tx = json.loads(tx_file.read_text(encoding="utf-8"))
+    duration = math.ceil(max(w["t1"] for w in tx["words"])) + 2
+    assert 60 < duration < 600
+    incoming = root / "incoming/v.mp4"
+    run("-v", "error", "-nostdin",
+        "-f", "lavfi", "-i", f"testsrc2=size=320x240:rate=30:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
+        "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+        "-b:v", "300k", "-maxrate", "400k", "-bufsize", "800k",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-t", duration,
+        incoming)
+    source_sha = sha(incoming)
+    target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="v", source_sha256=source_sha,
+        source_size=incoming.stat().st_size, target_id="ci-desktop",
+        target_kind="desktop", mode="auto")
+    def decode(path):
+        run("-v", "error", "-xerror", "-nostdin", "-i", path,
+            "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+    binding = pipeline_gateway.register_fixture_source(root, intent=intent,
+        inventory=inventory, workspace_target_id="ci-desktop", verify=decode)
+    source = root / "inputs/v.mp4"
+    assert sha(source) == source_sha
+    tx["source_sha256"] = source_sha
+    (root / "cache" / tx_file.name).write_text(json.dumps(tx), encoding="utf-8")
+    thoughtmap = json.loads((seed / "transcripts/v.map.json").read_text())
+    thoughtmap["source_sha256"] = source_sha
+    (root / "transcripts/v.map.json").write_text(json.dumps(thoughtmap), encoding="utf-8")
+    base = Manifest.model_validate_json((seed / "manifests/v.json").read_text())
+    base = base.model_copy(update={"source_sha256": source_sha, "source_hash_scheme": "full",
+        "source_path": "", "setup": SetupProfile(setup_id="synthetic", frame=[320, 240],
+            crop=Crop(x=92, y=0, w=136, h=240), scale=[360, 640])})
+    base_path = root / "manifests/v.json"
+    base_path.write_text(base.model_dump_json(), encoding="utf-8")
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected provider, archive or pull")
+    monkeypatch.setattr(cli, "_make_pool", forbidden)
+    monkeypatch.setattr(cli, "_git_pull", forbidden)
+    monkeypatch.setattr(cli, "_archive_video", forbidden)
+    monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
+    assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
+        check=False, clips=2, llm="none", scenario=False) == 0
+    snapshot = review_draft.read_draft(root, "v")
+    assert snapshot.candidates and snapshot.recorded_source_id == "full:" + source_sha
+    choice = snapshot.candidates[0]
+    selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
+    chosen = root / "reviews/v_selected.txt"
+    chosen.write_text(selection.text, encoding="utf-8")
+    assert sha(chosen) == selection.sha256
+    assert cli._blocks_do_apply(str(chosen), root=root, cache_dir=str(root / "cache"),
+        labeler="owner", install=False, render=False) == 0
+    plan = root / "reviews/v.review.json"
+    accepted = Manifest.model_validate_json(plan.read_text())
+    assert len(accepted.reels) == 1 and accepted.reels[0].id == "r01"
+    reel = accepted.reels[0]
+    assert accepted.source_sha256 == source_sha and accepted.source_hash_scheme == "full"
+    assert reel.planned and reel.montage and reel.subtitles
+    assert review_draft.read_draft(root, "v") == snapshot
+    plan_sha = sha(plan)
+    bound = staged_executor.bind_registered_fixture(root, source_binding=binding,
+        inventory=inventory, workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha,
+        job_id="int04b", clip="r01", gate="ui-int04b")
+    with closing(sqlite3.connect(root / "jobs.sqlite")) as db:
+        ledger = execution.Ledger(db)
+        assert ledger.submit(bound.request).status == "queued"
+        def validate(output):
+            info = json.loads(run("-v", "error", "-show_streams", "-of", "json", output,
+                                  binary=ffprobe))
+            video = next(s for s in info["streams"] if s["codec_type"] == "video")
+            audio = next(s for s in info["streams"] if s["codec_type"] == "audio")
+            assert (video["codec_name"], audio["codec_name"]) == ("h264", "aac")
+            assert (video["width"], video["height"]) == (360, 640)
+            assert float(video["duration"]) > 0
+            assert abs(float(video["duration"]) - float(audio["duration"])) <= 0.1
+            decode(output)
+        job = staged_executor.run_supervised_bound(ledger, bound, worker_id="ci-worker",
+            clock_ms=lambda: time.monotonic_ns() // 1_000_000,
+            fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
+                          str(root), "v", "r01", "ui-int04b"), verify=validate, timeout_sec=60)
+        output = root / "reels-out/v/_gate/ui-int04b/r01.mp4"
+        assert job.status == "success" and job.artifact_sha256 == sha(output)
+        assert ledger.submit(bound.request) == job
+        with pytest.raises(execution.Conflict):
+            staged_executor.run_bound(ledger, bound, worker_id="ci-worker",
+                clock_ms=lambda:time.monotonic_ns()//1_000_000,
+                run_render=forbidden, verify=validate)
+    assert sha(incoming) == sha(source) == source_sha
+    assert sha(plan) == plan_sha and sha(base_path) == snapshot.base_sha256
+    assert not (root / "inputs-archive").exists()
+    print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
