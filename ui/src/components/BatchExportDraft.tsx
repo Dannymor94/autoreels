@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {api,type ClipPlanView,type RenderMode} from "../api/client";
 import {formatDuration,type ClipGroup} from "../lib/clips";
+import {readyTargets,validRenderInventory} from "../lib/renderTargets";
 
 const kinds={desktop:"Mac / ПК",remote:"Доверенный сервер",mobile:"Телефон"} as const;
 const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
@@ -15,9 +16,8 @@ export function BatchExportDraft({stem,groups}:{stem:string;groups:ClipGroup[]})
   const groupKey=JSON.stringify(groups.map(g=>g.clip));
   useEffect(()=>{epoch.current++;setSelected([]);setChecked(null);setBusy(false);setFailed(false);return()=>{epoch.current++;};},[stem,groupKey]);
   const inventory=useQuery({queryKey:["render-targets"],queryFn:api.renderTargets,enabled:open,retry:false});
-  const valid=!inventory.isError&&!inventory.isFetching&&inventory.data?.schema_version===1;
-  const nodes=valid?(inventory.data?.targets??[]).filter(t=>t.kind===kind&&t.authorized&&t.availability==="ready"&&t.capabilities.includes("render")&&
-      !!t.adapter_version.trim()&&inventory.data!.targets.filter(x=>x.target_id===t.target_id).length===1):[];
+  const valid=!inventory.isError&&!inventory.isFetching&&validRenderInventory(inventory.data);
+  const nodes=valid?readyTargets(inventory.data,kind):[];
   const actualTarget=nodes.find(t=>t.target_id===target);
   const ordered=groups.filter(g=>selected.includes(g.clip)).map(g=>g.clip);
   const canCheck=ordered.length>=2&&ordered.length<=MAX&&!busy;

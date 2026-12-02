@@ -532,3 +532,98 @@ def test_fixture_batch_admission_and_partial_stop(tmp_path):
         assert blocked.blocked_job_id == "job1" and blocked.reason == "artifact_changed"
         assert calls == ["r01", "r02"]
         assert source.read_bytes() == source_before and plan.read_bytes() == plan_before
+
+
+def test_fixture_admission_durable_exact_intent_and_interrupted_publish(tmp_path, monkeypatch):
+    from autoreels.orchestr import ingest, render_targets
+    import os
+    for folder in ("inputs", "incoming"):
+        (tmp_path / folder).mkdir()
+    raw = b"synthetic durable source"
+    incoming = tmp_path / "incoming/fresh.mp4"
+    source = tmp_path / "inputs/fresh.mp4"
+    incoming.write_bytes(raw)
+    target = render_targets.RenderTarget(target_id="fixture1", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inv = render_targets.RenderInventory(schema_version=1, modes=[], targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="fresh", source_sha256=digest(raw), source_size=len(raw),
+                                 target_id="fixture1", target_kind="desktop", mode="auto")
+    binding = ingest.SourceBinding(intent=intent, adapter_version="fixture-v1")
+    def register(i=intent, inventory=inv):
+        return gateway.register_fixture_source(tmp_path, intent=i, inventory=inventory,
+            workspace_target_id="fixture1", verify=lambda p: p.read_bytes() == raw or pytest.fail("wrong bytes"))
+    source.write_bytes(raw)
+    with pytest.raises(ValueError, match="without binding"):
+        register()
+    source.unlink()
+    real_link = os.link
+    def interrupt(src, dst, **kw):
+        if Path(dst) == source:
+            raise OSError("simulated interruption after receipt")
+        return real_link(src, dst, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(os, "link", interrupt)
+        with pytest.raises(OSError, match="simulated interruption"):
+            register()
+    assert not source.exists()
+    assert ingest.verify_fixture_receipt(tmp_path, binding)
+    with pytest.raises(ValueError, match="binding conflict"):
+        register(intent.model_copy(update={"mode":"manual"}))
+    assert register() == binding and source.read_bytes() == raw
+    changed = target.model_copy(update={"adapter_version":"fixture-v2"})
+    with pytest.raises(ValueError, match="binding conflict"):
+        register(inventory=inv.model_copy(update={"targets":[changed]}))
+    assert register() == binding
+    assert incoming.read_bytes() == raw
+    assert list(source.parent.iterdir()) == [source]
+
+
+def test_registered_fixture_binds_accepted_plan_and_rechecks_receipt(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from autoreels.orchestr import ingest, render_targets, execution, staged_executor
+
+    source, plan = stage(tmp_path)
+    raw, plan_raw = source.read_bytes(), plan.read_bytes()
+    # Admit before the review manifest exists; review creation is separate.
+    plan.unlink()
+    (tmp_path / "incoming").mkdir()
+    (tmp_path / "incoming/DEMO.mp4").write_bytes(raw)
+    source.unlink()
+    target = render_targets.RenderTarget(target_id="local", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inv = render_targets.RenderInventory(schema_version=1, modes=[], targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="DEMO", source_sha256=digest(raw), source_size=len(raw),
+        target_id="local", target_kind="desktop", mode="manual")
+    binding = gateway.register_fixture_source(tmp_path, intent=intent, inventory=inv,
+        workspace_target_id="local", verify=lambda p: None)
+    plan.write_bytes(plan_raw)
+    def bind(sha=digest(plan_raw), inventory=inv):
+        return staged_executor.bind_registered_fixture(tmp_path, source_binding=binding,
+            inventory=inventory, workspace_target_id="local", accepted_plan_sha256=sha,
+            job_id="job1", clip="r01", gate="ui-registered")
+    bound = bind()
+    assert bound.source_binding == binding and bound.request.plan_sha256 == digest(plan_raw)
+    old = staged_executor.bind(tmp_path, job_id="job1", target_id="local",
+                              stem="DEMO", clip="r01", gate="ui-registered")
+    assert old.request.config_sha256 != bound.request.config_sha256
+    with pytest.raises(ValueError, match="accepted plan mismatch"):
+        bind("0"*64)
+    with pytest.raises(ValueError, match="desktop unavailable"):
+        bind(inventory=inv.model_copy(update={"targets":[target.model_copy(update={"adapter_version":"v2"})]}))
+    with closing(sqlite3.connect(tmp_path / "jobs.sqlite")) as db:
+        ledger = execution.Ledger(db)
+        job = ledger.submit(bound.request)
+        receipt = ingest.fixture_receipt_path(tmp_path, binding)
+        receipt.write_text(binding.model_copy(update={"adapter_version":"other"}).model_dump_json())
+        with pytest.raises(ValueError, match="binding conflict"):
+            staged_executor.run_bound(ledger, bound, worker_id="w", clock_ms=lambda:0,
+                run_render=lambda **kwargs: pytest.fail("unexpected launch"), verify=lambda p: None)
+        assert ledger.get("job1") == job
+        receipt.write_text(binding.model_dump_json())
+        source.write_bytes(b"changed")
+        with pytest.raises(ValueError, match="source bytes changed"):
+            bind()
+        assert ledger.get("job1") == job

@@ -115,8 +115,9 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
     plan_sha = sha(plan)
     config_before = {p.name: sha(p) for p in (tmp_path / "config").iterdir()}
 
-    bound = staged_executor.bind(tmp_path, job_id="fixture-job", target_id="ci-desktop",
-                                 stem="DEMO", clip="r01", gate="ui-ffmpeg")
+    bound = staged_executor.bind_registered_fixture(tmp_path, source_binding=binding,
+        inventory=inventory, workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha,
+        job_id="fixture-job", clip="r01", gate="ui-ffmpeg")
     assert bound.request.plan_sha256 == plan_sha
     observed = {}
 
@@ -171,8 +172,9 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
         assert ledger.get("fixture-job") == job
         assert ledger.submit(bound.request) == job
         if style is None:
-            second = staged_executor.bind(tmp_path, job_id="fixture-job-2", target_id="ci-desktop",
-                                          stem="DEMO", clip="r02", gate="ui-ffmpeg-2")
+            second = staged_executor.bind_registered_fixture(tmp_path, source_binding=binding,
+                inventory=inventory, workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha,
+                job_id="fixture-job-2", clip="r02", gate="ui-ffmpeg-2")
             invoked = []
             def run_next(item):
                 invoked.append(item.clip)

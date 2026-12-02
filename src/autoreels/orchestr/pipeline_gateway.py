@@ -342,14 +342,20 @@ def register_fixture_source(root, *, intent, inventory, workspace_target_id, ver
         return bind_staged_source(root, intent=intent, inventory=inventory,
                                   workspace_target_id=workspace_target_id)
 
+    binding = ingest.SourceBinding(intent=intent, adapter_version=target.adapter_version)
     with staged_executor.fixture_lock(root):
         occupied()
+        recorded = ingest.verify_fixture_receipt(root, binding)
         original = expected(incoming)
         if os.path.lexists(destination):
+            if not recorded:
+                raise ValueError("source destination already exists without binding")
             identity = expected(destination)
             verify(destination)
             if expected(destination) != identity or expected(incoming) != original:
                 raise ValueError("fixture source changed")
+            ingest.persist_fixture_receipt(root, binding)
+            ingest.sync_directory(destination.parent)
             return bind()
 
         fd, tmp_name = tempfile.mkstemp(prefix=".ui-import-", suffix=".tmp",
@@ -378,11 +384,15 @@ def register_fixture_source(root, *, intent, inventory, workspace_target_id, ver
             if expected(tmp) != staged or expected(incoming) != original:
                 raise ValueError("fixture source changed")
             occupied()
+            if os.path.lexists(destination):
+                raise ValueError("source destination already exists")
+            ingest.persist_fixture_receipt(root, binding)
             # Same-filesystem publication without overwrite or rename fallback.
             try:
                 os.link(tmp, destination, follow_symlinks=False)
             except FileExistsError as exc:
                 raise ValueError("source destination already exists") from exc
+            ingest.sync_directory(destination.parent)
             return bind()
         finally:
             tmp.unlink(missing_ok=True)
