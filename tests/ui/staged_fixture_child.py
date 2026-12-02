@@ -8,8 +8,8 @@ from autoreels import __main__ as cli
 def main():
     root, stem, clip, gate = sys.argv[1:]
     root = Path(root)
-    # Only the two explicitly selected generated test clips are allowed.
-    if (stem, clip, gate) not in {("DEMO", "r01", "ui-ffmpeg"), ("DEMO", "r02", "ui-ffmpeg-2")}:
+    # Only explicitly selected generated test clips are allowed.
+    if (stem, clip, gate) not in {("DEMO", "r01", "ui-ffmpeg"), ("DEMO", "r02", "ui-ffmpeg-2"), ("v", "r01", "ui-int04b")}:
         raise ValueError("unsupported synthetic fixture")
     def forbidden(*args, **kwargs):
         raise AssertionError("unexpected git pull or source archive")
