@@ -163,10 +163,12 @@ class Ledger:
     No DB path or connection is created here. This table is only exercised
     with isolated synthetic fixtures until the real adapter is approved.
     """
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: sqlite3.Connection, *, initialize: bool = True):
         self.conn = conn
         if conn.in_transaction:
             raise ValueError("ledger needs a dedicated idle connection")
+        if not initialize:
+            return
         with self._tx():
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS execution_jobs_v1 (

@@ -1,6 +1,7 @@
 import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {api,type DemoCommand,type DemoEdit} from "../api/client";
+import {RegisteredExport} from "./RegisteredExport";
 const key=["registered-editor"];
 const sec=(n:number)=>n.toFixed(2)+" с";
 
@@ -8,13 +9,15 @@ export function RegisteredEditor(){
   const q=useQuery({queryKey:key,queryFn:api.registeredEditor,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
   const qc=useQueryClient();
   const [selected,setSelected]=useState<number|null>(null);
+  const [selectionRevision,setSelectionRevision]=useState("");
   const [replacement,setReplacement]=useState("");
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const pending=useRef<DemoCommand|null>(null),guard=useRef(false);
   const state=q.data;
   if(!state?.enabled||!state.plan)return null;
   const plan=state.plan;
-  const word=state.words.find(w=>w.index===selected);
+  const selectionKey=state.revision+":"+state.plan_sha256;
+  const word=selectionRevision===selectionKey?state.words.find(w=>w.index===selected):undefined;
   const locked=busy||error||q.isFetching||q.isError||state.revision>=100;
   const valid=plan.revision_sha256===state.plan_sha256&&plan.words.length===state.word_indices.length;
   async function send(command:DemoCommand){
@@ -34,7 +37,7 @@ export function RegisteredEditor(){
   }
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
-    <p className="secondary">Изолированный синтетический проект. Редактируется текст принятого плана; видео и запуск рендера пока не подключены.</p>
+    <p className="secondary">Изолированный синтетический проект. Редактируется текст принятого плана. Экспорт доступен только при настроенном тестовом исполнителе.</p>
     <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)}</p>
     {!valid&&<p role="alert">Несогласованная ревизия. Обновите план.</p>}
     {valid&&plan.windows.map(w=><div className="plan-window" key={w.index}>
@@ -43,8 +46,8 @@ export function RegisteredEditor(){
       <div className="synthetic-word-list">{plan.words.map((cue,i)=>{
         if(cue.window_index!==w.index)return null;
         const index=state.word_indices[i],anchor=state.words.find(x=>x.index===index);
-        return <button type="button" key={cue.occurrence_id} aria-pressed={selected===index}
-          disabled={locked||!anchor||anchor.word!==cue.word} onClick={()=>{setSelected(index);setReplacement(cue.word);}}>{cue.word}</button>;
+        return <button type="button" key={cue.occurrence_id} aria-pressed={selectionRevision===selectionKey&&selected===index}
+          disabled={locked||!anchor||anchor.word!==cue.word} onClick={()=>{setSelected(index);setSelectionRevision(selectionKey);setReplacement(cue.word);}}>{cue.word}</button>;
       })}</div>
     </div>)}
     {valid&&word&&<form className="synthetic-word-form" onSubmit={e=>{e.preventDefault();apply("edit",word.index,word.word,replacement);}}>
@@ -63,5 +66,6 @@ export function RegisteredEditor(){
     <details><summary>История правок ({state.history.length})</summary>
       {state.history.map(h=><p key={h.revision}>#{h.revision} · {h.before} → {h.after}</p>)}
     </details>
+    <RegisteredExport editor={state} locked={locked||!valid||!!word}/>
   </section>;
 }

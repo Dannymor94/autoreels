@@ -22,6 +22,7 @@ class RegisteredEditorConfig(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     binding: ingest.SourceBinding
     initial_plan_sha256: revisions.Digest
+    export_workspace: Path | None = None
 
 
 class RegisteredEditorView(DemoEditorView):

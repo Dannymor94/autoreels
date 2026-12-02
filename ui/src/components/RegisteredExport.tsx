@@ -1,0 +1,46 @@
+import {useRef,useState} from "react";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {api,type RegisteredEditorView,type ExportCommand,type ExportView} from "../api/client";
+const key=["registered-export"];
+const labels:Record<ExportView["status"],string>={disabled:"Выключено",idle:"Готов к запуску",preparation_unconfirmed:"Подготовка не подтверждена",queued:"В очереди",running:"Рендер",cancelling:"Отмена",reconcile:"Требуется сверка",success:"Готово",empty:"Нет результата",failed:"Ошибка",cancelled:"Отменено"};
+const active=(s?:ExportView["status"])=>s==="queued"||s==="running"||s==="cancelling";
+
+export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;locked:boolean}){
+  const [starting,setStarting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false);
+  const startGuard=useRef(false),actionGuard=useRef(false);
+  const qc=useQueryClient();
+  const q=useQuery({queryKey:key,queryFn:api.registeredExport,retry:false,
+    refetchInterval:query=>starting||active(query.state.data?.status)?500:false});
+  const state=q.data;
+  if(!state?.enabled)return q.isError?<p role="alert">Экспорт недоступен. <button onClick={()=>void q.refetch()}>Обновить</button></p>:null;
+  async function send(command:ExportCommand){
+    const isStart=command.action==="start",guard=isStart?startGuard:actionGuard;
+    if(guard.current)return;
+    guard.current=true;(isStart?setStarting:setBusy)(true);setError(false);
+    try{await api.commandRegisteredExport(command);}
+    catch{setError(true);}
+    finally{guard.current=false;(isStart?setStarting:setBusy)(false);await qc.invalidateQueries({queryKey:key});}
+  }
+  function change(action:"cancel"|"reconcile"){
+    if(!state||busy||state.op_id===null||state.editor_revision===null||state.plan_sha256===null||state.clip_uid===null||state.job_revision===null)return;
+    void send({action,op_id:state.op_id,editor_revision:state.editor_revision,plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,job_revision:state.job_revision});
+  }
+  return <section className="v2-panel registered-export" aria-label="Тестовый экспорт">
+    <h3>Экспорт MP4</h3>
+    <p className="secondary">Один заранее подготовленный синтетический экспорт. Повторный запуск и передача медиа выключены.</p>
+    <p role="status">{labels[state.status]}{state.editor_revision!==null?" · ревизия "+state.editor_revision:""}</p>
+    {state.status==="idle"&&<button type="button" disabled={locked||starting||q.isError||q.isFetching} onClick={()=>void send({
+      action:"start",op_id:crypto.randomUUID(),editor_revision:editor.revision,plan_sha256:editor.plan_sha256,clip_uid:editor.clip_uid,job_revision:null
+    })}>Запустить рендер ревизии {editor.revision}</button>}
+    {active(state.status)&&<button disabled={busy||state.status==="cancelling"} onClick={()=>change("cancel")}>Отменить экспорт</button>}
+    {(state.status==="running"||state.status==="cancelling")&&!starting&&<button disabled={busy} onClick={()=>change("reconcile")}>Зафиксировать прерванное исполнение</button>}
+    {state.status==="reconcile"&&<p>Результат не подтверждён. Автоматический повтор запрещён.</p>}
+    {state.status==="preparation_unconfirmed"&&<p>Слот заблокирован до ручной сверки. Повторный запуск запрещён.</p>}
+    {state.artifact_ready&&state.artifact_sha256&&<><video className="synthetic-preview-video" controls playsInline preload="metadata"
+      src={"/api/registered-export/artifact?artifact="+state.artifact_sha256} aria-label="Готовый тестовый MP4"/>
+      <a href={"/api/registered-export/artifact?artifact="+state.artifact_sha256} download="registered-export.mp4">Скачать MP4</a></>}
+    {state.status==="success"&&!state.artifact_ready&&<p role="alert">Сохранённый артефакт недоступен или изменён.</p>}
+    {(error||q.isError)&&<p role="alert">Ответ не подтверждён. Проверьте состояние перед следующим действием.</p>}
+    <button disabled={busy} onClick={()=>void q.refetch()}>Обновить состояние</button>
+  </section>;
+}

@@ -1130,3 +1130,12 @@ def test_registered_editor_exact_revision_and_default_off(client,tmp_root,monkey
     assert client.put(path,json=body).json()==redone
     assert not (tmp_root/".ui-synthetic-editor.sqlite3").exists()
     assert not (tmp_root/"reels-out"/registered_editor.STEM).exists()
+
+
+def test_registered_export_default_off(client,tmp_root):
+    path="/api/registered-export"
+    assert client.get(path).json()["status"]=="disabled"
+    body={"action":"start","op_id":"x","editor_revision":0,"plan_sha256":"a"*64,"clip_uid":"b"*64,"job_revision":None}
+    assert client.put(path,json=body).status_code==409
+    assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
+    assert not (tmp_root/".ui-registered-export-v1").exists()

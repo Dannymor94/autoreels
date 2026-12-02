@@ -55,6 +55,20 @@ async function main() {
       await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
       console.log("INT-05C PASS: actual HTTPS registered plan, mobile edit/undo/redo/reload");
+      const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
+      await exp.getByRole("button",{name:"Запустить рендер ревизии 3"}).click();
+      await exp.getByRole("link",{name:"Скачать MP4"}).waitFor({timeout:90000});
+      const artifact=await page.evaluate(async()=>{
+        const s=await (await fetch("/api/registered-export")).json();
+        const r=await fetch("/api/registered-export/artifact?artifact="+s.artifact_sha256,{headers:{Range:"bytes=0-31"}});
+        return {status:s.status,rev:s.editor_revision,hash:s.artifact_sha256,code:r.status,length:(await r.arrayBuffer()).byteLength};
+      });
+      assert.equal(artifact.status,"success");assert.equal(artifact.rev,3);assert.match(artifact.hash,/^[a-f0-9]{64}$/);
+      assert.equal(artifact.code,206);assert.equal(artifact.length,32);
+      await page.reload();
+      await exp.getByRole("link",{name:"Скачать MP4"}).waitFor();
+      assert.equal(await exp.getByRole("button",{name:/Запустить рендер/}).count(),0);
+      console.log("INT-06B/07A PASS: HTTPS explicit render, persistent Ledger, validated MP4 range and reload");
     } finally { await context.close(); }
   } finally { await browser.close(); }
 }
