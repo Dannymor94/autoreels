@@ -3582,7 +3582,7 @@
                   "items": {
                     "$ref": "#/components/schemas/BatchMemberView"
                   },
-                  "title": "Response Registered Batch View Api Registered Batch GET",
+                  "title": "Response Registered Batch View Api Registered Batch Get",
                   "type": "array"
                 }
               }
@@ -3616,7 +3616,7 @@
                   "items": {
                     "$ref": "#/components/schemas/BatchMemberView"
                   },
-                  "title": "Response Registered Batch Command Api Registered Batch PUT",
+                  "title": "Response Registered Batch Command Api Registered Batch Put",
                   "type": "array"
                 }
               }
