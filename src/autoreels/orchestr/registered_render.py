@@ -1,9 +1,9 @@
 """INT-06B/07A: one pre-provisioned synthetic export slot, actual Ledger.
 
-No server background scheduler, retry, arbitrary commands, source transfer,
-or production activation. A short render is supervised in the explicit PUT
-request; concurrent GET and cancel observe the persistent job. Interrupted
-preparation stays blocked; uncertain execution retains its reservation.
+HTTP admits an immutable request; a separately started trusted fixture worker
+executes from the existing Ledger. No automatic retry, arbitrary commands,
+source transfer or production activation. Interrupted preparation stays
+blocked; uncertain execution retains its reservation.
 """
 from contextlib import closing,contextmanager
 import json
@@ -96,6 +96,7 @@ def provision(root,config):
     if any(os.path.lexists(p) for p in (control,plan,output.parent)):
         raise ValueError("export slot already used")
     control.mkdir(mode=0o700)
+    (control/"worker").mkdir(mode=0o700)
     ingest.sync_directory(w)
     with closing(sqlite3.connect(db,timeout=5)) as conn:
         execution.Ledger(conn)
@@ -233,22 +234,6 @@ def command(root,config,body):
                     r=Receipt(command=body,request=prepared.bound.request)
                     _publish(w,receipt_path,r)
                     ledger.submit(r.request)
-                # Exactly one new admission invokes the fixed child. The
-                # lock/ledger claim still arbitrate concurrent cancellation.
-                try:
-                    from .registered_runtime import snapshot
-                    _,ffmpeg,ffprobe=snapshot(w)
-                    staged_executor.run_supervised_bound(ledger,prepared.bound,worker_id="registered-worker",
-                        clock_ms=lambda:time.monotonic_ns()//1_000_000,
-                        fixture_argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w)),
-                        verify=lambda path:_validate_artifact(path,snap.plan.planned_duration_s,ffmpeg,ffprobe),timeout_sec=60)
-                except Exception:
-                    # No inferred failure or retry. Quarantine if ownership
-                    # can be acquired; this is NOT proof that the child died.
-                    try:
-                        staged_executor.recover_interrupted(ledger,prepared.bound)
-                    except (OSError,ValueError,execution.Conflict):
-                        pass
                 return _view(w,ledger,receipt_path,plan,output)
             r=_receipt(w,receipt_path)
             job=_job(ledger,r)
@@ -271,6 +256,75 @@ def command(root,config,body):
         raise HTTPException(422,"invalid or unavailable export") from None
     except (OSError,sqlite3.Error):
         raise HTTPException(503,"registered export unavailable") from None
+
+
+
+def worker_once(root,config):
+    """Trusted worker tick, not an HTTP handler. True means stop polling.
+
+    Only persisted, never-claimed queued work may start after restart.
+    Interrupted running work is quarantined without signaling stored PIDs.
+    A nonblocking worker lock prevents concurrent coordinators per slot.
+    """
+    from .registered_runtime import snapshot
+    from .plan_view import project_plan,MAX_PLAN_BYTES
+    w=_workspace(root,config)
+    control,db,receipt_path,plan,output=_paths(w)
+    worker_lock=control/"worker"
+    if not safe_path(w,worker_lock) or not worker_lock.is_dir():
+        raise ValueError("worker lock not provisioned")
+    with staged_executor.fixture_lock(worker_lock),_ledger(db,writable=True) as ledger:
+        r=_receipt(w,receipt_path)
+        job=_job(ledger,r)
+        if job is None:
+            return False
+        if job.status in ("running","cancelling"):
+            with staged_executor.fixture_lock(w):
+                current=ledger.get(job.request.job_id)
+                if current.status in ("running","cancelling"):
+                    ledger.apply(current.request.job_id,current.revision,execution.abandon)
+            return True
+        if job.status!="queued":
+            return True
+        bound=None
+        try:
+            if job.fence!=0:
+                raise execution.Conflict("previous attempt must not restart")
+            raw=_read(w,plan,MAX_PLAN_BYTES)
+            projected,_=project_plan(raw,registered_editor.STEM,"r01")
+            if projected.revision_sha256!=r.request.plan_sha256 or not 0<projected.planned_duration_s<=10:
+                raise execution.Conflict("frozen plan changed")
+            bound=staged_executor.bind_registered_fixture(w,source_binding=config.binding,
+                inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
+                accepted_plan_sha256=r.request.plan_sha256,job_id=r.request.job_id,clip="r01",gate=GATE)
+            if bound.request!=r.request:
+                raise execution.Conflict("frozen render configuration changed")
+            _,ffmpeg,ffprobe=snapshot(w)
+            staged_executor.run_supervised_bound(ledger,bound,worker_id="registered-worker",
+                clock_ms=lambda:time.monotonic_ns()//1_000_000,
+                fixture_argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w)),
+                verify=lambda path:_validate_artifact(path,projected.planned_duration_s,ffmpeg,ffprobe),
+                timeout_sec=60)
+        except Exception:
+            # No retry. Distinguish invalid queued preparation from an
+            # interrupted claimed attempt. Never infer that a child exited.
+            with staged_executor.fixture_lock(w):
+                current=ledger.get(job.request.job_id)
+                if current.status=="queued":
+                    ledger.apply(current.request.job_id,current.revision,execution.quarantine_queued)
+                elif current.status in ("running","cancelling"):
+                    ledger.apply(current.request.job_id,current.revision,execution.abandon)
+        return True
+
+
+def worker_loop(root,config,stop):
+    """Started only by the explicit trusted synthetic bootstrap."""
+    if config is None or config.export_workspace is None:
+        return
+    while not stop.is_set():
+        if worker_once(root,config):
+            return
+        stop.wait(0.25)
 
 
 def artifact(root,config,expected,request):

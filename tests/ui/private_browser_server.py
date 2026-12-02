@@ -49,5 +49,14 @@ settings.settings = settings.Settings(
 )
 dist = Path(__file__).resolve().parents[2] / "ui" / "dist"
 app.mount("/", StaticFiles(directory=dist, html=True), name="static")
-uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False,
-            ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"])
+# Explicit CI-owned worker, independent of the browser request lifecycle.
+import threading
+stop=threading.Event()
+worker=threading.Thread(target=registered_render.worker_loop,args=(root,config,stop),daemon=True)
+worker.start()
+try:
+    uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False,
+                ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"])
+finally:
+    stop.set()
+    worker.join(timeout=100)

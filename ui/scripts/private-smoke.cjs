@@ -56,7 +56,12 @@ async function main() {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
       console.log("INT-05C PASS: actual HTTPS registered plan, mobile edit/undo/redo/reload");
       const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
+      const accepted=page.waitForResponse(r=>r.url().endsWith("/api/registered-export")&&r.request().method()==="PUT");
       await exp.getByRole("button",{name:"Запустить рендер ревизии 3"}).click();
+      const admission=await accepted;
+      assert.equal(admission.status(),200);
+      assert.equal((await admission.json()).status,"queued");
+      await page.reload();
       await exp.getByRole("link",{name:"Скачать MP4"}).waitFor({timeout:90000});
       const artifact=await page.evaluate(async()=>{
         const s=await (await fetch("/api/registered-export")).json();
@@ -68,7 +73,7 @@ async function main() {
       await page.reload();
       await exp.getByRole("link",{name:"Скачать MP4"}).waitFor();
       assert.equal(await exp.getByRole("button",{name:/Запустить рендер/}).count(),0);
-      console.log("INT-06B/07A PASS: HTTPS explicit render, persistent Ledger, validated MP4 range and reload");
+      console.log("INT-07B PASS: HTTPS queued admission, reload independent worker, validated MP4 range");
     } finally { await context.close(); }
   } finally { await browser.close(); }
 }

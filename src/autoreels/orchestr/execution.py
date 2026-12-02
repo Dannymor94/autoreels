@@ -119,6 +119,17 @@ def abandon(job: Job) -> Job:
     return _change(job, status="reconcile", expires_ms=None)
 
 
+def quarantine_queued(job: Job) -> Job:
+    """Trusted worker found a changed/unavailable frozen request before claim.
+
+    Preserve the reservation for explicit reconciliation; no automatic retry
+    or claim. This is not a cancellation requested by the user.
+    """
+    if job.status!="queued":
+        raise Conflict("job is not queued")
+    return _change(job,status="reconcile",expires_ms=None)
+
+
 def finish(job: Job, worker_id: str, fence: int, now: int,
            outcome: Literal["success", "empty", "failed", "cancelled"],
            artifact_sha256: str | None = None) -> Job:
@@ -244,7 +255,7 @@ class Ledger:
 
     def apply(self, job_id: str, revision: int, transition, *args, **kwargs) -> Job:
         # Internal trusted transition functions only, never dispatch a client string.
-        if transition not in (claim, renew, cancel, expire, abandon, finish, reconcile_stopped, reconcile_artifact):
+        if transition not in (claim, renew, cancel, expire, abandon, quarantine_queued, finish, reconcile_stopped, reconcile_artifact):
             raise ValueError("unknown transition")
         with self._tx():
             current = self.get(job_id)

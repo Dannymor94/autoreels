@@ -1144,7 +1144,7 @@ def test_registered_export_default_off(client,tmp_root):
     assert not (tmp_root/".ui-registered-export-v1").exists()
 
 
-@pytest.mark.parametrize("outcome",["cancel","uncertain"])
+@pytest.mark.parametrize("outcome",["cancel","uncertain","drift","restart"])
 def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_root,monkeypatch,outcome):
     """Test HTTP lifecycle against the real Ledger and real process supervisor.
     Use a controlled Python child, not FFmpeg, for deterministic cancellation
@@ -1203,13 +1203,13 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
         kw.update(fixture_argv=(sys.executable,"-c",code),timeout_sec=10)
         return original(ledger,bound,**kw)
     monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
+    accepted=client.put(path,json=body)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()["status"]=="queued" and not launches
+    assert client.put(path,json=body).json()==accepted.json()
     if outcome=="cancel":
-        from autoreels.orchestr.app import app
-        def start():
-            with TestClient(app,base_url="http://127.0.0.1:8765") as other:
-                return other.put(path,json=body)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future=pool.submit(start)
+            future=pool.submit(registered_render.worker_once,tmp_root,config)
             end=time.monotonic()+7
             while time.monotonic()<end:
                 current=client.get(path).json()
@@ -1222,17 +1222,25 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
             response=client.put(path,json=cancel)
             assert response.status_code==200,response.text
             assert response.json()["status"] in ("cancelling","cancelled")
-            finished=future.result(timeout=12)
+            assert future.result(timeout=12) is True
         expected="cancelled"
     else:
-        finished=client.put(path,json=body)
+        if outcome=="drift":
+            (workspace/"config/render.local.yaml").write_text("role: both\n# changed\n")
+        elif outcome=="restart":
+            from autoreels.orchestr import execution
+            _,db,_,_,_=registered_render._paths(workspace)
+            with registered_render._ledger(db,writable=True) as ledger:
+                ledger.apply(body["op_id"],0,execution.claim,registered_editor.TARGET,
+                    "previous-worker",0,execution.MAX_LEASE_MS)
+        assert registered_render.worker_once(tmp_root,config) is True
         expected="reconcile"
-    assert finished.status_code==200,finished.text
-    final=finished.json()
+    assert registered_render.worker_once(tmp_root,config) is True
+    final=client.get(path).json()
     assert final["status"]==expected and not final["artifact_ready"]
     assert client.get(path).json()==final
     assert client.put(path,json=body).json()==final
-    assert launches==["fixture-export"]
+    assert launches==(["fixture-export"] if outcome in ("cancel","uncertain") else [])
     assert client.put(path,json={**body,"op_id":"another"}).status_code==409
     assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
     assert not (workspace/"reels-out").exists()

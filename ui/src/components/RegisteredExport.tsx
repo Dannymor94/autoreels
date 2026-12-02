@@ -19,7 +19,7 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
     guard.current=true;(isStart?setStarting:setBusy)(true);setError(false);
     try{await api.commandRegisteredExport(command);}
     catch{setError(true);}
-    finally{guard.current=false;(isStart?setStarting:setBusy)(false);await qc.invalidateQueries({queryKey:key});}
+    finally{await qc.invalidateQueries({queryKey:key});guard.current=false;(isStart?setStarting:setBusy)(false);}
   }
   function change(action:"cancel"|"reconcile"){
     if(!state||busy||state.op_id===null||state.editor_revision===null||state.plan_sha256===null||state.clip_uid===null||state.job_revision===null)return;
@@ -29,7 +29,7 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
     <h3>Экспорт MP4</h3>
     <p className="secondary">Один заранее подготовленный синтетический экспорт. Повторный запуск и передача медиа выключены.</p>
     <p role="status">{labels[state.status]}{state.editor_revision!==null?" · ревизия "+state.editor_revision:""}</p>
-    {state.status==="idle"&&<button type="button" disabled={locked||starting||q.isError||q.isFetching} onClick={()=>void send({
+    {state.status==="idle"&&<button type="button" disabled={locked||starting||error||q.isError||q.isFetching} onClick={()=>void send({
       action:"start",op_id:crypto.randomUUID(),editor_revision:editor.revision,plan_sha256:editor.plan_sha256,clip_uid:editor.clip_uid,job_revision:null
     })}>Запустить рендер ревизии {editor.revision}</button>}
     {active(state.status)&&<button disabled={busy||state.status==="cancelling"} onClick={()=>change("cancel")}>Отменить экспорт</button>}
@@ -41,6 +41,6 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
       <a href={"/api/registered-export/artifact?artifact="+state.artifact_sha256} download="registered-export.mp4">Скачать MP4</a></>}
     {state.status==="success"&&!state.artifact_ready&&<p role="alert">Сохранённый артефакт недоступен или изменён.</p>}
     {(error||q.isError)&&<p role="alert">Ответ не подтверждён. Проверьте состояние перед следующим действием.</p>}
-    <button disabled={busy} onClick={()=>void q.refetch()}>Обновить состояние</button>
+    <button disabled={busy||starting} onClick={()=>void q.refetch().then(r=>{if(r.isSuccess)setError(false);})}>Обновить состояние</button>
   </section>;
 }
