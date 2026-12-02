@@ -71,6 +71,8 @@ export const api = {
     "/api/synthetic-cut/subtitle-preview?"+new URLSearchParams({base_revision:String(state.revision),base_plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,number:String(number),replacement}),true),
   syntheticWhole: () => get<WholeView>("/api/synthetic-whole",true),
   saveSyntheticWhole: (body:WholeCommand) => put<WholeView>("/api/synthetic-whole",body),
+  registeredBatch: () => get<ExportView[]>("/api/registered-batch",true),
+  commandRegisteredBatch: (body:ExportCommand[]) => put<ExportView[]>("/api/registered-batch",body),
   registeredExport: () => get<ExportView>("/api/registered-export",true),
   commandRegisteredExport: (body:ExportCommand) => put<ExportView>("/api/registered-export",body),
   registeredEditor: () => get<RegisteredEditorView>("/api/registered-editor",true),

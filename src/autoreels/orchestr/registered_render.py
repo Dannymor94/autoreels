@@ -168,7 +168,7 @@ def _view(w,ledger,receipt_path,plan,output,config):
 
 
 def view(root,config):
-    if config is None or config.export_workspace is None:
+    if config is None or config.export_workspace is None or config.batch_mode:
         return ExportView(enabled=False,status="disabled",op_id=None,editor_revision=None,
             plan_sha256=None,clip_uid=None,job_revision=None,artifact_sha256=None,artifact_ready=False)
     try:
@@ -214,7 +214,7 @@ def _validate_artifact(output,expected_duration,ffmpeg,ffprobe):
 
 
 def command(root,config,body):
-    if config is None or config.export_workspace is None:
+    if config is None or config.export_workspace is None or config.batch_mode:
         raise HTTPException(409,"registered export disabled")
     try:
         _validate(body)
@@ -340,7 +340,7 @@ def worker_once(root,config):
 
 def worker_loop(root,config,stop):
     """Started only by the explicit trusted synthetic bootstrap."""
-    if config is None or config.export_workspace is None:
+    if config is None or config.export_workspace is None or config.batch_mode:
         return
     while not stop.is_set():
         if worker_once(root,config):

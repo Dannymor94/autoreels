@@ -2,6 +2,7 @@ import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {api,type DemoCommand,type DemoEdit} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
+import {RegisteredBatch} from "./RegisteredBatch";
 const key=["registered-editor"];
 const sec=(n:number)=>n.toFixed(2)+" с";
 
@@ -67,5 +68,6 @@ export function RegisteredEditor(){
       {state.history.map(h=><p key={h.revision}>#{h.revision} · {h.before} → {h.after}</p>)}
     </details>
     <RegisteredExport editor={state} locked={locked||!valid||!!word}/>
+    <RegisteredBatch editor={state} locked={locked||!valid||!!word}/>
   </section>;
 }

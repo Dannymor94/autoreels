@@ -1253,3 +1253,9 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
     assert client.put(path,json={**body,"op_id":"another"}).status_code==409
     assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
     assert not (workspace/"reels-out").exists()
+
+
+def test_registered_batch_default_off(client):
+    assert client.get("/api/registered-batch").json()==[]
+    assert client.put("/api/registered-batch",json=[]).status_code==409
+    assert client.get("/api/registered-batch/artifact?artifact="+"a"*64+"&op_id=x").status_code==409

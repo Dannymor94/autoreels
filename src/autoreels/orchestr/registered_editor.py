@@ -23,6 +23,7 @@ class RegisteredEditorConfig(BaseModel):
     binding: ingest.SourceBinding
     initial_plan_sha256: revisions.Digest
     export_workspace: Path | None = None
+    batch_mode: bool = False
 
 
 class RegisteredEditorView(DemoEditorView):
@@ -50,6 +51,12 @@ def _path(root, config):
     return path
 
 
+def _valid_clips(rev,config):
+    aliases=tuple(alias for alias,_ in rev.clip_uids)
+    return (aliases==("r01",) if not config.batch_mode else
+            2<=len(aliases)<=16 and aliases==tuple(f"r{i:02d}" for i in range(1,len(aliases)+1)))
+
+
 def provision(root: Path, config: RegisteredEditorConfig):
     """Trusted offline bootstrap, never called by requests."""
     with closing(sqlite3.connect(_path(root,config),timeout=5)) as conn:
@@ -57,8 +64,8 @@ def provision(root: Path, config: RegisteredEditorConfig):
         rev=accepted_editor.import_registered_plan(root,store,project_id=PROJECT,
             source_binding=config.binding,inventory=inventory(),workspace_target_id=TARGET,
             accepted_plan_sha256=config.initial_plan_sha256)
-        if tuple(alias for alias,_ in rev.clip_uids)!=("r01",):
-            raise revisions.Conflict("registered pilot requires one clip")
+        if not _valid_clips(rev,config):
+            raise revisions.Conflict("unsupported registered clip inventory")
         return rev
 
 
@@ -76,7 +83,7 @@ def _store(root,config,*,writable=False):
                 or manifest.source!=config.binding.source_name or manifest.source_path
                 or manifest.source_hash_scheme!="full"
                 or manifest.source_sha256!=config.binding.intent.source_sha256
-                or tuple(alias for alias,_ in initial.clip_uids)!=("r01",)):
+                or not _valid_clips(initial,config)):
             raise revisions.Conflict("registered initial identity changed")
         yield store
 
@@ -94,7 +101,7 @@ def _snapshot(store):
         numbered={op.op_id:n for n,op in enumerate(history,1)}
         projected=accepted_editor.project_current(store,project_id=PROJECT,clip_uid=uid,
             expected_revision=head.number,expected_plan_sha256=head.plan_sha256)
-        reel,=head.manifest().reels
+        reel=next(r for r in head.manifest().reels if r.id=="r01")
         return RegisteredEditorView(enabled=True,revision=head.number,plan_sha256=head.plan_sha256,
             clip_uid=uid,words=[DemoWord(index=i,word=w.word,start=w.t0,end=w.t1)
                                 for i,w in enumerate(reel.subtitles)],
