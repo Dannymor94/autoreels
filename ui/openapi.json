@@ -1915,6 +1915,91 @@
         "title": "ProjectItem",
         "type": "object"
       },
+      "RegisteredEditorView": {
+        "properties": {
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/DemoEdit"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClipPlanView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "word_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Word Indices",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/DemoWord"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "revision",
+          "plan_sha256",
+          "clip_uid",
+          "words",
+          "history",
+          "undo",
+          "redo",
+          "plan",
+          "word_indices"
+        ],
+        "title": "RegisteredEditorView",
+        "type": "object"
+      },
       "RenderDefaults": {
         "properties": {
           "denoise_enabled": {
@@ -3205,6 +3290,60 @@
           }
         },
         "summary": "Projects"
+      }
+    },
+    "/api/registered-editor": {
+      "get": {
+        "operationId": "registered_editor_view_api_registered_editor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Registered Editor View"
+      },
+      "put": {
+        "operationId": "registered_editor_command_api_registered_editor_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Editor Command"
       }
     },
     "/api/render-targets": {

@@ -40,6 +40,21 @@ async function main() {
       });
       assert.deepEqual(results,{verdict:"keep",winner:"_gate/b",status:206,bytes:"2345",cache:"no-store, private"});
       console.log("PASS authenticated HTTPS browser, review/comparison writes and private media range");
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(base+"/#/editor");
+      const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
+      await editor.getByRole("button",{name:"Превет",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Привет");
+      await editor.getByRole("button",{name:"Сохранить слово"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await page.reload();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      console.log("INT-05C PASS: actual HTTPS registered plan, mobile edit/undo/redo/reload");
     } finally { await context.close(); }
   } finally { await browser.close(); }
 }

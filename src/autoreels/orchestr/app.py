@@ -9,6 +9,7 @@ from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
+from . import registered_editor
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -276,6 +277,18 @@ def set_source_meta(stem: str, body: SourceMetaIn) -> SourceMetaOut:
         raise HTTPException(404, "source unavailable")
     stored = sourcemeta.set_display_name(_cfg.settings.root, stem, body.display_name)
     return SourceMetaOut(stem=stem, display_name=stored)
+
+
+@app.get("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
+def registered_editor_view():
+    s = _cfg.settings
+    return registered_editor.view(s.root, s.registered_editor)
+
+
+@app.put("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
+def registered_editor_command(body: synthetic_editor.DemoCommand):
+    s = _cfg.settings
+    return registered_editor.command(s.root, s.registered_editor, body)
 
 
 @app.get("/api/synthetic-editor", response_model=synthetic_editor.DemoEditorView)

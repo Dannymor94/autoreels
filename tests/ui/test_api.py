@@ -1095,3 +1095,38 @@ def test_custom_caption_settings_revision(client,tmp_root):
     assert reset["plan_sha256"]==initial["plan_sha256"]
     redo=save(reset,p,"redo-style",navigation="redo")
     assert redo["plan_sha256"]==styled["plan_sha256"]
+
+
+def test_registered_editor_exact_revision_and_default_off(client,tmp_root,monkeypatch):
+    from autoreels.orchestr import settings,registered_editor
+    from tests.ui.registered_editor_fixture import provision
+    path="/api/registered-editor"
+    assert client.get(path).json()["enabled"] is False
+    assert not (tmp_root/registered_editor.DB).exists()
+    body={"action":"edit","op_id":"edit1","base_revision":0,"base_plan_sha256":"a"*64,
+          "clip_uid":"b"*64,"word_index":0,"expected_text":"Превет","replacement":"Привет"}
+    assert client.put(path,json=body).status_code==409
+    config=provision(tmp_root,b"generated-fixture-placeholder")
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    initial=client.get(path).json()
+    assert initial["enabled"] and initial["revision"]==0 and initial["word_indices"]==[0,1]
+    assert initial["plan"]["revision_sha256"]==initial["plan_sha256"]
+    body.update(base_plan_sha256=initial["plan_sha256"],clip_uid=initial["clip_uid"])
+    response=client.put(path,json=body)
+    assert response.status_code==200,response.text
+    state=response.json()
+    assert state["revision"]==1 and state["plan"]["words"][0]["word"]=="Привет"
+    assert client.put(path,json=body).json()==state
+    assert client.put(path,json={**body,"op_id":"stale"}).status_code==409
+    assert client.put(path,json={**body,"op_id":"extra","path":"/tmp/evil"}).status_code==422
+    undo={**body,"action":"undo","op_id":"undo1","base_revision":1,
+          "base_plan_sha256":state["plan_sha256"],"expected_text":"Привет","replacement":"Превет"}
+    reverted=client.put(path,json=undo).json()
+    assert reverted["revision"]==2 and reverted["plan"]["words"][0]["word"]=="Превет"
+    redo={**body,"action":"redo","op_id":"redo1","base_revision":2,"base_plan_sha256":reverted["plan_sha256"]}
+    redone=client.put(path,json=redo).json()
+    assert redone["revision"]==3 and redone["plan"]["words"][0]["word"]=="Привет"
+    assert client.get(path).json()==redone
+    assert client.put(path,json=body).json()==redone
+    assert not (tmp_root/".ui-synthetic-editor.sqlite3").exists()
+    assert not (tmp_root/"reels-out"/registered_editor.STEM).exists()

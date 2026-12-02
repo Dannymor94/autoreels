@@ -42,7 +42,7 @@ def private(tmp_path, monkeypatch):
 def test_private_auth_applies_to_all_reads_and_writes(private):
     root, _, c = private
     paths = ["/", "/docs", "/openapi.json", "/api/health", "/api/projects",
-             "/api/sources", "/api/sources/DEMO/clips", "/api/render-targets", "/api/pipeline-settings", "/api/module-settings", "/api/jobs", "/api/clip-plan/DEMO/r01", "/api/synthetic-editor", "/api/synthetic-cut",
+             "/api/sources", "/api/sources/DEMO/clips", "/api/render-targets", "/api/pipeline-settings", "/api/module-settings", "/api/jobs", "/api/clip-plan/DEMO/r01", "/api/synthetic-editor", "/api/synthetic-cut", "/api/registered-editor",
              "/api/reviews/DEMO/r01", "/api/comparisons/DEMO/r01?left=&right=_gate/b",
              "/api/thumb/DEMO/r01", "/api/media/DEMO/r01",
              "/api/media/DEMO/r01?artifact="+"a"*64]
@@ -146,3 +146,18 @@ def test_local_defaults_and_private_configuration(tmp_path, monkeypatch):
     with pytest.raises(ValidationError):
         settings.Settings(root=tmp_path, private_origin=ORIGIN)
     assert PASSWORD not in repr(settings.Settings(root=tmp_path, private_origin=ORIGIN, owner_digest=digest))
+
+
+def test_registered_editor_private_origin(private,monkeypatch):
+    from tests.ui.registered_editor_fixture import provision
+    root,_,c=private
+    config=provision(root,b"generated-fixture-placeholder")
+    monkeypatch.setattr(settings,"settings",settings.settings.model_copy(update={"registered_editor":config}))
+    path="/api/registered-editor"
+    assert c.get(path).status_code==401
+    state=c.get(path,auth=AUTH).json()
+    op={"action":"edit","op_id":"private1","base_revision":state["revision"],"base_plan_sha256":state["plan_sha256"],
+        "clip_uid":state["clip_uid"],"word_index":0,"expected_text":"Превет","replacement":"Привет"}
+    assert c.put(path,json=op,auth=AUTH).status_code==403
+    assert c.put(path,json=op,auth=AUTH,headers={"Origin":"https://attacker.example"}).status_code==403
+    assert c.put(path,json=op,auth=AUTH,headers={"Origin":ORIGIN}).json()["revision"]==1

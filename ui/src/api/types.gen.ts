@@ -175,6 +175,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/registered-editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Editor View */
+        get: operations["registered_editor_view_api_registered_editor_get"];
+        /** Registered Editor Command */
+        put: operations["registered_editor_command_api_registered_editor_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/render-targets": {
         parameters: {
             query?: never;
@@ -951,6 +969,26 @@ export interface components {
             /** Variant Names */
             variant_names: string[];
         };
+        /** RegisteredEditorView */
+        RegisteredEditorView: {
+            /** Clip Uid */
+            clip_uid: string;
+            /** Enabled */
+            enabled: boolean;
+            /** History */
+            history: components["schemas"]["DemoEdit"][];
+            plan: components["schemas"]["ClipPlanView"] | null;
+            /** Plan Sha256 */
+            plan_sha256: string;
+            redo: components["schemas"]["DemoEdit"] | null;
+            /** Revision */
+            revision: number;
+            undo: components["schemas"]["DemoEdit"] | null;
+            /** Word Indices */
+            word_indices: number[];
+            /** Words */
+            words: components["schemas"]["DemoWord"][];
+        };
         /** RenderDefaults */
         RenderDefaults: {
             /** Denoise Enabled */
@@ -1495,6 +1533,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectItem"][];
+                };
+            };
+        };
+    };
+    registered_editor_view_api_registered_editor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+        };
+    };
+    registered_editor_command_api_registered_editor_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

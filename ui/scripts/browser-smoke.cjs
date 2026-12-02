@@ -130,6 +130,7 @@ async function mock(page, mode = "normal") {
         plans:plans.map(p=>withTokens(p,cutTokens)),...(cutTokens?{sentences:cutTokens.map((text,i)=>({number:i+1,text,start:i+0.2,end:i+0.8}))}:{})}});
 
     }
+    if (path === "/api/registered-editor") return route.fulfill({json:{enabled:false,revision:0,plan_sha256:"",clip_uid:"",words:[],history:[],undo:null,redo:null,plan:null,word_indices:[]}});
     if (path === "/api/synthetic-editor") {
       if(method==="PUT") {
         const input=route.request().postDataJSON();
