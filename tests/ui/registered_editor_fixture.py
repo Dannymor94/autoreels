@@ -1,7 +1,7 @@
 """Generated fixture only, no owner media."""
 import hashlib
 from pathlib import Path
-from autoreels.core.models import Crop,Manifest,Reel,SetupProfile,Word
+from autoreels.core.models import Crop,Manifest,Reel,SetupProfile,Word,Segment
 from autoreels.orchestr import ingest,pipeline_gateway,registered_editor
 
 def provision(root:Path,raw:bytes,verify=lambda p:None,*,batch=False):
@@ -19,7 +19,10 @@ def provision(root:Path,raw:bytes,verify=lambda p:None,*,batch=False):
                     subtitles=[Word(word="Превет",t0=0.1,t1=0.8),Word(word="мир",t0=1.0,t1=2.0)])])
     if batch:
         second=manifest.reels[0].model_copy(update={"id":"r02","start":0.0,"end":2.0,"title":"second"})
-        manifest=manifest.model_copy(update={"reels":[manifest.reels[0],second]})
+        first=manifest.reels[0].model_copy(update={"planned":True,
+            "segments":[Segment(start=0.0,end=2.1),Segment(start=2.2,end=3.0)],
+            "subtitles":[*manifest.reels[0].subtitles,Word(word="снова",t0=2.3,t1=2.8)]})
+        manifest=manifest.model_copy(update={"reels":[first,second]})
     plan=manifest.model_dump_json().encode()
     (root/"reviews"/(registered_editor.STEM+".review.json")).write_bytes(plan)
     config=registered_editor.RegisteredEditorConfig(binding=binding,initial_plan_sha256=hashlib.sha256(plan).hexdigest(),batch_mode=batch)

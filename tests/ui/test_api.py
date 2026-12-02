@@ -1328,3 +1328,49 @@ def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,ou
     assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
     assert not any(r["artifact_ready"] for r in final)
     assert client.get(path+"/artifact?artifact="+"a"*64+"&op_id="+bodies[0]["op_id"]).status_code==409
+
+
+def test_registered_shared_text_and_montage_history(client,tmp_root,monkeypatch):
+    from autoreels.orchestr import settings,registered_editor
+    from tests.ui.registered_editor_fixture import provision
+    config=provision(tmp_root,b"generated-mixed-history",batch=True)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-editor"
+    initial=client.get(path).json()
+    assert initial["removable_windows"]==[0,1]
+    raw=(tmp_root/"reviews"/(registered_editor.STEM+".review.json")).read_bytes()
+    def common(state,op_id):
+        return dict(op_id=op_id,base_revision=state["revision"],base_plan_sha256=state["plan_sha256"],clip_uid=state["clip_uid"])
+    edit={**common(initial,"mixed-edit"),"action":"edit","word_index":0,"expected_text":"Превет","replacement":"Привет"}
+    edited=client.put(path,json=edit).json()
+    cut={**common(edited,"mixed-cut"),"action":"remove-window","window_index":1}
+    response=client.put(path+"/timeline",json=cut)
+    assert response.status_code==200,response.text
+    removed=response.json()
+    assert removed["revision"]==2 and removed["removable_windows"]==[]
+    assert [w["word"] for w in removed["plan"]["words"]]==["Привет","мир"]
+    assert removed["plan"]["planned_duration_s"]==pytest.approx(2.1)
+    assert client.put(path+"/timeline",json=cut).json()==removed
+    assert client.put(path+"/timeline",json={**cut,"op_id":"stale-cut"}).status_code==409
+    assert client.put(path+"/timeline",json={**common(removed,"last-cut"),"action":"remove-window","window_index":0}).status_code==409
+    def nav(state,action,op_id):
+        r=client.put(path+"/timeline",json={**common(state,op_id),"action":action,"window_index":None})
+        assert r.status_code==200,r.text
+        return r.json()
+    restored=nav(removed,"undo","undo-cut")
+    assert restored["plan_sha256"]==edited["plan_sha256"]
+    reverted=nav(restored,"undo","undo-text")
+    assert reverted["plan_sha256"]==initial["plan_sha256"]
+    redone=nav(reverted,"redo","redo-text")
+    assert redone["plan_sha256"]==edited["plan_sha256"]
+    final=nav(redone,"redo","redo-cut")
+    assert final["plan_sha256"]==removed["plan_sha256"]
+    assert final["revision"]==6 and final["can_undo"] and not final["can_redo"]
+    assert client.get(path).json()==final
+    assert client.put(path,json=edit).json()==final
+    assert (tmp_root/"reviews"/(registered_editor.STEM+".review.json")).read_bytes()==raw
+    with registered_editor._store(tmp_root,config) as store:
+        first=store._read(registered_editor.PROJECT,0).manifest()
+        current=store.current(registered_editor.PROJECT).manifest()
+        assert current.reels[1]==first.reels[1]
+        assert current.reels[0].subtitles[2]==first.reels[0].subtitles[2]

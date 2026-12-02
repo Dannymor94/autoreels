@@ -55,6 +55,20 @@ async function main() {
       await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
       console.log("INT-05C PASS: actual HTTPS registered plan, mobile edit/undo/redo/reload");
+      await editor.getByRole("button",{name:"Удалить фрагмент 2"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor({state:"detached"});
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor({state:"detached"});
+      await page.reload();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      assert.equal(await editor.getByRole("button",{name:"снова",exact:true}).count(),0);
+      console.log("INT-08D PASS: shared text/cut undo redo and reload");
       const exp=editor.getByRole("region",{name:"Пакетный экспорт"});
       await exp.getByRole("checkbox",{name:"Клип 1"}).check();
       await exp.getByRole("checkbox",{name:"Клип 2"}).check();
@@ -73,7 +87,7 @@ async function main() {
         }));
       });
       assert.equal(artifacts.length,2);
-      for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,3);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
+      for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,8);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
       assert.notEqual(artifacts[0].hash,artifacts[1].hash);
       await page.reload();
       await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor();

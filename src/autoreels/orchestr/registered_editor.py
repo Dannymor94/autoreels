@@ -6,7 +6,7 @@ import sqlite3
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from . import accepted_editor, editor_revisions as revisions, ingest, render_targets
+from . import accepted_editor, editor_revisions as revisions, ingest, render_targets, registered_history
 from .pathguard import safe_path
 from .plan_view import ClipPlanView
 from .synthetic_editor import DemoCommand, DemoEditorView, DemoWord, _event
@@ -29,6 +29,10 @@ class RegisteredEditorConfig(BaseModel):
 class RegisteredEditorView(DemoEditorView):
     plan: ClipPlanView | None
     word_indices: list[int]
+    removable_windows: list[int]
+    can_undo: bool
+    can_redo: bool
+    operations: list[str]
 
 
 def inventory():
@@ -93,28 +97,33 @@ def _snapshot(store):
         store.conn.execute("BEGIN")
         head=store.current(PROJECT)
         uid=dict(head.clip_uids)["r01"]
-        history=store.history(PROJECT)
+        history=registered_history.history(store,PROJECT)
         if len(history)!=head.number or head.number>MAX_REVISION or any(
                 op.clip_uid!=uid or op.project_id!=PROJECT for op in history):
             raise revisions.Conflict("registered history unavailable")
-        undo,redo=store.stacks(history)
-        numbered={op.op_id:n for n,op in enumerate(history,1)}
+        undo,redo=registered_history.stacks(history)
+        def text_event(number):
+            op=history[number-1]
+            return _event(number,op) if isinstance(op,revisions.Correction) else None
         projected=accepted_editor.project_current(store,project_id=PROJECT,clip_uid=uid,
             expected_revision=head.number,expected_plan_sha256=head.plan_sha256)
         reel=next(r for r in head.manifest().reels if r.id=="r01")
         return RegisteredEditorView(enabled=True,revision=head.number,plan_sha256=head.plan_sha256,
             clip_uid=uid,words=[DemoWord(index=i,word=w.word,start=w.t0,end=w.t1)
                                 for i,w in enumerate(reel.subtitles)],
-            history=[_event(n,op) for n,op in reversed(list(enumerate(history,1)))],
-            undo=_event(numbered[undo[-1].op_id],undo[-1]) if undo else None,
-            redo=_event(numbered[redo[-1].op_id],redo[-1]) if redo else None,
-            plan=projected.plan,word_indices=list(projected.word_indices))
+            history=[_event(n,op) for n,op in reversed(list(enumerate(history,1))) if isinstance(op,revisions.Correction)],
+            undo=text_event(undo[-1]) if len(undo)>1 else None,
+            redo=text_event(redo[-1]) if redo else None,
+            plan=projected.plan,word_indices=list(projected.word_indices),
+            removable_windows=registered_history.removable_windows(head,uid),
+            can_undo=len(undo)>1,can_redo=bool(redo),
+            operations=[registered_history.label(op) for op in reversed(history)])
 
 
 def view(root,config):
     if config is None:
         return RegisteredEditorView(enabled=False,revision=0,plan_sha256="",clip_uid="",
-            words=[],history=[],undo=None,redo=None,plan=None,word_indices=[])
+            words=[],history=[],undo=None,redo=None,plan=None,word_indices=[],removable_windows=[],can_undo=False,can_redo=False,operations=[])
     try:
         with _store(root,config) as store:
             return _snapshot(store)
@@ -137,11 +146,30 @@ def command(root,config,body: DemoCommand):
             before=_snapshot(store)
             if op.clip_uid!=before.clip_uid:
                 raise revisions.Conflict("clip UID mismatch")
-            store.correct(op,max_revision=MAX_REVISION)
+            registered_history.apply(store,op,max_revision=MAX_REVISION)
             return _snapshot(store)
     except revisions.Conflict:
         raise HTTPException(409,"registered editor revision conflict") from None
     except ValueError:
         raise HTTPException(422,"invalid registered editor operation") from None
+    except (OSError,sqlite3.Error,KeyError):
+        raise HTTPException(503,"registered editor unavailable") from None
+
+
+def timeline_command(root,config,body: registered_history.TimelineCommand):
+    if config is None:
+        raise HTTPException(409,"registered editor disabled")
+    try:
+        op=registered_history.TimelineOperation(project_id=PROJECT,**body.model_dump())
+        with _store(root,config,writable=True) as store:
+            before=_snapshot(store)
+            if op.clip_uid!=before.clip_uid:
+                raise revisions.Conflict("clip UID mismatch")
+            registered_history.apply(store,op,max_revision=MAX_REVISION)
+            return _snapshot(store)
+    except revisions.Conflict:
+        raise HTTPException(409,"registered editor revision conflict") from None
+    except ValueError:
+        raise HTTPException(422,"invalid registered timeline operation") from None
     except (OSError,sqlite3.Error,KeyError):
         raise HTTPException(503,"registered editor unavailable") from None

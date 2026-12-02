@@ -228,6 +228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/registered-editor/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Registered Timeline Command */
+        put: operations["registered_timeline_command_api_registered_editor_timeline_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/registered-export": {
         parameters: {
             query?: never;
@@ -1109,16 +1126,24 @@ export interface components {
         };
         /** RegisteredEditorView */
         RegisteredEditorView: {
+            /** Can Redo */
+            can_redo: boolean;
+            /** Can Undo */
+            can_undo: boolean;
             /** Clip Uid */
             clip_uid: string;
             /** Enabled */
             enabled: boolean;
             /** History */
             history: components["schemas"]["DemoEdit"][];
+            /** Operations */
+            operations: string[];
             plan: components["schemas"]["ClipPlanView"] | null;
             /** Plan Sha256 */
             plan_sha256: string;
             redo: components["schemas"]["DemoEdit"] | null;
+            /** Removable Windows */
+            removable_windows: number[];
             /** Revision */
             revision: number;
             undo: components["schemas"]["DemoEdit"] | null;
@@ -1297,6 +1322,24 @@ export interface components {
              * @enum {string}
              */
             target_kind: "desktop" | "remote" | "mobile";
+        };
+        /** TimelineCommand */
+        TimelineCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "remove-window" | "undo" | "redo";
+            /** Base Plan Sha256 */
+            base_plan_sha256: string;
+            /** Base Revision */
+            base_revision: number;
+            /** Clip Uid */
+            clip_uid: string;
+            /** Op Id */
+            op_id: string;
+            /** Window Index */
+            window_index: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1790,6 +1833,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DemoCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_timeline_command_api_registered_editor_timeline_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimelineCommand"];
             };
         };
         responses: {

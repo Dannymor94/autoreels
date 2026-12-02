@@ -2196,6 +2196,14 @@
       },
       "RegisteredEditorView": {
         "properties": {
+          "can_redo": {
+            "title": "Can Redo",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
           "clip_uid": {
             "title": "Clip Uid",
             "type": "string"
@@ -2209,6 +2217,13 @@
               "$ref": "#/components/schemas/DemoEdit"
             },
             "title": "History",
+            "type": "array"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
             "type": "array"
           },
           "plan": {
@@ -2234,6 +2249,13 @@
                 "type": "null"
               }
             ]
+          },
+          "removable_windows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Removable Windows",
+            "type": "array"
           },
           "revision": {
             "title": "Revision",
@@ -2274,7 +2296,11 @@
           "undo",
           "redo",
           "plan",
-          "word_indices"
+          "word_indices",
+          "removable_windows",
+          "can_undo",
+          "can_redo",
+          "operations"
         ],
         "title": "RegisteredEditorView",
         "type": "object"
@@ -2790,6 +2816,57 @@
           "revision"
         ],
         "title": "SyntheticJob",
+        "type": "object"
+      },
+      "TimelineCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "remove-window",
+              "undo",
+              "redo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "base_plan_sha256": {
+            "title": "Base Plan Sha256",
+            "type": "string"
+          },
+          "base_revision": {
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "window_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Index"
+          }
+        },
+        "required": [
+          "action",
+          "op_id",
+          "base_revision",
+          "base_plan_sha256",
+          "clip_uid",
+          "window_index"
+        ],
+        "title": "TimelineCommand",
         "type": "object"
       },
       "ValidationError": {
@@ -3735,6 +3812,44 @@
           }
         },
         "summary": "Registered Editor Command"
+      }
+    },
+    "/api/registered-editor/timeline": {
+      "put": {
+        "operationId": "registered_timeline_command_api_registered_editor_timeline_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimelineCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Timeline Command"
       }
     },
     "/api/registered-export": {
