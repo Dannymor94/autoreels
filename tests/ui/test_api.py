@@ -1112,6 +1112,9 @@ def test_registered_editor_exact_revision_and_default_off(client,tmp_root,monkey
     assert initial["enabled"] and initial["revision"]==0 and initial["word_indices"]==[0,1]
     assert initial["plan"]["revision_sha256"]==initial["plan_sha256"]
     body.update(base_plan_sha256=initial["plan_sha256"],clip_uid=initial["clip_uid"])
+    for i,token in enumerate((r"слово\Nдругое",r"{\fs200}текст","{текст}")):
+        assert client.put(path,json={**body,"op_id":f"ass{i}","replacement":token}).status_code==422
+    assert client.get(path).json()==initial
     response=client.put(path,json=body)
     assert response.status_code==200,response.text
     state=response.json()
@@ -1155,7 +1158,7 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
                                      pipeline_gateway,staged_executor)
     from tests.ui.registered_editor_fixture import provision
     config=provision(tmp_root,b"generated-fixture-placeholder")
-    workspace=tmp_root.parent/"export-slot"
+    workspace=tmp_root.with_name(tmp_root.name+"-export-slot")
     workspace.mkdir()
     for name in ("config","incoming","inputs","reviews"):
         (workspace/name).mkdir()
@@ -1163,6 +1166,11 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
     for name in ("r0.yaml","render.yaml","subtitles.yaml"):
         shutil.copyfile(repo/"config"/name,workspace/"config"/name)
     (workspace/"config/render.local.yaml").write_text("role: both\n",encoding="utf-8")
+    import yaml
+    subtitle_path=workspace/"config/subtitles.yaml"
+    subs=yaml.safe_load(subtitle_path.read_text())
+    subs.update(font="DejaVu Sans",font_metrics="")
+    subtitle_path.write_text(yaml.safe_dump(subs),encoding="utf-8")
     (workspace/"incoming"/config.binding.source_name).write_bytes(b"generated-fixture-placeholder")
     assert pipeline_gateway.register_fixture_source(workspace,intent=config.binding.intent,
         inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
@@ -1179,6 +1187,14 @@ def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_ro
     assert client.put(path,json={**body,"editor_revision":1}).status_code==409
     assert client.get(path).json()["status"]=="idle"
     assert client.put(path,json={**body,"argv":["sh"]}).status_code==422
+    from autoreels.orchestr import registered_runtime
+    first=registered_runtime.snapshot(workspace)
+    assert len(first[0])==64 and all(Path(p).is_absolute() for p in first[1:])
+    with monkeypatch.context() as mp:
+        mp.setenv("RENDER_PALETTE","neutral")
+        with pytest.raises(ValueError,match="ambient renderer overrides"):
+            registered_runtime.snapshot(workspace)
+    assert registered_runtime.snapshot(workspace)==first
     original=staged_executor.run_supervised_bound
     launches=[]
     def child(ledger,bound,**kw):

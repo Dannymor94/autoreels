@@ -102,6 +102,11 @@ def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate:
         if pipeline_gateway._staged_file_identity(root, path)[0] != asset.sha256:
             raise ValueError("staged B-roll changed")
         files.append(("video:" + asset.sha256, asset.sha256))
+    if target_id == "registered-editor":
+        from .registered_runtime import snapshot as runtime_snapshot, plain_subtitle
+        if any(not plain_subtitle(w.word) for r in manifest.reels for w in r.subtitles):
+            raise ValueError("unsupported ASS control characters in registered plan")
+        files.append(("registered-runtime-v1", runtime_snapshot(root)[0]))
     snapshot = json.dumps(
         {"version": "fixture-v1", "profile": "h264", "encoder": "libx264",
          "archive_source": False, "pull_first": False, "fallback": False,

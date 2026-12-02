@@ -17,7 +17,9 @@ def main():
     cli._make_pool=forbidden
     cli._git_pull=forbidden
     cli._archive_video=forbidden
-    outputs=cli.cmd_render(root=root,
+    from .registered_runtime import snapshot
+    _,ffmpeg,_=snapshot(root)
+    outputs=cli.cmd_render(root=root,ffmpeg=ffmpeg,
         _manifest_paths=[root/"reviews"/(STEM+".review.json")],
         reels_filter="r01",gate_name=GATE,profile="h264",encoder="libx264",
         pull_first=False,archive_source=False,fallback=False,allow_stale=False,

@@ -118,6 +118,9 @@ def view(root,config):
 def command(root,config,body: DemoCommand):
     if config is None:
         raise HTTPException(409,"registered editor disabled")
+    from .registered_runtime import plain_subtitle
+    if body.action in ("edit","redo") and not plain_subtitle(body.replacement):
+        raise HTTPException(422,"ASS control characters are not supported in a correction")
     try:
         op=revisions.Correction(project_id=PROJECT,**body.model_dump())
     except ValueError:
