@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from autoreels.orchestrator.review_draft import read_draft, prepare_selection
+from autoreels.orchestr.review_draft import read_draft, prepare_selection
 from autoreels.core.models import Manifest
 from tests.test_m231_trace import _montage_project
 
