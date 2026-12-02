@@ -627,3 +627,85 @@ def test_registered_fixture_binds_accepted_plan_and_rechecks_receipt(tmp_path):
         with pytest.raises(ValueError, match="source bytes changed"):
             bind()
         assert ledger.get("job1") == job
+
+
+def test_int05a_registered_accepted_plan_enters_existing_editor_history(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from autoreels.core.models import Word
+    from autoreels.orchestr import ingest, render_targets, editor_revisions, accepted_editor
+
+    source, plan = stage(tmp_path)
+    raw = source.read_bytes()
+    manifest = Manifest.model_validate_json(plan.read_bytes())
+    first = manifest.reels[0].model_copy(update={"subtitles": [
+        Word(word="ошипка", t0=0.1, t1=0.5)]})
+    manifest = manifest.model_copy(update={"reels": [first, manifest.reels[1]]})
+    plan_raw = manifest.model_dump_json().encode("utf-8")
+    plan.unlink()
+    source.unlink()
+    (tmp_path / "incoming").mkdir()
+    (tmp_path / "incoming/DEMO.mp4").write_bytes(raw)
+    target = render_targets.RenderTarget(target_id="local", kind="desktop",
+        platform="synthetic", availability="ready", authorized=True,
+        adapter_version="fixture-v1", capabilities=["render"])
+    inv = render_targets.RenderInventory(schema_version=1, modes=[],
+        targets=[target], execution_enabled=True)
+    intent = ingest.SourceIntent(stem="DEMO", source_sha256=digest(raw),
+        source_size=len(raw), target_id="local", target_kind="desktop", mode="auto")
+    binding = gateway.register_fixture_source(tmp_path, intent=intent, inventory=inv,
+        workspace_target_id="local", verify=lambda p: None)
+    plan.write_bytes(plan_raw)
+    # A base Manifest may exist with different bytes. Only the accepted review
+    # is imported; the legacy base and review files stay unchanged.
+    (tmp_path / "manifests").mkdir()
+    base = tmp_path / "manifests/DEMO.json"
+    base.write_bytes(manifest.model_copy(update={"reels": []}).model_dump_json().encode())
+    base_raw = base.read_bytes()
+
+    with closing(sqlite3.connect(tmp_path / "editor.sqlite")) as db:
+        store = editor_revisions.Store(db)
+        def admit(sha=digest(plan_raw), inventory=inv):
+            return accepted_editor.import_registered_plan(tmp_path, store,
+                project_id="p1", source_binding=binding, inventory=inventory,
+                workspace_target_id="local", accepted_plan_sha256=sha)
+        with pytest.raises(ValueError, match="accepted plan changed"):
+            admit("0"*64)
+        assert not store.has_project("p1")
+        rev = admit()
+        assert rev.number == 0 and rev.plan_bytes == plan_raw
+        uid = dict(rev.clip_uids)["r01"]
+        op = editor_revisions.Correction(op_id="fix1", project_id="p1", clip_uid=uid,
+            base_revision=0, base_plan_sha256=rev.plan_sha256, word_index=0,
+            expected_text="ошипка", replacement="ошибка")
+        corrected = store.correct(op)
+        assert corrected.number == 1
+        assert corrected.manifest().reels[0].subtitles[0].word == "ошибка"
+        assert corrected.manifest().reels[0].subtitles[0].t0 == 0.1
+        assert corrected.manifest().reels[1] == manifest.reels[1]
+        assert admit() == corrected
+        undo = op.model_copy(update={"op_id":"undo1", "action":"undo", "base_revision":1,
+            "base_plan_sha256":corrected.plan_sha256, "expected_text":"ошибка", "replacement":"ошипка"})
+        reverted = store.correct(undo)
+        assert reverted.number == 2 and reverted.manifest() == manifest
+        redo = op.model_copy(update={"op_id":"redo1", "action":"redo", "base_revision":2,
+            "base_plan_sha256":reverted.plan_sha256})
+        redone = store.correct(redo)
+        assert redone.number == 3 and redone.manifest() == corrected.manifest()
+        with pytest.raises(editor_revisions.Conflict, match="stale"):
+            store.correct(op.model_copy(update={"op_id":"stale"}))
+        plan.write_bytes(plan_raw + b"\n")
+        with pytest.raises(ValueError, match="accepted plan changed"):
+            admit()
+        with pytest.raises(editor_revisions.Conflict, match="another initial revision"):
+            admit(digest(plan.read_bytes()))
+        plan.write_bytes(plan_raw)
+        source.write_bytes(b"changed")
+        with pytest.raises(ValueError, match="source bytes changed"):
+            admit()
+        source.write_bytes(raw)
+        assert store.current("p1") == redone
+        assert admit() == redone
+    assert plan.read_bytes() == plan_raw and base.read_bytes() == base_raw
+    assert source.read_bytes() == raw
+    assert not (tmp_path / "reels-out").exists()
