@@ -683,6 +683,15 @@ def test_int05a_registered_accepted_plan_enters_existing_editor_history(tmp_path
         assert corrected.manifest().reels[0].subtitles[0].word == "ошибка"
         assert corrected.manifest().reels[0].subtitles[0].t0 == 0.1
         assert corrected.manifest().reels[1] == manifest.reels[1]
+        def preview(revision):
+            return accepted_editor.project_current(store, project_id="p1", clip_uid=uid,
+                expected_revision=revision.number, expected_plan_sha256=revision.plan_sha256)
+        view = preview(corrected)
+        assert view.revision == 1 and view.plan_sha256 == corrected.plan_sha256
+        assert view.word_indices == (0,) and [w.word for w in view.plan.words] == ["ошибка"]
+        assert view.plan.words[0].source_start == 0.1
+        with pytest.raises(editor_revisions.Conflict, match="stale editor projection"):
+            preview(rev)
         assert admit() == corrected
         undo = op.model_copy(update={"op_id":"undo1", "action":"undo", "base_revision":1,
             "base_plan_sha256":corrected.plan_sha256, "expected_text":"ошибка", "replacement":"ошипка"})
@@ -692,6 +701,8 @@ def test_int05a_registered_accepted_plan_enters_existing_editor_history(tmp_path
             "base_plan_sha256":reverted.plan_sha256})
         redone = store.correct(redo)
         assert redone.number == 3 and redone.manifest() == corrected.manifest()
+        assert preview(redone).plan.words[0].word == "ошибка"
+        assert preview(redone).clip_uid == view.clip_uid
         with pytest.raises(editor_revisions.Conflict, match="stale"):
             store.correct(op.model_copy(update={"op_id":"stale"}))
         plan.write_bytes(plan_raw + b"\n")
