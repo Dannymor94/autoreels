@@ -233,8 +233,13 @@ def command(root,config,body):
                             job_id=body.op_id,gate=GATE)
                     r=Receipt(command=body,request=prepared.bound.request)
                     _publish(w,receipt_path,r)
-                    ledger.submit(r.request)
-                return _view(w,ledger,receipt_path,plan,output)
+                    admitted=ledger.submit(r.request)
+                    # Return the committed admission snapshot, not a race
+                    # with the independently polling worker's next claim.
+                    return ExportView(enabled=True,status=admitted.status,
+                        op_id=body.op_id,editor_revision=body.editor_revision,
+                        plan_sha256=body.plan_sha256,clip_uid=body.clip_uid,
+                        job_revision=admitted.revision,artifact_sha256=None,artifact_ready=False)
             r=_receipt(w,receipt_path)
             job=_job(ledger,r)
             if (r is None or job is None or r.command.op_id!=body.op_id
