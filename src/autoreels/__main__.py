@@ -4569,6 +4569,7 @@ def cmd_render(
     gate_name: str | None = None,
     transition: str | None = None,
     _allow_short_synthetic: bool = False,
+    _registered_window_projection: bool = False,
 ) -> list[Path]:
     """ЛОКАЛЬНЫЙ тир: manifests/*.json → reels-out/ (batch по всем манифестам).
 
@@ -4586,6 +4587,14 @@ def cmd_render(
             or gate_name != "ui-editor-export" or reels_filter != "r01"
             or _manifest_paths != [root / "reviews" / "SYNTHETIC_CUT.review.json"]):
         raise ValueError("short synthetic render requires the exact isolated export route")
+    if _registered_window_projection:
+        # Private fixed synthetic adapter only; ordinary CLI stays unchanged.
+        if (pull_first or archive_source or fallback or auto_recrop or allow_stale
+                or _manifest_paths != [root / "reviews" / "REGISTERED_EDITOR.review.json"]
+                or reels_filter not in tuple(f"r{i:02d}" for i in range(1,17))
+                or gate_name not in ("ui-registered-export","ui-registered-batch-"+reels_filter)
+                or (gate_name=="ui-registered-export" and reels_filter!="r01")):
+            raise ValueError("registered word projection requires exact isolated render route")
     if pull_first:
         _git_pull(root, what="манифесты")       # свежие манифесты с Mac (после run)
     render_cfg = load_render_config(root / "config" / "render.yaml")
@@ -4766,6 +4775,9 @@ def cmd_render(
             render_manifest = manifest if len(reels_to_render) == len(manifest.reels) else (
                 manifest.model_copy(update={"reels": reels_to_render})
             )
+            if _registered_window_projection:
+                from autoreels.orchestr.registered_history import render_projection
+                render_manifest = render_projection(render_manifest)
             n_missing = len(reels_to_render)
             n_total = len(manifest.reels)
             force_note = " принудит." if reels_filter else ""

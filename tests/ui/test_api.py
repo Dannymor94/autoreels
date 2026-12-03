@@ -1374,3 +1374,16 @@ def test_registered_shared_text_and_montage_history(client,tmp_root,monkeypatch)
         current=store.current(registered_editor.PROJECT).manifest()
         assert current.reels[1]==first.reels[1]
         assert current.reels[0].subtitles[2]==first.reels[0].subtitles[2]
+        from autoreels.local.render import _assert_end_covers_last_word
+        from autoreels.orchestr.registered_history import render_projection
+        with pytest.raises(RuntimeError,match="last subtitle word start"):
+            _assert_end_covers_last_word(current.reels[0],current.reels[0].playback_windows())
+        projected=render_projection(current)
+        assert [w.word for w in projected.reels[0].subtitles]==["Привет","мир"]
+        assert projected.reels[0].segments==current.reels[0].segments
+        assert projected.reels[1]==current.reels[1]
+        _assert_end_covers_last_word(projected.reels[0],projected.reels[0].playback_windows())
+        assert store.current(registered_editor.PROJECT).manifest()==current
+        from autoreels import __main__ as cli
+        with pytest.raises(ValueError,match="exact isolated render route"):
+            cli.cmd_render(root=tmp_root,_registered_window_projection=True)

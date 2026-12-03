@@ -81,7 +81,11 @@ jobs:
             sleep 1
           done
           curl -ks -o /dev/null -w '%{http_code}' https://127.0.0.1:8766/api/health | grep -qx 401
-          node ui/scripts/private-smoke.cjs
+          if ! node ui/scripts/private-smoke.cjs; then
+            echo "Synthetic HTTPS server and renderer diagnostics:"
+            tail -n 160 "$RUNNER_TEMP/arl-private.log"
+            exit 1
+          fi
   catalog-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 10

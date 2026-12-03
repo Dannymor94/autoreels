@@ -78,9 +78,8 @@ def _reel(base,uid):
     return manifest,*matches[0]
 
 
-def removable_windows(base,uid):
-    _,_,r=_reel(base,uid)
-    # Do not silently drop planned effects or invalidate dependent metadata.
+def _simple_body(r):
+    # Same narrow contract for edits and their render-only word projection.
     if (not r.planned or r.speed!=1.0 or r.cold_open is not None
             or r.reordered or r.window_rates is not None or r.beat_gap_sec is not None
             or r.montage or r.fx or r.title_overlay or r.open_thought or r.marks
@@ -88,10 +87,32 @@ def removable_windows(base,uid):
             or r.seam_dip_ms is not None or r.visual_layers()
             or any(x is not None for x in (r.r0_start,r.r0_end,r.subtitle_gate,
                 r.tail_last_word_end,r.head_first_word_start,r.tail_next_word_start))
-            or len(r.segments)<2 or any(s.window_cut or s.close_intervals or s.prerolled for s in r.segments)):
-        return []
+            or not r.segments or any(s.window_cut or s.close_intervals or s.prerolled for s in r.segments)):
+        return False
     r.check_segments()
-    if any(w.t0<t<w.t1 for s in r.segments for t in (s.start,s.end) for w in r.subtitles):
+    return not any(w.t0<t<w.t1 for s in r.segments for t in (s.start,s.end) for w in r.subtitles)
+
+
+def render_projection(manifest: Manifest) -> Manifest:
+    """Transient render projection of the retained simple body windows.
+
+    Preserve the editor's immutable source anchors; legacy render checks see
+    only the words intended for playback. Never truncate a word or move a
+    boundary. Complex reels retain ordinary renderer semantics.
+    """
+    reels=[]
+    for r in manifest.reels:
+        if _simple_body(r):
+            active=[w for w in r.subtitles
+                    if any(s.start<=w.t0<s.end and w.t1<=s.end for s in r.segments)]
+            r=r.model_copy(update={"subtitles":active})
+        reels.append(r)
+    return manifest.model_copy(update={"reels":reels})
+
+
+def removable_windows(base,uid):
+    _,_,r=_reel(base,uid)
+    if not _simple_body(r) or len(r.segments)<2:
         return []
     total=r.playback_duration()
     return [i for i,s in enumerate(r.segments) if total-(s.end-s.start)>=0.5]

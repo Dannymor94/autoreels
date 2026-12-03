@@ -27,7 +27,7 @@ def main():
         _manifest_paths=[root/"reviews"/(STEM+".review.json")],
         reels_filter=clip,gate_name=gate,profile="h264",encoder="libx264",
         pull_first=False,archive_source=False,fallback=False,allow_stale=False,
-        auto_recrop=False,_raise_on_failure=True)
+        auto_recrop=False,_raise_on_failure=True,_registered_window_projection=True)
     if list(outputs)!=[root/"reels-out"/STEM/"_gate"/gate/(clip+".mp4")]:
         raise RuntimeError("unexpected synthetic output")
 

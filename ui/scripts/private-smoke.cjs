@@ -78,7 +78,16 @@ async function main() {
       assert.equal(admission.status(),200);
       assert.deepEqual((await admission.json()).map(x=>x.status),["queued","queued"]);
       await page.reload();
-      await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor({timeout:90000});
+      try{
+        await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor({timeout:90000});
+      }catch(error){
+        const diagnostic=await page.evaluate(async()=>{
+          const r=await fetch("/api/registered-batch");
+          return {http:r.status,rows:await r.json()};
+        }).catch(()=>({unavailable:true}));
+        console.error("Synthetic batch diagnostic",JSON.stringify(diagnostic));
+        throw error;
+      }
       const artifacts=await page.evaluate(async()=>{
         const rows=await (await fetch("/api/registered-batch")).json();
         return await Promise.all(rows.map(async s=>{
