@@ -67,7 +67,7 @@ def _stage_config(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("style", [None, "accent", dict(background=False,font_size=132,position_v=336,text_color="FF00FF")])
-def test_actual_staged_render(tmp_path, monkeypatch, style):
+def test_actual_staged_render(tmp_path, tmp_path_factory, monkeypatch, style):
     ffprobe = _stage_config(tmp_path, monkeypatch)
 
     # Moving upper half (freeze detection has a real signal); solid black lower
@@ -196,6 +196,82 @@ def test_actual_staged_render(tmp_path, monkeypatch, style):
             assert staged_executor.run_fixture_batch(ledger, (bound, second), run_one=run_next) == result
             assert invoked == ["r02"] and sha(source) == source_sha and sha(plan) == plan_sha
             print("FUNC-06A PASS: two exact H.264/AAC clips, no duplicate execution")
+            # INT-06A: the same accepted plan is edited in the existing Store;
+            # render exact edited bytes in a separate registered test workspace.
+            from autoreels.orchestr import accepted_editor, editor_revisions
+            export_root = tmp_path_factory.mktemp("int06a")
+            _stage_config(export_root, monkeypatch)
+            (export_root / "incoming").mkdir()
+            shutil.copyfile(incoming, export_root / "incoming/DEMO.mp4")
+            export_binding = pipeline_gateway.register_fixture_source(export_root,
+                intent=intent, inventory=inventory, workspace_target_id="ci-desktop",
+                verify=verify_source)
+            assert export_binding == binding
+            with closing(sqlite3.connect(tmp_path / "editor.sqlite")) as edb:
+                store = editor_revisions.Store(edb)
+                rev = accepted_editor.import_registered_plan(tmp_path, store,
+                    project_id="int06a", source_binding=binding, inventory=inventory,
+                    workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha)
+                uid = dict(rev.clip_uids)["r01"]
+                corrected = store.correct(editor_revisions.Correction(
+                    op_id="word-edit", project_id="int06a", clip_uid=uid,
+                    base_revision=0, base_plan_sha256=rev.plan_sha256,
+                    word_index=0, expected_text="ПРИВЕТ", replacement="МИР"))
+                def prepare(revision):
+                    return accepted_editor.prepare_registered_export(tmp_path, export_root, store,
+                        project_id="int06a", source_binding=binding, inventory=inventory,
+                        workspace_target_id="ci-desktop", initial_plan_sha256=plan_sha,
+                        expected_revision=revision.number, expected_plan_sha256=revision.plan_sha256,
+                        clip_uid=uid, job_id="edited-fixture", gate="ui-ffmpeg")
+                with pytest.raises(editor_revisions.Conflict, match="stale export revision"):
+                    prepare(rev)
+                assert not (export_root / "reviews/DEMO.review.json").exists()
+                prepared = prepare(corrected)
+                assert prepared == prepare(corrected)
+                assert prepared.revision == 1 and prepared.bound.request.plan_sha256 == corrected.plan_sha256
+                assert (export_root / "reviews/DEMO.review.json").read_bytes() == corrected.plan_bytes
+                assert sha(plan) == plan_sha and store.current("int06a") == corrected
+                assert corrected.manifest().reels[0].subtitles[0].word == "МИР"
+                # Further editor change must not silently replace the frozen
+                # stage. Exact accepted revision remains independently renderable.
+                store.correct(editor_revisions.Correction(
+                    op_id="word-undo", project_id="int06a", clip_uid=uid,
+                    base_revision=1, base_plan_sha256=corrected.plan_sha256,
+                    word_index=0, expected_text="МИР", replacement="ПРИВЕТ", action="undo"))
+                with pytest.raises(editor_revisions.Conflict, match="stale export revision"):
+                    prepare(corrected)
+                with pytest.raises(editor_revisions.Conflict, match="another plan"):
+                    prepare(store.current("int06a"))
+                assert sha(export_root / "reviews/DEMO.review.json") == corrected.plan_sha256
+            with closing(sqlite3.connect(export_root / "jobs.sqlite")) as xdb:
+                xledger = execution.Ledger(xdb)
+                xledger.submit(prepared.bound.request)
+                def validate_edited(output):
+                    verify_source(output)
+                    streams = json.loads(run("-v","error","-show_streams","-of","json",
+                                             output,binary=ffprobe))["streams"]
+                    assert {s["codec_name"] for s in streams} == {"h264","aac"}
+                    # Same source, timing and style, different exact subtitle.
+                    # Compare decoded lower-frame pixels, not only plan metadata.
+                    def pixels(path):
+                        return run("-v","error","-nostdin","-ss","1","-i",path,
+                            "-frames:v","1","-vf","crop=360:280:0:360,format=gray",
+                            "-threads","1","-f","rawvideo","-")
+                    original = pixels(tmp_path / "reels-out/DEMO/_gate/ui-ffmpeg/r01.mp4")
+                    edited = pixels(output)
+                    assert len(original) == len(edited) == 360*280
+                    assert sum(x>200 for x in edited)>50
+                    assert sum(abs(a-b)>40 for a,b in zip(original,edited))>50
+                edited_job = staged_executor.run_supervised_bound(xledger, prepared.bound,
+                    worker_id="ci-worker",clock_ms=lambda:time.monotonic_ns()//1_000_000,
+                    fixture_argv=(sys.executable,str(Path(__file__).with_name("staged_fixture_child.py")),
+                                  str(export_root),"DEMO","r01","ui-ffmpeg"),
+                    verify=validate_edited,timeout_sec=30)
+                assert edited_job.status=="success"
+                assert sha(plan)==plan_sha and sha(source)==source_sha
+                assert sha(export_root/"reviews/DEMO.review.json")==corrected.plan_sha256
+                print("INT-06A PASS: exact corrected editor revision rendered, original unchanged, later edits not substituted")
+
     print(f"UI-204B PASS: 360x640 H264/AAC; video={observed['video']:.3f}s "
           f"audio={observed['audio']:.3f}s; full decode; subtitle pixels "
           f"{observed['before']}->{observed['during']}; source/plan/config unchanged; "
