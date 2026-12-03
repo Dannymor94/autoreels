@@ -29,6 +29,7 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
     <h3>Экспорт MP4</h3>
     <p className="secondary">Один заранее подготовленный синтетический экспорт. Повторный запуск и передача медиа выключены.</p>
     <p role="status">{labels[state.status]}{state.editor_revision!==null?" · ревизия "+state.editor_revision:""}</p>
+    {state.editor_revision!==null&&(state.editor_revision!==editor.revision||state.plan_sha256!==editor.plan_sha256)&&<p role="status">Результат предыдущей ревизии.</p>}
     {state.status==="idle"&&<button type="button" disabled={locked||starting||error||q.isError||q.isFetching} onClick={()=>void send({
       action:"start",op_id:crypto.randomUUID(),editor_revision:editor.revision,plan_sha256:editor.plan_sha256,clip_uid:editor.clip_uid,job_revision:null
     })}>Запустить рендер ревизии {editor.revision}</button>}

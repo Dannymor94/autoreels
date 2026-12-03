@@ -1,18 +1,22 @@
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {api,type RegisteredEditorView,type ExportCommand,type ExportView} from "../api/client";
 const labels:Record<ExportView["status"],string>={disabled:"Выключено",idle:"Готов",preparation_unconfirmed:"Подготовка не подтверждена",queued:"В очереди",running:"Рендер",cancelling:"Отмена",reconcile:"Требуется сверка",success:"Готово",empty:"Нет результата",failed:"Ошибка",cancelled:"Отменено"};
 const active=(s:ExportView)=>["queued","running","cancelling"].includes(s.status);
 export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;locked:boolean}){
-  const key=["registered-batch",editor.revision,editor.plan_sha256];
+  const key=["registered-batch",editor.project_id];
   const qc=useQueryClient();
   const identity=editor.revision+":"+editor.plan_sha256;
+  const lastIdentity=useRef(identity);
   const [selection,setSelection]=useState<{identity:string;uids:string[]}>({identity:"",uids:[]});
   const picked=selection.identity===identity?selection.uids:[];
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const guard=useRef(false);
   const q=useQuery({queryKey:key,queryFn:api.registeredBatch,retry:false,
     refetchInterval:query=>query.state.data?.some(active)?500:false});
+  useEffect(()=>{
+    if(lastIdentity.current!==identity){lastIdentity.current=identity;void qc.invalidateQueries({queryKey:["registered-batch",editor.project_id]});}
+  },[identity,editor.project_id,qc]);
   const rows=q.data??[];
   if(!rows.length)return q.isError?<p role="alert">Пакетный экспорт недоступен. <button onClick={()=>void q.refetch()}>Обновить</button></p>:null;
   const idle=rows.every(r=>r.status==="idle"&&r.editor_revision===editor.revision&&r.plan_sha256===editor.plan_sha256);
@@ -34,7 +38,9 @@ export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;loc
   }
   return <section className="v2-panel registered-export" aria-label="Пакетный экспорт">
     <h3>Пакетный экспорт MP4</h3>
-    <p>{idle?"Выберите клипы одной ревизии":"Зафиксированный пакет · "+rows.filter(r=>r.status==="success").length+" из "+rows.length+" готово"}</p>
+    <p>{idle?"Выберите клипы одной ревизии":rows.every(r=>r.status==="idle")?"Обновляется список клипов":"Зафиксированный пакет · "+rows.filter(r=>r.status==="success").length+" из "+rows.length+" готово"}</p>
+    <p className="secondary">Один подготовленный тестовый пакет. Выбор клипа для монтажа не меняет выбор экспорта.</p>
+    {rows.some(r=>r.status!=="idle"&&r.editor_revision!==null&&(r.editor_revision!==editor.revision||r.plan_sha256!==editor.plan_sha256))&&<p role="status">Пакет относится к предыдущей ревизии.</p>}
     {rows.map((r,i)=>{const label=r.clip_alias?Number(r.clip_alias.slice(1)):i+1;return <div className="plan-window" key={r.clip_uid??i}>
       {idle&&r.clip_uid?<label><input type="checkbox" checked={picked.includes(r.clip_uid)} disabled={locked||busy||error}
         onChange={e=>setSelection({identity,uids:e.target.checked?[...picked,r.clip_uid!]:picked.filter(x=>x!==r.clip_uid)})}/> Клип {label}</label>:<strong>Клип {label}</strong>}

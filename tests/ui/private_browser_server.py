@@ -25,7 +25,7 @@ subprocess.run(["ffmpeg","-v","error","-nostdin","-n","-f","lavfi","-i",
 def verify(path):
     subprocess.run(["ffmpeg","-v","error","-xerror","-nostdin","-i",str(path),
         "-map","0:v:0","-map","0:a:0","-f","null","-"],check=True,capture_output=True,timeout=30)
-config=provision(root,fixture_path.read_bytes(),verify,batch=True)
+config=provision(root,fixture_path.read_bytes(),verify,batch=True,multi_edit=True)
 # Dedicated sibling workspace; only the trusted CI bootstrap may stage it.
 import shutil
 import pytest

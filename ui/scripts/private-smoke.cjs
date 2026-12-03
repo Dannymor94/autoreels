@@ -70,8 +70,85 @@ async function main() {
       assert.equal(await editor.getByRole("button",{name:"снова",exact:true}).count(),0);
       console.log("INT-08D PASS: shared text/cut undo redo and reload");
       const exp=editor.getByRole("region",{name:"Пакетный экспорт"});
-      await exp.getByRole("checkbox",{name:"Клип 1"}).check();
-      await exp.getByRole("checkbox",{name:"Клип 2"}).check();
+      const selector=editor.getByRole("group",{name:"Выбор клипа"});
+      const clip1=selector.getByRole("button",{name:"Клип 1",exact:true});
+      const clip2=selector.getByRole("button",{name:"Клип 2",exact:true});
+      const box1=exp.getByRole("checkbox",{name:"Клип 1"});
+      const box2=exp.getByRole("checkbox",{name:"Клип 2"});
+      await box1.check();
+      const beforeSwitch=await page.evaluate(async()=>await (await fetch("/api/registered-editor")).json());
+      // A deliberately delayed view request must not allow a competing switch.
+      let releaseGet,arriveGet;
+      const getGate=new Promise(resolve=>{releaseGet=resolve;});
+      const getArrived=new Promise(resolve=>{arriveGet=resolve;});
+      const getPattern=/\/api\/registered-editor\?clip_uid=/;
+      const delayedGet=async route=>{arriveGet();await getGate;await route.continue();};
+      await page.route(getPattern,delayedGet);
+      try{
+        await clip2.click();
+        await Promise.race([getArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed clip GET missing")),5000))]);
+        assert.equal(await clip1.isDisabled(),true);
+        assert.equal(await box1.isChecked(),true);
+      }finally{releaseGet();await page.unroute(getPattern,delayedGet);}
+      await editor.getByRole("button",{name:"Втарой",exact:true}).waitFor();
+      assert.equal(await clip2.getAttribute("aria-pressed"),"true");
+      assert.equal(await box1.isChecked(),true);
+      const afterSwitch=await page.evaluate(async()=>await (await fetch("/api/registered-editor")).json());
+      assert.equal(afterSwitch.revision,beforeSwitch.revision);
+      assert.equal(afterSwitch.plan_sha256,beforeSwitch.plan_sha256);
+      await page.setViewportSize({width:360,height:800});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      await editor.getByRole("button",{name:"Втарой",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Второй");
+      assert.equal(await clip1.isDisabled(),true);
+      assert.equal(await box2.isDisabled(),true);
+      await editor.getByRole("button",{name:"Отбросить правку"}).click();
+      assert.equal(await box1.isChecked(),true);
+      await editor.getByRole("button",{name:"Втарой",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Второй");
+      let releasePut,arrivePut;
+      const putGate=new Promise(resolve=>{releasePut=resolve;});
+      const putArrived=new Promise(resolve=>{arrivePut=resolve;});
+      const putPattern=/\/api\/registered-editor$/;
+      const delayedPut=async route=>{if(route.request().method()==="PUT"){arrivePut();await putGate;}await route.continue();};
+      await page.route(putPattern,delayedPut);
+      try{
+        await editor.getByRole("button",{name:"Сохранить слово"}).click();
+        await Promise.race([putArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed edit PUT missing")),5000))]);
+        assert.equal(await clip1.isDisabled(),true);
+        assert.equal(await editor.getByRole("button",{name:"Отменить правку"}).isDisabled(),true);
+      }finally{releasePut();await page.unroute(putPattern,delayedPut);}
+      await editor.getByRole("button",{name:"Второй",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Удалить фрагмент 2"}).click();
+      await editor.getByRole("button",{name:"конец",exact:true}).waitFor({state:"detached"});
+      await clip1.click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await editor.getByText("Отмена: Клип 2 · Удалён фрагмент 2",{exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"конец",exact:true}).waitFor();
+      assert.equal(await clip2.getAttribute("aria-pressed"),"true");
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"Втарой",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"Второй",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"конец",exact:true}).waitFor({state:"detached"});
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"конец",exact:true}).waitFor();
+      await clip1.click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Здравствуй");
+      await editor.getByRole("button",{name:"Сохранить слово"}).click();
+      await editor.getByRole("button",{name:"Здравствуй",exact:true}).waitFor();
+      assert.equal(await editor.getByRole("button",{name:"Повторить правку"}).isDisabled(),true);
+      await page.reload();
+      await editor.getByRole("button",{name:"Здравствуй",exact:true}).waitFor();
+      await clip2.click();
+      await editor.getByRole("button",{name:"Второй",exact:true}).waitFor();
+      const finalRevision=await page.evaluate(async()=>(await (await fetch("/api/registered-editor")).json()).revision);
+      await box1.check();
+      await box2.check();
+      console.log("INT-09A-C PASS: multi-clip selection, protected draft, serialized requests, global history and branch");
       const accepted=page.waitForResponse(r=>r.url().endsWith("/api/registered-batch")&&r.request().method()==="PUT");
       await exp.getByRole("button",{name:"Запустить пакет (2)"}).click();
       const admission=await accepted;
@@ -96,7 +173,7 @@ async function main() {
         }));
       });
       assert.equal(artifacts.length,2);
-      for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,8);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
+      for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,finalRevision);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
       assert.notEqual(artifacts[0].hash,artifacts[1].hash);
       await page.reload();
       await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor();
