@@ -223,6 +223,34 @@ class Revision:
         return Manifest.model_validate_json(self.plan_bytes)
 
 
+def corrected_bytes(base: Revision, op: Correction) -> bytes:
+    """Existing text-only candidate computation, shared by revision adapters."""
+    if (op.replacement == op.expected_text
+            or any(c.isspace() or not c.isprintable() for c in op.replacement)):
+        raise ValueError("one changed printable token required")
+    aliases = [alias for alias, uid in base.clip_uids if uid == op.clip_uid]
+    manifest = base.manifest()
+    matches = [i for i, reel in enumerate(manifest.reels) if reel.id in aliases]
+    if len(aliases) != 1 or len(matches) != 1:
+        raise Conflict("unknown or ambiguous clip UID")
+    index = matches[0]
+    reel = manifest.reels[index]
+    if op.word_index >= len(reel.subtitles):
+        raise Conflict("word anchor unavailable")
+    old = reel.subtitles[op.word_index]
+    if old.word != op.expected_text:
+        raise Conflict("word anchor changed")
+    words = list(reel.subtitles)
+    words[op.word_index] = old.model_copy(update={"word": op.replacement})
+    reels = list(manifest.reels)
+    reels[index] = reel.model_copy(update={"subtitles": words})
+    candidate = manifest.model_copy(update={"reels": reels})
+    raw = candidate.model_dump_json().encode("utf-8")
+    # Validate the exact stored bytes; never commit an invalid model_copy.
+    Manifest.model_validate_json(raw)
+    return raw
+
+
 class Store:
     """One transaction stores each immutable Manifest revision and operation.
 
@@ -397,26 +425,7 @@ class Store:
                 if (op.clip_uid, op.word_index, op.expected_text, op.replacement) != (
                         target.clip_uid, target.word_index, before, after):
                     raise Conflict("history action target changed")
-            aliases = [alias for alias, uid in base.clip_uids if uid == op.clip_uid]
-            manifest = base.manifest()
-            matches = [i for i, reel in enumerate(manifest.reels) if reel.id in aliases]
-            if len(aliases) != 1 or len(matches) != 1:
-                raise Conflict("unknown or ambiguous clip UID")
-            index = matches[0]
-            reel = manifest.reels[index]
-            if op.word_index >= len(reel.subtitles):
-                raise Conflict("word anchor unavailable")
-            old = reel.subtitles[op.word_index]
-            if old.word != op.expected_text:
-                raise Conflict("word anchor changed")
-            words = list(reel.subtitles)
-            words[op.word_index] = old.model_copy(update={"word": op.replacement})
-            reels = list(manifest.reels)
-            reels[index] = reel.model_copy(update={"subtitles": words})
-            candidate = manifest.model_copy(update={"reels": reels})
-            raw = candidate.model_dump_json().encode("utf-8")
-            # Validate the exact stored bytes; never commit an invalid model_copy.
-            Manifest.model_validate_json(raw)
+            raw = corrected_bytes(base, op)
             number = base.number + 1
             self.conn.execute("INSERT INTO editor_revisions_v1 VALUES(?,?,?,?,?,?)",
                               (op.project_id, number, _sha(raw), raw, op.op_id, payload))

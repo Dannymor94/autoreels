@@ -40,6 +40,68 @@ async function main() {
       });
       assert.deepEqual(results,{verdict:"keep",winner:"_gate/b",status:206,bytes:"2345",cache:"no-store, private"});
       console.log("PASS authenticated HTTPS browser, review/comparison writes and private media range");
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(base+"/#/editor");
+      const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
+      await editor.getByRole("button",{name:"Превет",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Привет");
+      await editor.getByRole("button",{name:"Сохранить слово"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await page.reload();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      console.log("INT-05C PASS: actual HTTPS registered plan, mobile edit/undo/redo/reload");
+      await editor.getByRole("button",{name:"Удалить фрагмент 2"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor({state:"detached"});
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Отменить правку"}).click();
+      await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      await editor.getByRole("button",{name:"Повторить правку"}).click();
+      await editor.getByRole("button",{name:"снова",exact:true}).waitFor({state:"detached"});
+      await page.reload();
+      await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
+      assert.equal(await editor.getByRole("button",{name:"снова",exact:true}).count(),0);
+      console.log("INT-08D PASS: shared text/cut undo redo and reload");
+      const exp=editor.getByRole("region",{name:"Пакетный экспорт"});
+      await exp.getByRole("checkbox",{name:"Клип 1"}).check();
+      await exp.getByRole("checkbox",{name:"Клип 2"}).check();
+      const accepted=page.waitForResponse(r=>r.url().endsWith("/api/registered-batch")&&r.request().method()==="PUT");
+      await exp.getByRole("button",{name:"Запустить пакет (2)"}).click();
+      const admission=await accepted;
+      assert.equal(admission.status(),200);
+      assert.deepEqual((await admission.json()).map(x=>x.status),["queued","queued"]);
+      await page.reload();
+      try{
+        await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor({timeout:90000});
+      }catch(error){
+        const diagnostic=await page.evaluate(async()=>{
+          const r=await fetch("/api/registered-batch");
+          return {http:r.status,rows:await r.json()};
+        }).catch(()=>({unavailable:true}));
+        console.error("Synthetic batch diagnostic",JSON.stringify(diagnostic));
+        throw error;
+      }
+      const artifacts=await page.evaluate(async()=>{
+        const rows=await (await fetch("/api/registered-batch")).json();
+        return await Promise.all(rows.map(async s=>{
+          const r=await fetch("/api/registered-batch/artifact?artifact="+s.artifact_sha256+"&op_id="+s.op_id,{headers:{Range:"bytes=0-31"}});
+          return {status:s.status,rev:s.editor_revision,hash:s.artifact_sha256,code:r.status,length:(await r.arrayBuffer()).byteLength};
+        }));
+      });
+      assert.equal(artifacts.length,2);
+      for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,8);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
+      assert.notEqual(artifacts[0].hash,artifacts[1].hash);
+      await page.reload();
+      await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor();
+      assert.equal(await exp.getByRole("button",{name:/Запустить пакет/}).count(),0);
+      console.log("INT-08B/C PASS: HTTPS selected two clips, atomic admission, independent worker, two validated MP4s and reload");
     } finally { await context.close(); }
   } finally { await browser.close(); }
 }

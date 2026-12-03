@@ -1095,3 +1095,295 @@ def test_custom_caption_settings_revision(client,tmp_root):
     assert reset["plan_sha256"]==initial["plan_sha256"]
     redo=save(reset,p,"redo-style",navigation="redo")
     assert redo["plan_sha256"]==styled["plan_sha256"]
+
+
+def test_registered_editor_exact_revision_and_default_off(client,tmp_root,monkeypatch):
+    from autoreels.orchestr import settings,registered_editor
+    from tests.ui.registered_editor_fixture import provision
+    path="/api/registered-editor"
+    assert client.get(path).json()["enabled"] is False
+    assert not (tmp_root/registered_editor.DB).exists()
+    body={"action":"edit","op_id":"edit1","base_revision":0,"base_plan_sha256":"a"*64,
+          "clip_uid":"b"*64,"word_index":0,"expected_text":"Превет","replacement":"Привет"}
+    assert client.put(path,json=body).status_code==409
+    config=provision(tmp_root,b"generated-fixture-placeholder")
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    initial=client.get(path).json()
+    assert initial["enabled"] and initial["revision"]==0 and initial["word_indices"]==[0,1]
+    assert initial["plan"]["revision_sha256"]==initial["plan_sha256"]
+    body.update(base_plan_sha256=initial["plan_sha256"],clip_uid=initial["clip_uid"])
+    for i,token in enumerate((r"слово\Nдругое",r"{\fs200}текст","{текст}")):
+        assert client.put(path,json={**body,"op_id":f"ass{i}","replacement":token}).status_code==422
+    assert client.get(path).json()==initial
+    response=client.put(path,json=body)
+    assert response.status_code==200,response.text
+    state=response.json()
+    assert state["revision"]==1 and state["plan"]["words"][0]["word"]=="Привет"
+    assert client.put(path,json=body).json()==state
+    assert client.put(path,json={**body,"op_id":"stale"}).status_code==409
+    assert client.put(path,json={**body,"op_id":"extra","path":"/tmp/evil"}).status_code==422
+    undo={**body,"action":"undo","op_id":"undo1","base_revision":1,
+          "base_plan_sha256":state["plan_sha256"],"expected_text":"Привет","replacement":"Превет"}
+    reverted=client.put(path,json=undo).json()
+    assert reverted["revision"]==2 and reverted["plan"]["words"][0]["word"]=="Превет"
+    redo={**body,"action":"redo","op_id":"redo1","base_revision":2,"base_plan_sha256":reverted["plan_sha256"]}
+    redone=client.put(path,json=redo).json()
+    assert redone["revision"]==3 and redone["plan"]["words"][0]["word"]=="Привет"
+    assert client.get(path).json()==redone
+    assert client.put(path,json=body).json()==redone
+    assert not (tmp_root/".ui-synthetic-editor.sqlite3").exists()
+    assert not (tmp_root/"reels-out"/registered_editor.STEM).exists()
+
+
+def test_registered_export_default_off(client,tmp_root):
+    path="/api/registered-export"
+    assert client.get(path).json()["status"]=="disabled"
+    body={"action":"start","op_id":"x","editor_revision":0,"plan_sha256":"a"*64,"clip_uid":"b"*64,"job_revision":None}
+    assert client.put(path,json=body).status_code==409
+    assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
+    assert not (tmp_root/".ui-registered-export-v1").exists()
+
+
+@pytest.mark.parametrize("outcome",["cancel","uncertain","drift","restart","receipt_lost","receipt_corrupt_running"])
+def test_registered_export_actual_supervision_cancel_or_quarantine(client,tmp_root,monkeypatch,outcome):
+    """Test HTTP lifecycle against the real Ledger and real process supervisor.
+    Use a controlled Python child, not FFmpeg, for deterministic cancellation
+    and abnormal exit. Actual FFmpeg acceptance is the HTTPS browser test.
+    """
+    import concurrent.futures
+    import shutil
+    import sys
+    import time
+    from autoreels.orchestr import (settings,registered_editor,registered_render,
+                                     pipeline_gateway,staged_executor)
+    from tests.ui.registered_editor_fixture import provision
+    config=provision(tmp_root,b"generated-fixture-placeholder")
+    workspace=tmp_root.with_name(tmp_root.name+"-export-slot")
+    workspace.mkdir()
+    for name in ("config","incoming","inputs","reviews"):
+        (workspace/name).mkdir()
+    repo=Path(__file__).resolve().parents[2]
+    for name in ("r0.yaml","render.yaml","subtitles.yaml"):
+        shutil.copyfile(repo/"config"/name,workspace/"config"/name)
+    (workspace/"config/render.local.yaml").write_text("role: both\n",encoding="utf-8")
+    import yaml
+    subtitle_path=workspace/"config/subtitles.yaml"
+    subs=yaml.safe_load(subtitle_path.read_text())
+    subs.update(font="DejaVu Sans",font_metrics="")
+    subtitle_path.write_text(yaml.safe_dump(subs),encoding="utf-8")
+    (workspace/"incoming"/config.binding.source_name).write_bytes(b"generated-fixture-placeholder")
+    assert pipeline_gateway.register_fixture_source(workspace,intent=config.binding.intent,
+        inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
+        verify=lambda p:None)==config.binding
+    config=registered_editor.RegisteredEditorConfig(binding=config.binding,
+        initial_plan_sha256=config.initial_plan_sha256,export_workspace=workspace)
+    registered_render.provision(tmp_root,config)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-export"
+    state=client.get("/api/registered-editor").json()
+    body={"action":"start","op_id":"fixture-export","editor_revision":state["revision"],
+          "plan_sha256":state["plan_sha256"],"clip_uid":state["clip_uid"],"job_revision":None}
+    assert client.get(path).json()["status"]=="idle"
+    assert client.put(path,json={**body,"editor_revision":1}).status_code==409
+    assert client.get(path).json()["status"]=="idle"
+    assert client.put(path,json={**body,"argv":["sh"]}).status_code==422
+    from autoreels.orchestr import registered_runtime
+    first=registered_runtime.snapshot(workspace)
+    assert len(first[0])==64 and all(Path(p).is_absolute() for p in first[1:])
+    with monkeypatch.context() as mp:
+        mp.setenv("RENDER_PALETTE","neutral")
+        with pytest.raises(ValueError,match="ambient renderer overrides"):
+            registered_runtime.snapshot(workspace)
+    assert registered_runtime.snapshot(workspace)==first
+    original=staged_executor.run_supervised_bound
+    launches=[]
+    def child(ledger,bound,**kw):
+        launches.append(bound.request.job_id)
+        code="import time; time.sleep(20)" if outcome=="cancel" else "raise SystemExit(7)"
+        kw.update(fixture_argv=(sys.executable,"-c",code),timeout_sec=10)
+        return original(ledger,bound,**kw)
+    monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
+    accepted=client.put(path,json=body)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()["status"]=="queued" and not launches
+    assert client.put(path,json=body).json()==accepted.json()
+    if outcome=="cancel":
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(registered_render.worker_once,tmp_root,config)
+            end=time.monotonic()+7
+            while time.monotonic()<end:
+                current=client.get(path).json()
+                if current["status"]=="running":
+                    break
+                time.sleep(0.05)
+            assert current["status"]=="running",current
+            cancel={**body,"action":"cancel","job_revision":current["job_revision"]}
+            assert client.put(path,json={**cancel,"job_revision":999}).status_code==409
+            response=client.put(path,json=cancel)
+            assert response.status_code==200,response.text
+            assert response.json()["status"] in ("cancelling","cancelled")
+            assert future.result(timeout=12) is True
+        expected="cancelled"
+    else:
+        if outcome=="drift":
+            (workspace/"config/render.local.yaml").write_text("role: both\n# changed\n")
+        elif outcome in ("restart","receipt_corrupt_running"):
+            from autoreels.orchestr import execution
+            _,db,_,_,_=registered_render._paths(workspace)
+            with registered_render._ledger(db,writable=True) as ledger:
+                ledger.apply(body["op_id"],0,execution.claim,registered_editor.TARGET,
+                    "previous-worker",0,execution.MAX_LEASE_MS)
+        if outcome in ("receipt_lost","receipt_corrupt_running"):
+            from autoreels.orchestr import ingest
+            receipt=ingest.fixture_receipt_path(workspace,config.binding)
+            if outcome=="receipt_lost":
+                receipt.unlink()
+            else:
+                receipt.write_text("invalid")
+            assert client.get(path).json()["status"] in ("queued","running")
+            assert not client.get(path).json()["artifact_ready"]
+        assert registered_render.worker_once(tmp_root,config) is True
+        expected="reconcile"
+    assert registered_render.worker_once(tmp_root,config) is True
+    final=client.get(path).json()
+    assert final["status"]==expected and not final["artifact_ready"]
+    assert client.get(path).json()==final
+    assert client.put(path,json=body).json()==final
+    assert launches==(["fixture-export"] if outcome in ("cancel","uncertain") else [])
+    assert client.put(path,json={**body,"op_id":"another"}).status_code==409
+    assert client.get(path+"/artifact?artifact="+"a"*64).status_code==409
+    assert not (workspace/"reels-out").exists()
+
+
+def test_registered_batch_default_off(client):
+    assert client.get("/api/registered-batch").json()==[]
+    assert client.put("/api/registered-batch",json=[]).status_code==409
+    assert client.get("/api/registered-batch/artifact?artifact="+"a"*64+"&op_id=x").status_code==409
+
+
+@pytest.mark.parametrize("outcome",["uncertain","cancel_before_claim"])
+def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,outcome):
+    import shutil
+    import sys
+    import yaml
+    from autoreels.orchestr import (settings,registered_editor,registered_render,registered_batch,
+                                     pipeline_gateway,staged_executor)
+    from tests.ui.registered_editor_fixture import provision
+    raw=b"generated-batch-fixture"
+    config=provision(tmp_root,raw,batch=True)
+    workspace=tmp_root.with_name(tmp_root.name+"-batch")
+    workspace.mkdir()
+    for name in ("config","incoming","inputs","reviews"):
+        (workspace/name).mkdir()
+    repo=Path(__file__).resolve().parents[2]
+    for name in ("r0.yaml","render.yaml","subtitles.yaml"):
+        shutil.copyfile(repo/"config"/name,workspace/"config"/name)
+    (workspace/"config/render.local.yaml").write_text("role: both\n")
+    sub=workspace/"config/subtitles.yaml"
+    cfg=yaml.safe_load(sub.read_text())
+    cfg.update(font="DejaVu Sans",font_metrics="")
+    sub.write_text(yaml.safe_dump(cfg))
+    (workspace/"incoming"/config.binding.source_name).write_bytes(raw)
+    assert pipeline_gateway.register_fixture_source(workspace,intent=config.binding.intent,
+        inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
+        verify=lambda p:None)==config.binding
+    config=registered_editor.RegisteredEditorConfig(binding=config.binding,
+        initial_plan_sha256=config.initial_plan_sha256,export_workspace=workspace,batch_mode=True)
+    registered_render.provision(tmp_root,config)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-batch"
+    rows=client.get(path).json()
+    assert [r["clip_alias"] for r in rows]==["r01","r02"]
+    assert client.get("/api/registered-export").json()["status"]=="disabled"
+    bodies=[{"action":"start","op_id":f"batch-{i}","editor_revision":r["editor_revision"],
+        "plan_sha256":r["plan_sha256"],"clip_uid":r["clip_uid"],"job_revision":None} for i,r in enumerate(rows)]
+    assert client.put(path,json=[bodies[0],bodies[0]]).status_code==422
+    assert client.put(path,json=[bodies[0],{**bodies[1],"editor_revision":1}]).status_code==422
+    assert client.put(path,json=[bodies[0],{**bodies[1],"clip_uid":"0"*64}]).status_code==409
+    assert all(r["status"]=="idle" for r in client.get(path).json())
+    launches=[]
+    original=staged_executor.run_supervised_bound
+    def child(ledger,bound,**kw):
+        launches.append(bound.request.job_id)
+        kw.update(fixture_argv=(sys.executable,"-c","raise SystemExit(7)"),timeout_sec=10)
+        return original(ledger,bound,**kw)
+    monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
+    # Reverse selection order: the returned clip aliases must remain stable.
+    bodies.reverse()
+    accepted=client.put(path,json=bodies)
+    assert accepted.status_code==200,accepted.text
+    rows=accepted.json()
+    assert [r["clip_alias"] for r in rows]==["r02","r01"]
+    assert [r["status"] for r in rows]==["queued","queued"] and not launches
+    assert client.put(path,json=bodies).json()==rows
+    if outcome=="cancel_before_claim":
+        cancel={**bodies[0],"action":"cancel","job_revision":rows[0]["job_revision"]}
+        assert client.put(path,json=[cancel]).status_code==200
+    assert registered_batch.worker_once(tmp_root,config) is True
+    final=client.get(path).json()
+    assert [r["status"] for r in final]==(["cancelled","reconcile"] if outcome=="cancel_before_claim" else ["reconcile","reconcile"])
+    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    assert registered_batch.worker_once(tmp_root,config) is True
+    assert client.put(path,json=bodies).json()==final
+    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    assert not any(r["artifact_ready"] for r in final)
+    assert client.get(path+"/artifact?artifact="+"a"*64+"&op_id="+bodies[0]["op_id"]).status_code==409
+
+
+def test_registered_shared_text_and_montage_history(client,tmp_root,monkeypatch):
+    from autoreels.orchestr import settings,registered_editor
+    from tests.ui.registered_editor_fixture import provision
+    config=provision(tmp_root,b"generated-mixed-history",batch=True)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-editor"
+    initial=client.get(path).json()
+    assert initial["removable_windows"]==[0,1]
+    raw=(tmp_root/"reviews"/(registered_editor.STEM+".review.json")).read_bytes()
+    def common(state,op_id):
+        return dict(op_id=op_id,base_revision=state["revision"],base_plan_sha256=state["plan_sha256"],clip_uid=state["clip_uid"])
+    edit={**common(initial,"mixed-edit"),"action":"edit","word_index":0,"expected_text":"Превет","replacement":"Привет"}
+    edited=client.put(path,json=edit).json()
+    cut={**common(edited,"mixed-cut"),"action":"remove-window","window_index":1}
+    response=client.put(path+"/timeline",json=cut)
+    assert response.status_code==200,response.text
+    removed=response.json()
+    assert removed["revision"]==2 and removed["removable_windows"]==[]
+    assert [w["word"] for w in removed["plan"]["words"]]==["Привет","мир"]
+    assert removed["plan"]["planned_duration_s"]==pytest.approx(2.1)
+    assert client.put(path+"/timeline",json=cut).json()==removed
+    assert client.put(path+"/timeline",json={**cut,"op_id":"stale-cut"}).status_code==409
+    assert client.put(path+"/timeline",json={**common(removed,"last-cut"),"action":"remove-window","window_index":0}).status_code==409
+    def nav(state,action,op_id):
+        r=client.put(path+"/timeline",json={**common(state,op_id),"action":action,"window_index":None})
+        assert r.status_code==200,r.text
+        return r.json()
+    restored=nav(removed,"undo","undo-cut")
+    assert restored["plan_sha256"]==edited["plan_sha256"]
+    reverted=nav(restored,"undo","undo-text")
+    assert reverted["plan_sha256"]==initial["plan_sha256"]
+    redone=nav(reverted,"redo","redo-text")
+    assert redone["plan_sha256"]==edited["plan_sha256"]
+    final=nav(redone,"redo","redo-cut")
+    assert final["plan_sha256"]==removed["plan_sha256"]
+    assert final["revision"]==6 and final["can_undo"] and not final["can_redo"]
+    assert client.get(path).json()==final
+    assert client.put(path,json=edit).json()==final
+    assert (tmp_root/"reviews"/(registered_editor.STEM+".review.json")).read_bytes()==raw
+    with registered_editor._store(tmp_root,config) as store:
+        first=store._read(registered_editor.PROJECT,0).manifest()
+        current=store.current(registered_editor.PROJECT).manifest()
+        assert current.reels[1]==first.reels[1]
+        assert current.reels[0].subtitles[2]==first.reels[0].subtitles[2]
+        from autoreels.local.render import _assert_end_covers_last_word
+        from autoreels.orchestr.registered_history import render_projection
+        with pytest.raises(RuntimeError,match="last subtitle word start"):
+            _assert_end_covers_last_word(current.reels[0],current.reels[0].playback_windows())
+        projected=render_projection(current)
+        assert [w.word for w in projected.reels[0].subtitles]==["Привет","мир"]
+        assert projected.reels[0].segments==current.reels[0].segments
+        assert projected.reels[1]==current.reels[1]
+        _assert_end_covers_last_word(projected.reels[0],projected.reels[0].playback_windows())
+        assert store.current(registered_editor.PROJECT).manifest()==current
+        from autoreels import __main__ as cli
+        with pytest.raises(ValueError,match="exact isolated render route"):
+            cli.cmd_render(root=tmp_root,_registered_window_projection=True)

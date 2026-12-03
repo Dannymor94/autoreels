@@ -53,6 +53,126 @@
         "title": "AnalysisDefaults",
         "type": "object"
       },
+      "BatchMemberView": {
+        "properties": {
+          "artifact_ready": {
+            "title": "Artifact Ready",
+            "type": "boolean"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "clip_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Alias"
+          },
+          "clip_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Uid"
+          },
+          "editor_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editor Revision"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "job_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Revision"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op Id"
+          },
+          "plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Sha256"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "idle",
+              "preparation_unconfirmed",
+              "queued",
+              "running",
+              "cancelling",
+              "reconcile",
+              "success",
+              "empty",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "status",
+          "op_id",
+          "editor_revision",
+          "plan_sha256",
+          "clip_uid",
+          "job_revision",
+          "artifact_sha256",
+          "artifact_ready",
+          "clip_alias"
+        ],
+        "title": "BatchMemberView",
+        "type": "object"
+      },
       "CapabilitiesResponse": {
         "properties": {
           "source": {
@@ -1315,6 +1435,165 @@
         "title": "DemoWord",
         "type": "object"
       },
+      "ExportCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "cancel",
+              "reconcile"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          },
+          "editor_revision": {
+            "title": "Editor Revision",
+            "type": "integer"
+          },
+          "job_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Revision"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "op_id",
+          "editor_revision",
+          "plan_sha256",
+          "clip_uid",
+          "job_revision"
+        ],
+        "title": "ExportCommand",
+        "type": "object"
+      },
+      "ExportView": {
+        "properties": {
+          "artifact_ready": {
+            "title": "Artifact Ready",
+            "type": "boolean"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "clip_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip Uid"
+          },
+          "editor_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editor Revision"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "job_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Revision"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op Id"
+          },
+          "plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Sha256"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "idle",
+              "preparation_unconfirmed",
+              "queued",
+              "running",
+              "cancelling",
+              "reconcile",
+              "success",
+              "empty",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "status",
+          "op_id",
+          "editor_revision",
+          "plan_sha256",
+          "clip_uid",
+          "job_revision",
+          "artifact_sha256",
+          "artifact_ready"
+        ],
+        "title": "ExportView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1915,6 +2194,117 @@
         "title": "ProjectItem",
         "type": "object"
       },
+      "RegisteredEditorView": {
+        "properties": {
+          "can_redo": {
+            "title": "Can Redo",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/DemoEdit"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClipPlanView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removable_windows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Removable Windows",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "word_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Word Indices",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/DemoWord"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "revision",
+          "plan_sha256",
+          "clip_uid",
+          "words",
+          "history",
+          "undo",
+          "redo",
+          "plan",
+          "word_indices",
+          "removable_windows",
+          "can_undo",
+          "can_redo",
+          "operations"
+        ],
+        "title": "RegisteredEditorView",
+        "type": "object"
+      },
       "RenderDefaults": {
         "properties": {
           "denoise_enabled": {
@@ -2426,6 +2816,57 @@
           "revision"
         ],
         "title": "SyntheticJob",
+        "type": "object"
+      },
+      "TimelineCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "remove-window",
+              "undo",
+              "redo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "base_plan_sha256": {
+            "title": "Base Plan Sha256",
+            "type": "string"
+          },
+          "base_revision": {
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "window_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Index"
+          }
+        },
+        "required": [
+          "action",
+          "op_id",
+          "base_revision",
+          "base_plan_sha256",
+          "clip_uid",
+          "window_index"
+        ],
+        "title": "TimelineCommand",
         "type": "object"
       },
       "ValidationError": {
@@ -3205,6 +3646,301 @@
           }
         },
         "summary": "Projects"
+      }
+    },
+    "/api/registered-batch": {
+      "get": {
+        "operationId": "registered_batch_view_api_registered_batch_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BatchMemberView"
+                  },
+                  "title": "Response Registered Batch View Api Registered Batch Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Registered Batch View"
+      },
+      "put": {
+        "operationId": "registered_batch_command_api_registered_batch_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ExportCommand"
+                },
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BatchMemberView"
+                  },
+                  "title": "Response Registered Batch Command Api Registered Batch Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Batch Command"
+      }
+    },
+    "/api/registered-batch/artifact": {
+      "get": {
+        "operationId": "registered_batch_artifact_api_registered_batch_artifact_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "artifact",
+            "required": true,
+            "schema": {
+              "title": "Artifact",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "op_id",
+            "required": true,
+            "schema": {
+              "title": "Op Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Batch Artifact"
+      }
+    },
+    "/api/registered-editor": {
+      "get": {
+        "operationId": "registered_editor_view_api_registered_editor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Registered Editor View"
+      },
+      "put": {
+        "operationId": "registered_editor_command_api_registered_editor_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Editor Command"
+      }
+    },
+    "/api/registered-editor/timeline": {
+      "put": {
+        "operationId": "registered_timeline_command_api_registered_editor_timeline_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimelineCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Timeline Command"
+      }
+    },
+    "/api/registered-export": {
+      "get": {
+        "operationId": "registered_export_view_api_registered_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Registered Export View"
+      },
+      "put": {
+        "operationId": "registered_export_command_api_registered_export_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Export Command"
+      }
+    },
+    "/api/registered-export/artifact": {
+      "get": {
+        "operationId": "registered_export_artifact_api_registered_export_artifact_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "artifact",
+            "required": true,
+            "schema": {
+              "title": "Artifact",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Export Artifact"
       }
     },
     "/api/render-targets": {

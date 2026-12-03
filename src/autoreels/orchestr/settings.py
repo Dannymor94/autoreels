@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr, model_validator
+from .registered_editor import RegisteredEditorConfig
 
 
 class Settings(BaseModel):
@@ -13,6 +14,7 @@ class Settings(BaseModel):
     no_browser: bool = False
     synthetic_jobs: bool = False
     synthetic_editor: bool = False
+    registered_editor: RegisteredEditorConfig | None = None
     private_origin: str | None = None
     owner_digest: SecretStr | None = None
 

@@ -176,15 +176,15 @@ def test_actual_staged_render(tmp_path, tmp_path_factory, monkeypatch, style):
                 inventory=inventory, workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha,
                 job_id="fixture-job-2", clip="r02", gate="ui-ffmpeg-2")
             invoked = []
+            def validate_second(output):
+                assert output.name == "r02.mp4"
+                streams = json.loads(run("-v", "error", "-show_streams", "-of", "json",
+                                         output, binary=ffprobe))["streams"]
+                assert {s["codec_name"] for s in streams} == {"h264", "aac"}
+                run("-v", "error", "-xerror", "-nostdin", "-i", output,
+                    "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
             def run_next(item):
                 invoked.append(item.clip)
-                def validate_second(output):
-                    assert output.name == "r02.mp4"
-                    streams = json.loads(run("-v", "error", "-show_streams", "-of", "json",
-                                             output, binary=ffprobe))["streams"]
-                    assert {s["codec_name"] for s in streams} == {"h264", "aac"}
-                    run("-v", "error", "-xerror", "-nostdin", "-i", output,
-                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
                 return staged_executor.run_supervised_bound(ledger, item, worker_id="ci-worker",
                     clock_ms=lambda:time.monotonic_ns()//1_000_000,
                     fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
@@ -232,6 +232,25 @@ def test_actual_staged_render(tmp_path, tmp_path_factory, monkeypatch, style):
                 assert (export_root / "reviews/DEMO.review.json").read_bytes() == corrected.plan_bytes
                 assert sha(plan) == plan_sha and store.current("int06a") == corrected
                 assert corrected.manifest().reels[0].subtitles[0].word == "МИР"
+                # INT-08A: one accepted editor revision, two distinct clips,
+                # one existing Ledger. Reuse the generated-media fixture.
+                uid2=dict(corrected.clip_uids)["r02"]
+                def prepare_batch(selections):
+                    return accepted_editor.prepare_registered_batch(tmp_path,export_root,store,
+                        project_id="int06a",source_binding=binding,inventory=inventory,
+                        workspace_target_id="ci-desktop",initial_plan_sha256=plan_sha,
+                        expected_revision=corrected.number,expected_plan_sha256=corrected.plan_sha256,
+                        selections=selections)
+                with pytest.raises(ValueError,match="duplicate batch identity"):
+                    prepare_batch(((uid,"one","ui-ffmpeg"),(uid,"two","ui-ffmpeg-2")))
+                with pytest.raises(editor_revisions.Conflict,match="unknown batch clip"):
+                    prepare_batch(((uid,"one","ui-ffmpeg"),("0"*64,"two","ui-ffmpeg-2")))
+                selections=((uid,"edited-fixture","ui-ffmpeg"),
+                            (uid2,"edited-fixture-2","ui-ffmpeg-2"))
+                batch=prepare_batch(selections)
+                assert batch.items[0]==prepared and batch==prepare_batch(selections)
+                assert all(item.revision==corrected.number and item.plan_sha256==corrected.plan_sha256
+                           for item in batch.items)
                 # Further editor change must not silently replace the frozen
                 # stage. Exact accepted revision remains independently renderable.
                 store.correct(editor_revisions.Correction(
@@ -245,7 +264,9 @@ def test_actual_staged_render(tmp_path, tmp_path_factory, monkeypatch, style):
                 assert sha(export_root / "reviews/DEMO.review.json") == corrected.plan_sha256
             with closing(sqlite3.connect(export_root / "jobs.sqlite")) as xdb:
                 xledger = execution.Ledger(xdb)
-                xledger.submit(prepared.bound.request)
+                reserved=staged_executor.admit_fixture_batch(xledger,batch.bounds)
+                assert [j.status for j in reserved]==["queued","queued"]
+                assert all(j.request.plan_sha256==corrected.plan_sha256 for j in reserved)
                 def validate_edited(output):
                     verify_source(output)
                     streams = json.loads(run("-v","error","-show_streams","-of","json",
@@ -262,12 +283,20 @@ def test_actual_staged_render(tmp_path, tmp_path_factory, monkeypatch, style):
                     assert len(original) == len(edited) == 360*280
                     assert sum(x>200 for x in edited)>50
                     assert sum(abs(a-b)>40 for a,b in zip(original,edited))>50
-                edited_job = staged_executor.run_supervised_bound(xledger, prepared.bound,
-                    worker_id="ci-worker",clock_ms=lambda:time.monotonic_ns()//1_000_000,
-                    fixture_argv=(sys.executable,str(Path(__file__).with_name("staged_fixture_child.py")),
-                                  str(export_root),"DEMO","r01","ui-ffmpeg"),
-                    verify=validate_edited,timeout_sec=30)
-                assert edited_job.status=="success"
+                batch_launches=[]
+                def run_batch_item(bound):
+                    batch_launches.append(bound.clip)
+                    return staged_executor.run_supervised_bound(xledger,bound,
+                        worker_id="ci-worker",clock_ms=lambda:time.monotonic_ns()//1_000_000,
+                        fixture_argv=(sys.executable,str(Path(__file__).with_name("staged_fixture_child.py")),
+                                      str(export_root),bound.stem,bound.clip,bound.gate),
+                        verify=validate_edited if bound.clip=="r01" else validate_second,timeout_sec=30)
+                finished=staged_executor.run_fixture_batch(xledger,batch.bounds,run_one=run_batch_item)
+                assert finished.blocked_job_id is None and [j.status for j in finished.jobs]==["success","success"]
+                assert batch_launches==["r01","r02"]
+                assert staged_executor.run_fixture_batch(xledger,batch.bounds,run_one=run_batch_item)==finished
+                assert batch_launches==["r01","r02"]
+                print("INT-08A PASS: one accepted editor revision, atomic two-clip admission, real MP4s, no replay")
                 assert sha(plan)==plan_sha and sha(source)==source_sha
                 assert sha(export_root/"reviews/DEMO.review.json")==corrected.plan_sha256
                 print("INT-06A PASS: exact corrected editor revision rendered, original unchanged, later edits not substituted")

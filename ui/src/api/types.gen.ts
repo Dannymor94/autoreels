@@ -175,6 +175,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/registered-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Batch View */
+        get: operations["registered_batch_view_api_registered_batch_get"];
+        /** Registered Batch Command */
+        put: operations["registered_batch_command_api_registered_batch_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-batch/artifact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Batch Artifact */
+        get: operations["registered_batch_artifact_api_registered_batch_artifact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Editor View */
+        get: operations["registered_editor_view_api_registered_editor_get"];
+        /** Registered Editor Command */
+        put: operations["registered_editor_command_api_registered_editor_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-editor/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Registered Timeline Command */
+        put: operations["registered_timeline_command_api_registered_editor_timeline_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Export View */
+        get: operations["registered_export_view_api_registered_export_get"];
+        /** Registered Export Command */
+        put: operations["registered_export_command_api_registered_export_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-export/artifact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Export Artifact */
+        get: operations["registered_export_artifact_api_registered_export_artifact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/render-targets": {
         parameters: {
             query?: never;
@@ -408,6 +513,32 @@ export interface components {
             min_sec: number;
             /** Target Sec */
             target_sec: number;
+        };
+        /** BatchMemberView */
+        BatchMemberView: {
+            /** Artifact Ready */
+            artifact_ready: boolean;
+            /** Artifact Sha256 */
+            artifact_sha256: string | null;
+            /** Clip Alias */
+            clip_alias: string | null;
+            /** Clip Uid */
+            clip_uid: string | null;
+            /** Editor Revision */
+            editor_revision: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Job Revision */
+            job_revision: number | null;
+            /** Op Id */
+            op_id: string | null;
+            /** Plan Sha256 */
+            plan_sha256: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "disabled" | "idle" | "preparation_unconfirmed" | "queued" | "running" | "cancelling" | "reconcile" | "success" | "empty" | "failed" | "cancelled";
         };
         /** CapabilitiesResponse */
         CapabilitiesResponse: {
@@ -750,6 +881,48 @@ export interface components {
             /** Word */
             word: string;
         };
+        /** ExportCommand */
+        ExportCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "start" | "cancel" | "reconcile";
+            /** Clip Uid */
+            clip_uid: string;
+            /** Editor Revision */
+            editor_revision: number;
+            /** Job Revision */
+            job_revision: number | null;
+            /** Op Id */
+            op_id: string;
+            /** Plan Sha256 */
+            plan_sha256: string;
+        };
+        /** ExportView */
+        ExportView: {
+            /** Artifact Ready */
+            artifact_ready: boolean;
+            /** Artifact Sha256 */
+            artifact_sha256: string | null;
+            /** Clip Uid */
+            clip_uid: string | null;
+            /** Editor Revision */
+            editor_revision: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Job Revision */
+            job_revision: number | null;
+            /** Op Id */
+            op_id: string | null;
+            /** Plan Sha256 */
+            plan_sha256: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "disabled" | "idle" | "preparation_unconfirmed" | "queued" | "running" | "cancelling" | "reconcile" | "success" | "empty" | "failed" | "cancelled";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -951,6 +1124,34 @@ export interface components {
             /** Variant Names */
             variant_names: string[];
         };
+        /** RegisteredEditorView */
+        RegisteredEditorView: {
+            /** Can Redo */
+            can_redo: boolean;
+            /** Can Undo */
+            can_undo: boolean;
+            /** Clip Uid */
+            clip_uid: string;
+            /** Enabled */
+            enabled: boolean;
+            /** History */
+            history: components["schemas"]["DemoEdit"][];
+            /** Operations */
+            operations: string[];
+            plan: components["schemas"]["ClipPlanView"] | null;
+            /** Plan Sha256 */
+            plan_sha256: string;
+            redo: components["schemas"]["DemoEdit"] | null;
+            /** Removable Windows */
+            removable_windows: number[];
+            /** Revision */
+            revision: number;
+            undo: components["schemas"]["DemoEdit"] | null;
+            /** Word Indices */
+            word_indices: number[];
+            /** Words */
+            words: components["schemas"]["DemoWord"][];
+        };
         /** RenderDefaults */
         RenderDefaults: {
             /** Denoise Enabled */
@@ -1121,6 +1322,24 @@ export interface components {
              * @enum {string}
              */
             target_kind: "desktop" | "remote" | "mobile";
+        };
+        /** TimelineCommand */
+        TimelineCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "remove-window" | "undo" | "redo";
+            /** Base Plan Sha256 */
+            base_plan_sha256: string;
+            /** Base Revision */
+            base_revision: number;
+            /** Clip Uid */
+            clip_uid: string;
+            /** Op Id */
+            op_id: string;
+            /** Window Index */
+            window_index: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1495,6 +1714,261 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectItem"][];
+                };
+            };
+        };
+    };
+    registered_batch_view_api_registered_batch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchMemberView"][];
+                };
+            };
+        };
+    };
+    registered_batch_command_api_registered_batch_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCommand"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchMemberView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_batch_artifact_api_registered_batch_artifact_get: {
+        parameters: {
+            query: {
+                artifact: string;
+                op_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_editor_view_api_registered_editor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+        };
+    };
+    registered_editor_command_api_registered_editor_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_timeline_command_api_registered_editor_timeline_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimelineCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_export_view_api_registered_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"];
+                };
+            };
+        };
+    };
+    registered_export_command_api_registered_export_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_export_artifact_api_registered_export_artifact_get: {
+        parameters: {
+            query: {
+                artifact: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

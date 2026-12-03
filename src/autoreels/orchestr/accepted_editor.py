@@ -197,3 +197,68 @@ def prepare_registered_export(
             workspace_target_id=workspace_target_id,
             accepted_plan_sha256=rev.plan_sha256, job_id=job_id, clip=clip, gate=gate)
         return PreparedEditorExport(project_id, rev.number, rev.plan_sha256, clip_uid, bound)
+
+
+@dataclass(frozen=True)
+class PreparedEditorBatch:
+    project_id: str
+    revision: int
+    plan_sha256: str
+    items: tuple[PreparedEditorExport, ...]
+
+    @property
+    def bounds(self) -> tuple[staged_executor.BoundStaged, ...]:
+        return tuple(item.bound for item in self.items)
+
+
+def prepare_registered_batch(
+    editor_root: Path, workspace: Path, store: editor_revisions.Store, *,
+    project_id: str, source_binding: ingest.SourceBinding,
+    inventory: render_targets.RenderInventory, workspace_target_id: str,
+    initial_plan_sha256: str, expected_revision: int, expected_plan_sha256: str,
+    selections: tuple[tuple[str, str, str], ...],
+) -> PreparedEditorBatch:
+    """Trusted internal batch snapshot; selections are (clip UID, job ID, gate).
+
+    The coordinator, not the browser, chooses job IDs and output gates.
+    Validate every selection before freezing; never submit a partial batch.
+    The existing atomic Ledger admission is the only reservation commit.
+    Failed preparation may retain immutable staging bytes for reconciliation.
+    Later editor changes cannot replace the frozen batch snapshot.
+    """
+    from .execution import Request
+    if (type(selections) is not tuple or not 2 <= len(selections) <= 16
+            or any(type(s) is not tuple or len(s)!=3
+                   or any(type(x) is not str for x in s) for s in selections)):
+        raise ValueError("batch requires 2–16 typed selections")
+    uids, jobs, gates = zip(*selections)
+    if any(len(set(values))!=len(selections) for values in (uids,jobs,gates)):
+        raise ValueError("duplicate batch identity")
+    head=store.current(project_id)
+    if head.number!=expected_revision or head.plan_sha256!=expected_plan_sha256:
+        raise editor_revisions.Conflict("stale batch revision")
+    known={uid:alias for alias,uid in head.clip_uids}
+    if any(uid not in known for uid in uids):
+        raise editor_revisions.Conflict("unknown batch clip UID")
+    for uid,job,gate in selections:
+        if not re.fullmatch(r"ui-[a-z0-9-]{1,60}",gate):
+            raise ValueError("invalid batch gate")
+        Request(job_id=job,target_id=workspace_target_id,target_kind="desktop",
+            plan_sha256=expected_plan_sha256,config_sha256="0"*64,output_key="0"*64)
+        view=project_plan(head.plan_bytes,source_binding.intent.stem,known[uid])[0]
+        if view.revision_sha256!=expected_plan_sha256 or view.planned_duration_s<=0:
+            raise ValueError("invalid batch clip")
+    # Freeze using the existing single-clip admission path exactly once.
+    # This repeats the current-revision check after all preliminary reads.
+    first=prepare_registered_export(editor_root,workspace,store,project_id=project_id,
+        source_binding=source_binding,inventory=inventory,workspace_target_id=workspace_target_id,
+        initial_plan_sha256=initial_plan_sha256,expected_revision=expected_revision,
+        expected_plan_sha256=expected_plan_sha256,clip_uid=uids[0],job_id=jobs[0],gate=gates[0])
+    items=[first]
+    with staged_executor.fixture_lock(workspace):
+        for uid,job,gate in selections[1:]:
+            bound=staged_executor.bind_registered_fixture(workspace,source_binding=source_binding,
+                inventory=inventory,workspace_target_id=workspace_target_id,
+                accepted_plan_sha256=expected_plan_sha256,job_id=job,clip=known[uid],gate=gate)
+            items.append(PreparedEditorExport(project_id,expected_revision,expected_plan_sha256,uid,bound))
+    return PreparedEditorBatch(project_id,expected_revision,expected_plan_sha256,tuple(items))

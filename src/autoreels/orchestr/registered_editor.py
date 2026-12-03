@@ -1,0 +1,175 @@
+"""INT-05C: opt-in registered synthetic editor, never imports from HTTP."""
+from contextlib import closing, contextmanager
+from pathlib import Path
+import sqlite3
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict
+
+from . import accepted_editor, editor_revisions as revisions, ingest, render_targets, registered_history
+from .pathguard import safe_path
+from .plan_view import ClipPlanView
+from .synthetic_editor import DemoCommand, DemoEditorView, DemoWord, _event
+
+PROJECT = "registered-editor-v1"
+STEM = "REGISTERED_EDITOR"
+TARGET = "registered-editor"
+DB = ".ui-registered-editor.sqlite3"
+MAX_REVISION = 100
+
+
+class RegisteredEditorConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    binding: ingest.SourceBinding
+    initial_plan_sha256: revisions.Digest
+    export_workspace: Path | None = None
+    batch_mode: bool = False
+
+
+class RegisteredEditorView(DemoEditorView):
+    plan: ClipPlanView | None
+    word_indices: list[int]
+    removable_windows: list[int]
+    can_undo: bool
+    can_redo: bool
+    operations: list[str]
+
+
+def inventory():
+    return render_targets.RenderInventory(schema_version=1,modes=[],execution_enabled=True,
+        targets=[render_targets.RenderTarget(target_id=TARGET,kind="desktop",
+            platform="synthetic",availability="ready",authorized=True,
+            adapter_version="fixture-v1",capabilities=["render"])])
+
+
+def _path(root, config):
+    if (not root.is_absolute() or not root.is_dir() or root!=root.resolve()
+            or config.binding.intent.stem!=STEM or config.binding.intent.target_id!=TARGET
+            or config.binding.intent.target_kind!="desktop"
+            or config.binding.adapter_version!="fixture-v1"):
+        raise ValueError("invalid registered editor configuration")
+    path=root/DB
+    for p in (path,*(path.with_name(path.name+s) for s in ("-journal","-wal","-shm"))):
+        if not safe_path(root,p) or (p.exists() and not p.is_file()):
+            raise ValueError("registered editor storage unavailable")
+    return path
+
+
+def _valid_clips(rev,config):
+    aliases=tuple(alias for alias,_ in rev.clip_uids)
+    return (aliases==("r01",) if not config.batch_mode else
+            2<=len(aliases)<=16 and aliases==tuple(f"r{i:02d}" for i in range(1,len(aliases)+1)))
+
+
+def provision(root: Path, config: RegisteredEditorConfig):
+    """Trusted offline bootstrap, never called by requests."""
+    with closing(sqlite3.connect(_path(root,config),timeout=5)) as conn:
+        store=revisions.Store(conn)
+        rev=accepted_editor.import_registered_plan(root,store,project_id=PROJECT,
+            source_binding=config.binding,inventory=inventory(),workspace_target_id=TARGET,
+            accepted_plan_sha256=config.initial_plan_sha256)
+        if not _valid_clips(rev,config):
+            raise revisions.Conflict("unsupported registered clip inventory")
+        return rev
+
+
+@contextmanager
+def _store(root,config,*,writable=False):
+    path=_path(root,config)
+    if not path.is_file() or not ingest.verify_fixture_receipt(root,config.binding):
+        raise ValueError("registered editor not provisioned")
+    mode="rw" if writable else "ro"
+    with closing(sqlite3.connect(path.as_uri()+"?mode="+mode,uri=True,timeout=5)) as conn:
+        store=revisions.Store(conn,initialize=False)
+        initial=store._read(PROJECT,0)
+        manifest=initial.manifest()
+        if (initial.plan_sha256!=config.initial_plan_sha256
+                or manifest.source!=config.binding.source_name or manifest.source_path
+                or manifest.source_hash_scheme!="full"
+                or manifest.source_sha256!=config.binding.intent.source_sha256
+                or not _valid_clips(initial,config)):
+            raise revisions.Conflict("registered initial identity changed")
+        yield store
+
+
+def _snapshot(store):
+    with store.conn:
+        store.conn.execute("BEGIN")
+        head=store.current(PROJECT)
+        uid=dict(head.clip_uids)["r01"]
+        history=registered_history.history(store,PROJECT)
+        if len(history)!=head.number or head.number>MAX_REVISION or any(
+                op.clip_uid!=uid or op.project_id!=PROJECT for op in history):
+            raise revisions.Conflict("registered history unavailable")
+        undo,redo=registered_history.stacks(history)
+        def text_event(number):
+            op=history[number-1]
+            return _event(number,op) if isinstance(op,revisions.Correction) else None
+        projected=accepted_editor.project_current(store,project_id=PROJECT,clip_uid=uid,
+            expected_revision=head.number,expected_plan_sha256=head.plan_sha256)
+        reel=next(r for r in head.manifest().reels if r.id=="r01")
+        return RegisteredEditorView(enabled=True,revision=head.number,plan_sha256=head.plan_sha256,
+            clip_uid=uid,words=[DemoWord(index=i,word=w.word,start=w.t0,end=w.t1)
+                                for i,w in enumerate(reel.subtitles)],
+            history=[_event(n,op) for n,op in reversed(list(enumerate(history,1))) if isinstance(op,revisions.Correction)],
+            undo=text_event(undo[-1]) if len(undo)>1 else None,
+            redo=text_event(redo[-1]) if redo else None,
+            plan=projected.plan,word_indices=list(projected.word_indices),
+            removable_windows=registered_history.removable_windows(head,uid),
+            can_undo=len(undo)>1,can_redo=bool(redo),
+            operations=[registered_history.label(op) for op in reversed(history)])
+
+
+def view(root,config):
+    if config is None:
+        return RegisteredEditorView(enabled=False,revision=0,plan_sha256="",clip_uid="",
+            words=[],history=[],undo=None,redo=None,plan=None,word_indices=[],removable_windows=[],can_undo=False,can_redo=False,operations=[])
+    try:
+        with _store(root,config) as store:
+            return _snapshot(store)
+    except (OSError,ValueError,sqlite3.Error,revisions.Conflict,KeyError):
+        raise HTTPException(503,"registered editor unavailable") from None
+
+
+def command(root,config,body: DemoCommand):
+    if config is None:
+        raise HTTPException(409,"registered editor disabled")
+    from .registered_runtime import plain_subtitle
+    if body.action in ("edit","redo") and not plain_subtitle(body.replacement):
+        raise HTTPException(422,"ASS control characters are not supported in a correction")
+    try:
+        op=revisions.Correction(project_id=PROJECT,**body.model_dump())
+    except ValueError:
+        raise HTTPException(422,"invalid editor operation") from None
+    try:
+        with _store(root,config,writable=True) as store:
+            before=_snapshot(store)
+            if op.clip_uid!=before.clip_uid:
+                raise revisions.Conflict("clip UID mismatch")
+            registered_history.apply(store,op,max_revision=MAX_REVISION)
+            return _snapshot(store)
+    except revisions.Conflict:
+        raise HTTPException(409,"registered editor revision conflict") from None
+    except ValueError:
+        raise HTTPException(422,"invalid registered editor operation") from None
+    except (OSError,sqlite3.Error,KeyError):
+        raise HTTPException(503,"registered editor unavailable") from None
+
+
+def timeline_command(root,config,body: registered_history.TimelineCommand):
+    if config is None:
+        raise HTTPException(409,"registered editor disabled")
+    try:
+        op=registered_history.TimelineOperation(project_id=PROJECT,**body.model_dump())
+        with _store(root,config,writable=True) as store:
+            before=_snapshot(store)
+            if op.clip_uid!=before.clip_uid:
+                raise revisions.Conflict("clip UID mismatch")
+            registered_history.apply(store,op,max_revision=MAX_REVISION)
+            return _snapshot(store)
+    except revisions.Conflict:
+        raise HTTPException(409,"registered editor revision conflict") from None
+    except ValueError:
+        raise HTTPException(422,"invalid registered timeline operation") from None
+    except (OSError,sqlite3.Error,KeyError):
+        raise HTTPException(503,"registered editor unavailable") from None
