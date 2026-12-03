@@ -35,15 +35,19 @@ export type ClipItem = components["schemas"]["ClipItem"];
 export type CapabilitiesResponse = components["schemas"]["CapabilitiesResponse"];
 export type SourceMetaOut = components["schemas"]["SourceMetaOut"];
 
+export class ApiResponseError extends Error {
+  constructor(public readonly status:number, message:string){super(message);this.name="ApiResponseError";}
+}
+
 async function get<T>(path: string, noStore = false, signal?:AbortSignal): Promise<T> {
   const r = await fetch(path, { ...(noStore ? {cache:"no-store" as const} : {}), ...(signal ? {signal} : {}) });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${path}`);
+  if (!r.ok) throw new ApiResponseError(r.status, `${r.status} ${r.statusText} — ${path}`);
   return r.json() as Promise<T>;
 }
 
 async function put<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${path}`);
+  if (!r.ok) throw new ApiResponseError(r.status, `${r.status} ${r.statusText} — ${path}`);
   return r.json() as Promise<T>;
 }
 
@@ -77,7 +81,7 @@ export const api = {
   commandRegisteredBatch: (body:ExportCommand[]) => put<BatchMemberView[]>("/api/registered-batch",body),
   registeredExport: () => get<ExportView>("/api/registered-export",true),
   commandRegisteredExport: (body:ExportCommand) => put<ExportView>("/api/registered-export",body),
-  registeredEditor: () => get<RegisteredEditorView>("/api/registered-editor",true),
+  registeredEditor: (uid?:string) => get<RegisteredEditorView>("/api/registered-editor"+(uid===undefined?"":"?"+new URLSearchParams({clip_uid:uid})),true),
   editTimeline: (body: TimelineCommand) => put<RegisteredEditorView>("/api/registered-editor/timeline",body),
   editRegistered: (body: DemoCommand) => put<RegisteredEditorView>("/api/registered-editor",body),
   syntheticEditor: () => get<DemoEditorView>("/api/synthetic-editor",true),

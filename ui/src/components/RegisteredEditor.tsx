@@ -1,76 +1,165 @@
-import {useRef,useState} from "react";
-import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {api,type DemoCommand,type TimelineCommand} from "../api/client";
+import {useEffect,useRef,useState} from "react";
+import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
 import {RegisteredBatch} from "./RegisteredBatch";
-const key=["registered-editor"];
-const sec=(n:number)=>n.toFixed(2)+" с";
 
-export function RegisteredEditor(){
-  const q=useQuery({queryKey:key,queryFn:api.registeredEditor,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
-  const qc=useQueryClient();
-  const [selected,setSelected]=useState<number|null>(null);
-  const [selectionRevision,setSelectionRevision]=useState("");
-  const [replacement,setReplacement]=useState("");
-  const [busy,setBusy]=useState(false),[error,setError]=useState(false);
-  const pending=useRef<DemoCommand|TimelineCommand|null>(null),guard=useRef(false);
-  const state=q.data;
-  if(!state?.enabled||!state.plan)return null;
-  const plan=state.plan;
-  const selectionKey=state.revision+":"+state.plan_sha256;
-  const word=selectionRevision===selectionKey?state.words.find(w=>w.index===selected):undefined;
-  const locked=busy||error||q.isFetching||q.isError||state.revision>=100;
-  const valid=plan.revision_sha256===state.plan_sha256&&plan.words.length===state.word_indices.length;
-  async function send(command:DemoCommand|TimelineCommand){
-    if(guard.current)return;
-    guard.current=true;pending.current=command;setBusy(true);setError(false);
-    try{const next=await ("window_index" in command?api.editTimeline(command):api.editRegistered(command));qc.setQueryData(key,next);pending.current=null;setSelected(null);setReplacement("");}
-    catch{setError(true);}
-    finally{guard.current=false;setBusy(false);}
+export type RegisteredAvailability="loading"|"enabled"|"disabled"|"error";
+type Command=DemoCommand|TimelineCommand;
+type Draft={uid:string;revision:number;hash:string;index:number;before:string;replacement:string};
+type Failure="read"|"conflict"|"unknown";
+const sec=(n:number)=>n.toFixed(2)+" с";
+const name=(alias:string)=>"Клип "+Number(alias.slice(1));
+const label=(s:string)=>s.replace(/^r0*(\d+): /,"Клип $1 · ");
+const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
+
+// One owner, one request at a time; the export panels have independent status
+// queries. A clip switch is a read, not a new project or a new revision.
+export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredAvailability)=>void}){
+  const [state,setState]=useState<RegisteredEditorView|null>(null);
+  const current=useRef<RegisteredEditorView|null>(null);
+  const [draft,setDraft]=useState<Draft|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [failure,setFailure]=useState<Failure|null>(null);
+  const pending=useRef<Command|null>(null),guard=useRef(false),generation=useRef(0);
+
+  async function accept(next:RegisteredEditorView,uid:string|undefined,ticket:number){
+    const previous=current.current;
+    if(!next.enabled){
+      if(previous?.enabled)throw Error("registered project unavailable");
+      if(ticket!==generation.current)return false;
+      current.current=next;setState(next);onAvailability("disabled");return true;
+    }
+    const selected=next.clips?.find(c=>c.clip_uid===next.clip_uid);
+    if(next.project_id!=="registered-editor-v1"||!next.plan||!selected||
+        !Number.isInteger(next.revision)||next.revision<0||next.revision>100||!digest(next.plan_sha256)||
+        next.clips.length<1||next.clips.length>16||
+        new Set(next.clips.map(c=>c.clip_uid)).size!==next.clips.length||
+        new Set(next.clips.map(c=>c.clip_alias)).size!==next.clips.length||
+        next.clips.some(c=>!digest(c.clip_uid)||!/^r\d{2}$/.test(c.clip_alias))||
+        (uid!==undefined?next.clip_uid!==uid:selected.clip_alias!=="r01")||
+        next.plan.revision_sha256!==next.plan_sha256||next.plan.words.length!==next.word_indices.length||
+        next.can_undo!==!!next.undo_clip_uid||next.can_redo!==!!next.redo_clip_uid||
+        [next.undo_clip_uid,next.redo_clip_uid].some(k=>k!==null&&!next.clips.some(c=>c.clip_uid===k)))
+      throw Error("registered snapshot identity mismatch");
+    if(previous?.enabled&&(next.project_id!==previous.project_id||
+        JSON.stringify(next.clips)!==JSON.stringify(previous.clips)||
+        next.revision<previous.revision||
+        (next.revision===previous.revision&&next.plan_sha256!==previous.plan_sha256)))
+      throw Error("stale registered snapshot");
+    const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("plan-v1:"+next.plan_sha256+":"+selected.clip_alias));
+    const ref=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+    if(ref!==next.plan.clip_ref)throw Error("registered plan clip mismatch");
+    if(ticket!==generation.current)return false;
+    current.current=next;setState(next);onAvailability("enabled");return true;
   }
-  function apply(action:DemoCommand["action"],index:number,before:string,after:string){
-    if(!state||locked||!valid||pending.current||guard.current)return;
-    void send({action,op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
-      clip_uid:state.clip_uid,word_index:index,expected_text:before,replacement:after});
+  async function load(uid?:string){
+    if(guard.current||pending.current)return;
+    const ticket=++generation.current;guard.current=true;setBusy(true);setFailure(null);
+    if(!current.current?.enabled)onAvailability("loading");
+    try{await accept(await api.registeredEditor(uid),uid,ticket);}
+    catch{if(ticket===generation.current){setFailure("read");if(!current.current?.enabled)onAvailability("error");}}
+    finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
+  }
+  useEffect(()=>{
+    void load();
+    return ()=>{++generation.current;guard.current=false;};
+  },[]);
+
+  async function send(command:Command){
+    if(guard.current||(pending.current&&pending.current!==command))return;
+    const ticket=++generation.current;guard.current=true;pending.current=command;setBusy(true);setFailure(null);
+    try{
+      const next=await ("window_index" in command?api.editTimeline(command):api.editRegistered(command));
+      if(await accept(next,command.clip_uid,ticket)){pending.current=null;setDraft(null);}
+    }catch(error){
+      if(ticket!==generation.current)return;
+      // An uncertain response may have committed; retry exactly the same ID and
+      // payload. A rejected request is never silently rebased.
+      if(error instanceof ApiResponseError&&[401,403,409,422].includes(error.status)){
+        pending.current=null;setFailure("conflict");
+      }else setFailure("unknown");
+    }finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
+  }
+  if(!state?.enabled||!state.plan){
+    return failure?<section className="v2-panel" role="alert">Рабочий тестовый план недоступен. <button disabled={busy} onClick={()=>void load()}>Повторить</button></section>:null;
+  }
+  const plan=state.plan;
+  const valid=plan.revision_sha256===state.plan_sha256&&plan.words.length===state.word_indices.length;
+  const dirty=!!draft&&draft.replacement!==draft.before;
+  const draftValid=!!draft&&draft.uid===state.clip_uid&&draft.revision===state.revision&&draft.hash===state.plan_sha256&&state.words.some(w=>w.index===draft.index&&w.word===draft.before);
+  const locked=busy||!!failure||!!pending.current||!valid;
+  const editLocked=locked||state.revision>=100;
+  const navigationLocked=locked||dirty;
+  function switchClip(uid:string){
+    if(navigationLocked||guard.current||uid===state!.clip_uid)return;
+    setDraft(null);void load(uid);
+  }
+  function refresh(){
+    if(busy||pending.current||(dirty&&!failure))return;
+    // Keep an unsaved draft across a conflict refresh; require explicit discard
+    // or a new selection instead of applying it to changed anchors.
+    if(!dirty)setDraft(null);
+    void load(state!.clip_uid);
+  }
+  function apply(){
+    if(!state||!draft||!draftValid||!dirty||editLocked||guard.current||!draft.replacement||/\s/.test(draft.replacement))return;
+    void send({action:"edit",op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
+      clip_uid:state.clip_uid,word_index:draft.index,expected_text:draft.before,replacement:draft.replacement});
   }
   function timeline(action:TimelineCommand["action"],index:number|null=null){
-    if(!state||locked||!valid||pending.current||guard.current)return;
+    if(!state||editLocked||dirty||guard.current)return;
+    const uid=action==="undo"?state.undo_clip_uid:action==="redo"?state.redo_clip_uid:state.clip_uid;
+    if(!uid)return;
+    setDraft(null);
     void send({action,op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
-      clip_uid:state.clip_uid,window_index:index});
+      clip_uid:uid,window_index:index});
   }
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
-    <p className="secondary">Изолированный синтетический проект. Текст и удаление поддерживаемых фрагментов сохраняются в общей истории. Экспорт доступен только при настроенном тестовом исполнителе.</p>
-    <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)}</p>
+    <p className="secondary">Изолированный синтетический проект. Общая история правок для всех клипов.</p>
+    <div role="group" aria-label="Выбор клипа" style={{display:"flex",gap:8,overflowX:"auto",padding:"2px 2px 6px",maxWidth:"100%"}}>
+      {state.clips.map(c=><button type="button" key={c.clip_uid} aria-pressed={c.clip_uid===state.clip_uid}
+        disabled={navigationLocked} onClick={()=>switchClip(c.clip_uid)}
+        style={{minHeight:44,flex:"0 0 auto",fontWeight:c.clip_uid===state.clip_uid?700:400,
+          outline:c.clip_uid===state.clip_uid?"2px solid currentColor":undefined}}>{name(c.clip_alias)}</button>)}
+    </div>
+    <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)} · {busy?"Обновление…":failure?"Требуется проверка":dirty?"Не сохранено":"Сохранено"}</p>
+    <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>
     {!valid&&<p role="alert">Несогласованная ревизия. Обновите план.</p>}
+    <div className="synthetic-word-list">
+      <button style={{minHeight:44}} disabled={editLocked||dirty||!state.can_undo} onClick={()=>timeline("undo")}>Отменить правку</button>
+      <button style={{minHeight:44}} disabled={editLocked||dirty||!state.can_redo} onClick={()=>timeline("redo")}>Повторить правку</button>
+      <button style={{minHeight:44}} disabled={busy||!!pending.current||(dirty&&!failure)} onClick={refresh}>Обновить план</button>
+    </div>
+    {state.undo_label&&<p className="secondary">Отмена: {label(state.undo_label)}</p>}
+    {state.redo_label&&<p className="secondary">Повтор: {label(state.redo_label)}</p>}
+    {dirty&&<p role="status">Сохраните или отбросьте правку перед переключением, отменой или экспортом.</p>}
     {valid&&plan.windows.map(w=><div className="plan-window" key={w.index}>
       <strong>{w.kind==="hook"?"Хук":"Фрагмент "+(w.index+1)}</strong>
       <small>Исходник {sec(w.source_start)} – {sec(w.source_end)} · план {sec(w.plan_start)} – {sec(w.plan_end)}</small>
-      {state.removable_windows.includes(w.index)&&<button disabled={locked||!!word} onClick={()=>timeline("remove-window",w.index)}>Удалить фрагмент {w.index+1}</button>}
+      {state.removable_windows.includes(w.index)&&<button disabled={editLocked||dirty} onClick={()=>timeline("remove-window",w.index)}>Удалить фрагмент {w.index+1}</button>}
       <div className="synthetic-word-list">{plan.words.map((cue,i)=>{
         if(cue.window_index!==w.index)return null;
         const index=state.word_indices[i],anchor=state.words.find(x=>x.index===index);
-        return <button type="button" key={cue.occurrence_id} aria-pressed={selectionRevision===selectionKey&&selected===index}
-          disabled={locked||!anchor||anchor.word!==cue.word} onClick={()=>{setSelected(index);setSelectionRevision(selectionKey);setReplacement(cue.word);}}>{cue.word}</button>;
+        return <button type="button" key={cue.occurrence_id} aria-pressed={draftValid&&draft?.index===index}
+          disabled={editLocked||dirty||!anchor||anchor.word!==cue.word} onClick={()=>setDraft({uid:state.clip_uid,revision:state.revision,hash:state.plan_sha256,index,before:cue.word,replacement:cue.word})}>{cue.word}</button>;
       })}</div>
     </div>)}
-    {valid&&word&&<form className="synthetic-word-form" onSubmit={e=>{e.preventDefault();apply("edit",word.index,word.word,replacement);}}>
-      <label>Исправить написание<input value={replacement} maxLength={128} disabled={locked} onChange={e=>setReplacement(e.target.value)}/></label>
-      <button disabled={locked||!replacement||replacement===word.word||/\s/.test(replacement)}>Сохранить слово</button>
+    {draft&&<form className="synthetic-word-form" onSubmit={e=>{e.preventDefault();apply();}}>
+      {!draftValid&&<p role="alert">Исходная ревизия изменилась. Скопируйте нужный текст, отбросьте старую правку и выберите слово заново.</p>}
+      <label>Исправить написание<input value={draft.replacement} maxLength={128} disabled={busy||!!pending.current}
+        onChange={e=>setDraft({...draft,replacement:e.target.value})}/></label>
+      <button disabled={editLocked||!draftValid||!dirty||!draft.replacement||/\s/.test(draft.replacement)}>Сохранить слово</button>
+      <button type="button" disabled={busy||!!pending.current} onClick={()=>setDraft(null)}>Отбросить правку</button>
     </form>}
-    <div className="synthetic-word-list">
-      <button disabled={locked||!valid||!state.can_undo} onClick={()=>timeline("undo")}>Отменить правку</button>
-      <button disabled={locked||!valid||!state.can_redo} onClick={()=>timeline("redo")}>Повторить правку</button>
-      <button disabled={busy} onClick={()=>{pending.current=null;setSelected(null);setReplacement("");setError(false);void q.refetch();}}>Обновить план</button>
-    </div>
-    {error&&<div role="alert">Ответ не подтверждён или версия изменилась.
-      <button disabled={busy} onClick={()=>{if(pending.current)void send(pending.current);}}>Повторить сохранение</button>
+    {failure&&<div role="alert">{failure==="unknown"?"Ответ не подтверждён. Повторите сохранение той же операции.":failure==="conflict"?"Правка отклонена. Обновите план; черновик сохранён.":"Не удалось получить план. Обновите его."}
+      {failure==="unknown"&&<button disabled={busy} onClick={()=>{if(pending.current)void send(pending.current);}}>Повторить сохранение</button>}
     </div>}
     {state.revision>=100&&<p>Лимит тестовых ревизий достигнут.</p>}
     <details><summary>История правок ({state.operations.length})</summary>
-      {state.operations.map((label,i)=><p key={state.revision-i}>#{state.revision-i} · {label}</p>)}
+      {state.operations.map((entry,i)=><p key={state.revision-i}>#{state.revision-i} · {label(entry)}</p>)}
     </details>
-    <RegisteredExport editor={state} locked={locked||!valid||!!word}/>
-    <RegisteredBatch editor={state} locked={locked||!valid||!!word}/>
+    <RegisteredExport editor={state} locked={navigationLocked}/>
+    <RegisteredBatch editor={state} locked={navigationLocked}/>
   </section>;
 }

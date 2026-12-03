@@ -2194,6 +2194,24 @@
         "title": "ProjectItem",
         "type": "object"
       },
+      "RegisteredClipIdentity": {
+        "properties": {
+          "clip_alias": {
+            "title": "Clip Alias",
+            "type": "string"
+          },
+          "clip_uid": {
+            "title": "Clip Uid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clip_alias",
+          "clip_uid"
+        ],
+        "title": "RegisteredClipIdentity",
+        "type": "object"
+      },
       "RegisteredEditorView": {
         "properties": {
           "can_redo": {
@@ -2207,6 +2225,13 @@
           "clip_uid": {
             "title": "Clip Uid",
             "type": "string"
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/RegisteredClipIdentity"
+            },
+            "title": "Clips",
+            "type": "array"
           },
           "enabled": {
             "title": "Enabled",
@@ -2240,6 +2265,10 @@
             "title": "Plan Sha256",
             "type": "string"
           },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
           "redo": {
             "anyOf": [
               {
@@ -2249,6 +2278,28 @@
                 "type": "null"
               }
             ]
+          },
+          "redo_clip_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Clip Uid"
+          },
+          "redo_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Label"
           },
           "removable_windows": {
             "items": {
@@ -2270,6 +2321,28 @@
                 "type": "null"
               }
             ]
+          },
+          "undo_clip_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Clip Uid"
+          },
+          "undo_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Label"
           },
           "word_indices": {
             "items": {
@@ -2300,7 +2373,13 @@
           "removable_windows",
           "can_undo",
           "can_redo",
-          "operations"
+          "operations",
+          "project_id",
+          "clips",
+          "undo_clip_uid",
+          "redo_clip_uid",
+          "undo_label",
+          "redo_label"
         ],
         "title": "RegisteredEditorView",
         "type": "object"
@@ -3763,6 +3842,25 @@
     "/api/registered-editor": {
       "get": {
         "operationId": "registered_editor_view_api_registered_editor_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "clip_uid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Clip Uid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3773,6 +3871,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Registered Editor View"
