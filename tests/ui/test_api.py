@@ -1387,3 +1387,72 @@ def test_registered_shared_text_and_montage_history(client,tmp_root,monkeypatch)
         from autoreels import __main__ as cli
         with pytest.raises(ValueError,match="exact isolated render route"):
             cli.cmd_render(root=tmp_root,_registered_window_projection=True)
+
+
+def test_registered_multi_clip_global_history(client,tmp_root,monkeypatch):
+    from autoreels.orchestr import settings,registered_editor
+    from tests.ui.registered_editor_fixture import provision
+    config=provision(tmp_root,b"generated-multi-clip-history",batch=True,multi_edit=True)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=tmp_root,registered_editor=config))
+    path="/api/registered-editor"
+    first=client.get(path).json()
+    uids={x["clip_alias"]:x["clip_uid"] for x in first["clips"]}
+    assert first["project_id"]==registered_editor.PROJECT
+    assert first["clip_uid"]==uids["r01"]
+    def select(uid):
+        response=client.get(path,params={"clip_uid":uid})
+        assert response.status_code==200,response.text
+        return response.json()
+    second=select(uids["r02"])
+    assert second["revision"]==first["revision"]==0 and second["plan_sha256"]==first["plan_sha256"]
+    assert second["clip_uid"]==uids["r02"] and second["removable_windows"]==[0,1]
+    assert client.get(path,params={"clip_uid":"f"*64}).status_code==404
+    assert client.get(path,params={"clip_uid":"x"*65}).status_code==422
+    def common(state,op_id,uid):
+        return dict(op_id=op_id,base_revision=state["revision"],base_plan_sha256=state["plan_sha256"],clip_uid=uid)
+    def put(suffix,body):
+        response=client.put(path+suffix,json=body)
+        assert response.status_code==200,response.text
+        return response.json()
+    edit1={**common(first,"mc-edit-1",uids["r01"]),"action":"edit","word_index":0,
+           "expected_text":"Превет","replacement":"Привет"}
+    one=put("",edit1)
+    two_view=select(uids["r02"])
+    assert two_view["plan"]["words"][0]["word"]=="Втарой"
+    edit2={**common(two_view,"mc-edit-2",uids["r02"]),"action":"edit","word_index":0,
+           "expected_text":"Втарой","replacement":"Второй"}
+    two=put("",edit2)
+    cut={**common(two,"mc-cut-2",uids["r02"]),"action":"remove-window","window_index":1}
+    three=put("/timeline",cut)
+    assert three["undo_clip_uid"]==uids["r02"] and three["removable_windows"]==[]
+    assert [w["word"] for w in three["plan"]["words"]]==["Второй","клип"]
+    assert select(uids["r01"])["plan"]["words"][0]["word"]=="Привет"
+    def nav(state,action,op_id,uid):
+        return put("/timeline",{**common(state,op_id,uid),"action":action,"window_index":None})
+    assert client.put(path+"/timeline",json={**common(three,"wrong-target",uids["r01"]),
+        "action":"undo","window_index":None}).status_code==409
+    four=nav(three,"undo","mc-undo-cut",uids["r02"])
+    assert four["plan_sha256"]==two["plan_sha256"]
+    five=nav(four,"undo","mc-undo-second",uids["r02"])
+    assert five["plan_sha256"]==one["plan_sha256"] and five["undo_clip_uid"]==uids["r01"]
+    six=nav(five,"undo","mc-undo-first",uids["r01"])
+    assert six["plan_sha256"]==first["plan_sha256"] and six["redo_clip_uid"]==uids["r01"]
+    seven=nav(six,"redo","mc-redo-first",uids["r01"])
+    assert seven["plan_sha256"]==one["plan_sha256"] and seven["redo_clip_uid"]==uids["r02"]
+    eight=nav(seven,"redo","mc-redo-second",uids["r02"])
+    assert eight["plan_sha256"]==two["plan_sha256"]
+    nine=nav(eight,"redo","mc-redo-cut",uids["r02"])
+    assert nine["plan_sha256"]==three["plan_sha256"]
+    assert put("",edit1)["revision"]==nine["revision"]
+    assert client.put(path,json={**edit2,"op_id":"mc-stale"}).status_code==409
+    ten=nav(nine,"undo","mc-undo-for-branch",uids["r02"])
+    branch=put("",{**common(ten,"mc-branch",uids["r01"]),"action":"edit","word_index":0,
+                   "expected_text":"Привет","replacement":"Здравствуй"})
+    assert not branch["can_redo"] and branch["redo_clip_uid"] is None
+    with registered_editor._store(tmp_root,config) as store:
+        p=registered_editor.PROJECT
+        assert store._read(p,one["revision"]).manifest().reels[1]==store._read(p,0).manifest().reels[1]
+        assert store._read(p,three["revision"]).manifest().reels[0]==store._read(p,one["revision"]).manifest().reels[0]
+        assert store._read(p,nine["revision"]).plan_bytes==store._read(p,three["revision"]).plan_bytes
+        assert store.current(p).manifest().reels[1]==store._read(p,two["revision"]).manifest().reels[1]
+    assert client.get(path).json()==branch

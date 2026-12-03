@@ -26,6 +26,15 @@ class RegisteredEditorConfig(BaseModel):
     batch_mode: bool = False
 
 
+class RegisteredClipIdentity(BaseModel):
+    clip_alias: str
+    clip_uid: str
+
+
+class UnknownClip(revisions.Conflict):
+    pass
+
+
 class RegisteredEditorView(DemoEditorView):
     plan: ClipPlanView | None
     word_indices: list[int]
@@ -33,6 +42,12 @@ class RegisteredEditorView(DemoEditorView):
     can_undo: bool
     can_redo: bool
     operations: list[str]
+    project_id: str
+    clips: list[RegisteredClipIdentity]
+    undo_clip_uid: str | None
+    redo_clip_uid: str | None
+    undo_label: str | None
+    redo_label: str | None
 
 
 def inventory():
@@ -87,46 +102,69 @@ def _store(root,config,*,writable=False):
                 or manifest.source!=config.binding.source_name or manifest.source_path
                 or manifest.source_hash_scheme!="full"
                 or manifest.source_sha256!=config.binding.intent.source_sha256
-                or not _valid_clips(initial,config)):
+                or not _valid_clips(initial,config)
+                or initial.clip_uids != tuple(
+                    (r.id,revisions._sha(f"editor-v1:{PROJECT}:{initial.plan_sha256}:{r.id}".encode("ascii")))
+                    for r in manifest.reels)):
             raise revisions.Conflict("registered initial identity changed")
         yield store
 
 
-def _snapshot(store):
+def _snapshot(store, selected_uid=None):
+    """One read transaction binds inventory, selected plan and global history."""
     with store.conn:
         store.conn.execute("BEGIN")
         head=store.current(PROJECT)
-        uid=dict(head.clip_uids)["r01"]
+        initial=store._read(PROJECT,0)
+        aliases={uid:alias for alias,uid in initial.clip_uids}
+        if (head.clip_uids!=initial.clip_uids or len(aliases)!=len(initial.clip_uids)
+                or tuple(r.id for r in head.manifest().reels)!=tuple(a for a,_ in initial.clip_uids)):
+            raise revisions.Conflict("registered clip inventory changed")
+        uid=dict(initial.clip_uids)["r01"] if selected_uid is None else selected_uid
+        if uid not in aliases:
+            raise UnknownClip("unknown registered clip")
         history=registered_history.history(store,PROJECT)
         if len(history)!=head.number or head.number>MAX_REVISION or any(
-                op.clip_uid!=uid or op.project_id!=PROJECT for op in history):
+                op.clip_uid not in aliases or op.project_id!=PROJECT for op in history):
             raise revisions.Conflict("registered history unavailable")
         undo,redo=registered_history.stacks(history)
         def text_event(number):
             op=history[number-1]
-            return _event(number,op) if isinstance(op,revisions.Correction) else None
+            return _event(number,op) if isinstance(op,revisions.Correction) and op.clip_uid==uid else None
+        undo_op=history[undo[-1]-1] if len(undo)>1 else None
+        redo_op=history[redo[-1]-1] if redo else None
+        def label(op):
+            return f"{aliases[op.clip_uid]}: {registered_history.label(op)}"
         projected=accepted_editor.project_current(store,project_id=PROJECT,clip_uid=uid,
             expected_revision=head.number,expected_plan_sha256=head.plan_sha256)
-        reel=next(r for r in head.manifest().reels if r.id=="r01")
+        reel=next(r for r in head.manifest().reels if r.id==aliases[uid])
         return RegisteredEditorView(enabled=True,revision=head.number,plan_sha256=head.plan_sha256,
             clip_uid=uid,words=[DemoWord(index=i,word=w.word,start=w.t0,end=w.t1)
                                 for i,w in enumerate(reel.subtitles)],
-            history=[_event(n,op) for n,op in reversed(list(enumerate(history,1))) if isinstance(op,revisions.Correction)],
-            undo=text_event(undo[-1]) if len(undo)>1 else None,
-            redo=text_event(redo[-1]) if redo else None,
+            history=[_event(n,op) for n,op in reversed(list(enumerate(history,1)))
+                     if isinstance(op,revisions.Correction) and op.clip_uid==uid],
+            undo=text_event(undo[-1]) if undo_op else None,
+            redo=text_event(redo[-1]) if redo_op else None,
             plan=projected.plan,word_indices=list(projected.word_indices),
             removable_windows=registered_history.removable_windows(head,uid),
-            can_undo=len(undo)>1,can_redo=bool(redo),
-            operations=[registered_history.label(op) for op in reversed(history)])
+            can_undo=undo_op is not None,can_redo=redo_op is not None,
+            operations=[label(op) for op in reversed(history)],
+            project_id=PROJECT,clips=[RegisteredClipIdentity(clip_alias=a,clip_uid=k) for a,k in initial.clip_uids],
+            undo_clip_uid=undo_op.clip_uid if undo_op else None,redo_clip_uid=redo_op.clip_uid if redo_op else None,
+            undo_label=label(undo_op) if undo_op else None,redo_label=label(redo_op) if redo_op else None)
 
 
-def view(root,config):
+def view(root,config,selected_uid=None):
     if config is None:
         return RegisteredEditorView(enabled=False,revision=0,plan_sha256="",clip_uid="",
-            words=[],history=[],undo=None,redo=None,plan=None,word_indices=[],removable_windows=[],can_undo=False,can_redo=False,operations=[])
+            words=[],history=[],undo=None,redo=None,plan=None,word_indices=[],removable_windows=[],
+            can_undo=False,can_redo=False,operations=[],project_id="",clips=[],
+            undo_clip_uid=None,redo_clip_uid=None,undo_label=None,redo_label=None)
     try:
         with _store(root,config) as store:
-            return _snapshot(store)
+            return _snapshot(store,selected_uid)
+    except UnknownClip:
+        raise HTTPException(404,"unknown registered clip") from None
     except (OSError,ValueError,sqlite3.Error,revisions.Conflict,KeyError):
         raise HTTPException(503,"registered editor unavailable") from None
 
@@ -143,11 +181,9 @@ def command(root,config,body: DemoCommand):
         raise HTTPException(422,"invalid editor operation") from None
     try:
         with _store(root,config,writable=True) as store:
-            before=_snapshot(store)
-            if op.clip_uid!=before.clip_uid:
-                raise revisions.Conflict("clip UID mismatch")
+            _snapshot(store,op.clip_uid)
             registered_history.apply(store,op,max_revision=MAX_REVISION)
-            return _snapshot(store)
+            return _snapshot(store,op.clip_uid)
     except revisions.Conflict:
         raise HTTPException(409,"registered editor revision conflict") from None
     except ValueError:
@@ -162,11 +198,9 @@ def timeline_command(root,config,body: registered_history.TimelineCommand):
     try:
         op=registered_history.TimelineOperation(project_id=PROJECT,**body.model_dump())
         with _store(root,config,writable=True) as store:
-            before=_snapshot(store)
-            if op.clip_uid!=before.clip_uid:
-                raise revisions.Conflict("clip UID mismatch")
+            _snapshot(store,op.clip_uid)
             registered_history.apply(store,op,max_revision=MAX_REVISION)
-            return _snapshot(store)
+            return _snapshot(store,op.clip_uid)
     except revisions.Conflict:
         raise HTTPException(409,"registered editor revision conflict") from None
     except ValueError:

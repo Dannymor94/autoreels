@@ -4,7 +4,7 @@ from pathlib import Path
 from autoreels.core.models import Crop,Manifest,Reel,SetupProfile,Word,Segment
 from autoreels.orchestr import ingest,pipeline_gateway,registered_editor
 
-def provision(root:Path,raw:bytes,verify=lambda p:None,*,batch=False):
+def provision(root:Path,raw:bytes,verify=lambda p:None,*,batch=False,multi_edit=False):
     for name in ("incoming","inputs","reviews"):
         (root/name).mkdir(exist_ok=True)
     (root/"incoming"/(registered_editor.STEM+".mp4")).write_bytes(raw)
@@ -22,6 +22,11 @@ def provision(root:Path,raw:bytes,verify=lambda p:None,*,batch=False):
         first=manifest.reels[0].model_copy(update={"planned":True,
             "segments":[Segment(start=0.0,end=2.1),Segment(start=2.2,end=3.0)],
             "subtitles":[*manifest.reels[0].subtitles,Word(word="снова",t0=2.3,t1=2.8)]})
+        if multi_edit:
+            second=second.model_copy(update={"planned":True,"end":3.0,
+                "segments":[Segment(start=0.0,end=2.1),Segment(start=2.2,end=3.0)],
+                "subtitles":[Word(word="Втарой",t0=0.1,t1=0.8),Word(word="клип",t0=1.0,t1=2.0),
+                             Word(word="конец",t0=2.3,t1=2.8)]})
         manifest=manifest.model_copy(update={"reels":[first,second]})
     plan=manifest.model_dump_json().encode()
     (root/"reviews"/(registered_editor.STEM+".review.json")).write_bytes(plan)
