@@ -1,7 +1,7 @@
 // One targeted layout/navigation smoke, not media playback or real device acceptance.
 // The browser tool is installed in runner.temp; no app dependency or lockfile change.
 const assert = require("node:assert/strict");
-const { chromium } = require(process.env.ARL_PLAYWRIGHT || "playwright");
+// Playwright is needed only for the CI runner.
 const base = "http://127.0.0.1:4173";
 const stem = "DEMO";
 const name = "Синтетический проект " + "длинноеНазвание".repeat(7);
@@ -25,7 +25,7 @@ async function layout(page, label) {
   const size = await page.evaluate(() => ({width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth}));
   assert.ok(size.scroll <= size.width + 1, label + ": page overflow " + JSON.stringify(size));
 }
-async function mock(page, mode = "normal") {
+async function mock(page, mode = "normal", presentation = false) {
   const reviews = new Map();
   const comparisons = new Map();
   const jobs = new Map();
@@ -150,9 +150,9 @@ async function mock(page, mode = "normal") {
     if (path.startsWith("/api/jobs/") && method === "PUT") {
       const job_id=path.split("/").pop(), input=route.request().postDataJSON();
       if(input.action==="create") {
-        assert.equal(input.target_kind,"mobile");
+        if(presentation)assert.ok(["desktop","remote","mobile"].includes(input.target_kind));else assert.equal(input.target_kind,"mobile");
         if(!jobs.has(job_id)) jobs.set(job_id,{job_id,target_kind:input.target_kind,outcome:input.outcome,status:"queued",stage:"queued",progress:0,revision:0});
-        if(input.outcome==="failed"&&!lostBatchReply&&jobs.size===3){
+        if(!presentation&&input.outcome==="failed"&&!lostBatchReply&&jobs.size===3){
           lostBatchReply=true;lostBatchId=job_id;
           return route.fulfill({status:503,json:{detail:"synthetic lost reply"}});
         }
@@ -240,6 +240,7 @@ async function mock(page, mode = "normal") {
   });
 }
 async function main() {
+  const { chromium } = require(process.env.ARL_PLAYWRIGHT || "playwright");
   const browser = await chromium.launch({channel: "chrome", headless: true});
   try {
     for (const width of [360, 390, 430, 768, 1440]) {
@@ -1259,4 +1260,5 @@ async function main() {
     }
   } finally { await browser.close(); }
 }
-main().catch(e => { console.error(e); process.exitCode = 1; });
+module.exports={mock};
+if(require.main===module)main().catch(e => { console.error(e); process.exitCode = 1; });
