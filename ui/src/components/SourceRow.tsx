@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ProjectItem } from "../api/client";
 import { L } from "../labels";
+import {UiIcon} from "./UiIcon";
 
 const STATUS_LABELS: Record<ProjectItem["status"], string> = {
   unprocessed: "Не обработан", draft: "Черновик", empty: "Нет подходящих роликов",
@@ -12,7 +13,11 @@ const DETAIL_LABELS: Record<string, string> = {
   conflicting_evidence: "Результаты разных прогонов",
   invalid_manifest: "Не удалось прочитать манифест",
   run_skipped: "Последний запуск пропущен",
-  insufficient_evidence: "Недостаточно данных о состоянии",
+  insufficient_evidence: "Нет подтверждённого результата обработки",
+  manifest_present: "План сохранён; готовых роликов пока нет",
+  run_failed: "Последняя обработка завершилась ошибкой",
+  zero_harvest: "Обработка не нашла подходящих клипов",
+  input_present: "Исходник найден; обработка ещё не начата",
 };
 
 interface Props {
@@ -26,6 +31,9 @@ export function SourceRow({ source: s, thumbH, onOpen }: Props) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [failedPoster,setFailedPoster]=useState<string|null>(null);
+  const poster=s.poster_clip?api.thumbUrl(s.stem,s.poster_clip,s.poster_variant):null;
+  const hasPoster=!!poster&&failedPoster!==poster;
   const rename = useMutation({
     mutationFn: (name: string | null) => api.renameSource(s.stem, name),
     onSuccess: () => Promise.all([
@@ -52,16 +60,16 @@ export function SourceRow({ source: s, thumbH, onOpen }: Props) {
       }}
     >
       <button className="source-poster" disabled={!s.can_review} onClick={onOpen} aria-label={s.display_name ?? s.stem} style={{ border: "none", padding: 0, background: "none", cursor: "pointer" }}>
-        <div className="source-poster-image" style={{ width: Math.round((thumbH * 9) / 16), height: thumbH, background: "#000", borderRadius: 4, overflow: "hidden" }}>
-          {s.poster_clip && (
+        <div className="source-poster-image" style={{ width: Math.round((thumbH * 9) / 16), height: thumbH, background: "var(--bg)", borderRadius: 4, overflow: "hidden" }}>
+          {hasPoster ? (
             <img
-              src={api.thumbUrl(s.stem, s.poster_clip, s.poster_variant)}
+              src={poster!}
               alt=""
               loading="lazy"
               style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")}
+              onError={()=>setFailedPoster(poster)}
             />
-          )}
+          ) : <span className="project-poster-placeholder" title={s.can_review?"Превью недоступно":"Нет готовых клипов"}><UiIcon name="folder"/></span>}
         </div>
       </button>
 
@@ -94,6 +102,8 @@ export function SourceRow({ source: s, thumbH, onOpen }: Props) {
         )}
         <span className="project-status" data-status={s.status}>{STATUS_LABELS[s.status]}</span>
         {DETAIL_LABELS[s.detail] && <span className="secondary">{DETAIL_LABELS[s.detail]}</span>}
+        {!s.can_review&&<span className="project-next-step secondary">{s.status==="draft"?"Открытие черновика в рабочем редакторе пока недоступно.":s.status==="unprocessed"?"Запуск обработки из интерфейса пока недоступен.":s.detail==="ambiguous"?"Нужно уточнить соответствие источника и результата.":"Нет доступного клипа для просмотра."}</span>}
+        {rename.isError&&<span role="alert">Название не сохранено. Повторите правку.</span>}
         {s.display_name && <span style={{ color: "var(--fg2)", fontSize: 12 }}>{L.folder(s.stem)}</span>}
       </div>
 

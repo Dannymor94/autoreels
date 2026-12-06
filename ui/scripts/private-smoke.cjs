@@ -78,18 +78,19 @@ async function main() {
       await box1.check();
       const beforeSwitch=await page.evaluate(async()=>await (await fetch("/api/registered-editor")).json());
       // A deliberately delayed view request must not allow a competing switch.
-      let releaseGet,arriveGet;
+      let releaseGet,arriveGet,finishGet,startedGet=false;
+      const getFinished=new Promise(resolve=>{finishGet=resolve;});
       const getGate=new Promise(resolve=>{releaseGet=resolve;});
       const getArrived=new Promise(resolve=>{arriveGet=resolve;});
       const getPattern=/\/api\/registered-editor\?clip_uid=/;
-      const delayedGet=async route=>{arriveGet();await getGate;await route.continue();};
+      const delayedGet=async route=>{startedGet=true;arriveGet();try{await getGate;await route.continue();}finally{finishGet();}};
       await page.route(getPattern,delayedGet);
       try{
         await clip2.click();
         await Promise.race([getArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed clip GET missing")),5000))]);
         assert.equal(await clip1.isDisabled(),true);
         assert.equal(await box1.isChecked(),true);
-      }finally{releaseGet();await page.unroute(getPattern,delayedGet);}
+      }finally{releaseGet();if(startedGet)await getFinished;await page.unroute(getPattern,delayedGet);}
       await editor.getByRole("button",{name:"Втарой",exact:true}).waitFor();
       assert.equal(await clip2.getAttribute("aria-pressed"),"true");
       assert.equal(await box1.isChecked(),true);
@@ -106,18 +107,19 @@ async function main() {
       assert.equal(await box1.isChecked(),true);
       await editor.getByRole("button",{name:"Втарой",exact:true}).click();
       await editor.getByLabel("Исправить написание").fill("Второй");
-      let releasePut,arrivePut;
+      let releasePut,arrivePut,finishPut,startedPut=false;
+      const putFinished=new Promise(resolve=>{finishPut=resolve;});
       const putGate=new Promise(resolve=>{releasePut=resolve;});
       const putArrived=new Promise(resolve=>{arrivePut=resolve;});
       const putPattern=/\/api\/registered-editor$/;
-      const delayedPut=async route=>{if(route.request().method()==="PUT"){arrivePut();await putGate;}await route.continue();};
+      const delayedPut=async route=>{if(route.request().method()!=="PUT"){await route.continue();return;}startedPut=true;arrivePut();try{await putGate;await route.continue();}finally{finishPut();}};
       await page.route(putPattern,delayedPut);
       try{
         await editor.getByRole("button",{name:"Сохранить слово"}).click();
         await Promise.race([putArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed edit PUT missing")),5000))]);
         assert.equal(await clip1.isDisabled(),true);
         assert.equal(await editor.getByRole("button",{name:"Отменить правку"}).isDisabled(),true);
-      }finally{releasePut();await page.unroute(putPattern,delayedPut);}
+      }finally{releasePut();if(startedPut)await putFinished;await page.unroute(putPattern,delayedPut);}
       await editor.getByRole("button",{name:"Второй",exact:true}).waitFor();
       await editor.getByRole("button",{name:"Удалить фрагмент 2"}).click();
       await editor.getByRole("button",{name:"конец",exact:true}).waitFor({state:"detached"});

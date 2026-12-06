@@ -14,6 +14,7 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [size,setSize]=useSize();
   const [filtersOpen,setFiltersOpen]=useState(false);
+  const [compact,setCompact]=useState(false);
   const [search,setSearch]=useState(""),[status,setStatus]=useState("all"),[sort,setSort]=useState("default"),[creating,setCreating]=useState(false);
   const items=q.data??[];
   const term=search.trim().toLocaleLowerCase("ru");
@@ -44,11 +45,12 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
         <label>Сортировка<select className="v2-input" value={sort} onChange={e=>setSort(e.target.value)}>
           <option value="default">По умолчанию</option><option value="name">По названию</option><option value="clips">По числу клипов</option></select></label>
         <SizePicker value={size} onChange={setSize}/>
+        <button type="button" className="v2-button" aria-pressed={compact} onClick={()=>setCompact(v=>!v)}>{compact?"Карточки":"Компактный список"}</button>
         </div>
       </div>
       {!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите видео в мастере создания проекта или попробуйте деморедактор.</p></section>}
       {!!items.length&&!visible.length&&<section className="v2-panel"><h2>Ничего не найдено</h2><div><button className="v2-button" onClick={()=>{setSearch("");setStatus("all");}}>Сбросить фильтры</button></div></section>}
-      <ul className="project-list">{visible.map(s=><SourceRow key={s.stem} source={s} thumbH={SIZES[size].thumbH} onOpen={()=>onSelect(s.stem)}/>)}</ul>
+      <ul className={"project-list"+(compact?" project-list-compact":"")}>{visible.map(s=><SourceRow key={s.stem} source={s} thumbH={compact?48:SIZES[size].thumbH} onOpen={()=>onSelect(s.stem)}/>)}</ul>
     </>}
     {demo.data?.enabled&&!demo.isError&&<section className="v2-panel demo-entry"><div><h2>Попробуйте редактор</h2><p className="secondary">Учебный проект: нарезка, текст, эффекты и локальный тестовый MP4. Реальные видео не используются.</p></div>
       <button className="v2-button" onClick={()=>navigate({name:"editor"})}>Открыть деморедактор</button></section>}
