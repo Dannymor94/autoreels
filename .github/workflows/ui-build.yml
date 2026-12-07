@@ -86,6 +86,7 @@ jobs:
             tail -n 160 "$RUNNER_TEMP/arl-private.log"
             exit 1
           fi
+          python -m pytest -q tests/ui/test_local_registered_pilot.py
   catalog-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 10

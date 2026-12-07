@@ -373,7 +373,17 @@ async function main() {
           await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
           await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
-          console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
+          const ruler=timeline.getByRole("slider",{name:"Шкала выходного времени",exact:true});
+          await ruler.press("ArrowRight");
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
+          await ruler.press("Home");
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          const rb=await ruler.boundingBox();assert.ok(rb&&rb.width>0);
+          await ruler.click({position:{x:rb.width/2,y:rb.height/2}});
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-1.5)<0.1);
+          await ruler.press("Home");
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          console.log("PASS V2 shared output timeline, zoom, fragment selection, pointer and keyboard seek and fine step");
           const focusToggle=cut.getByRole("button",{name:"На весь экран",exact:true});
           await focusToggle.click();
           await cut.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
@@ -412,6 +422,8 @@ async function main() {
           page.on("request",modeObserve);
           try{
             await textToggle.click();
+            assert.equal(await cut.locator("#editor-panel-cut").isVisible(),false);
+            assert.equal(await transcript.isVisible(),true);
             await modeGroup.getByRole("button",{name:"Ручной монтаж",exact:true}).click();
             await transcript.getByRole("button",{name:"Перейти к фразе: Продолжение.",exact:true}).click();
             await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.22)<0.05);
@@ -422,6 +434,8 @@ async function main() {
             await cut.getByRole("button",{name:"Сбросить несохранённый черновик",exact:true}).click();
             await captureV2(page,"390-editor-text-mode");
             await textToggle.click();
+            assert.equal(await cut.locator("#editor-panel-cut").isVisible(),true);
+            assert.equal(await transcript.isVisible(),false);
             await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
             await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
             assert.deepEqual(modeWrites,[]);

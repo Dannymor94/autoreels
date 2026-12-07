@@ -33,7 +33,10 @@ def main():
         raise SystemExit("OpenSSL required for local synthetic HTTPS.")
     # Reserve the exact loopback port before creating any files. No fallback.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", PORT))
+        try:
+            listener.bind(("127.0.0.1", PORT))
+        except OSError as exc:
+            raise SystemExit(f"Cannot reserve local pilot port {PORT}; stop the existing listener.") from exc
         session = Path(tempfile.mkdtemp(prefix="autoreels-registered-pilot-")).resolve()
         if session.is_relative_to(repo):
             raise SystemExit("Temporary directory must be outside the repository.")
