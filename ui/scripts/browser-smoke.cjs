@@ -271,6 +271,12 @@ async function main() {
           await page.getByLabel("Фильтр проектов").selectOption("ready");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Фильтр проектов").selectOption("all");
+          await page.getByRole("button",{name:"Компактный список",exact:true}).click();
+          assert.equal(await page.locator(".project-list-compact").count(),1);
+          await page.reload();await page.locator(".project-list-compact").waitFor();
+          await page.getByRole("button",{name:"Фильтры",exact:true}).click();
+          await page.getByRole("button",{name:"Карточки",exact:true}).click();
+          assert.equal(await page.locator(".project-list-compact").count(),0);
           {
           const wizardWrites=[];const observeWizard=req=>{if(!["GET","HEAD"].includes(req.method()))wizardWrites.push(req.url());};
           page.on("request",observeWizard);
@@ -286,6 +292,8 @@ async function main() {
             assert.equal(await forward.isDisabled(),true);
             await choose.setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
             await wizard.getByText("Видео проверено: 32×48 · 00:01",{exact:true}).waitFor();
+            await wizard.getByText("Заменить видео",{exact:true}).waitFor();
+            await wizard.getByText(/^Выбрано: synthetic\.mp4/).waitFor();
             const preview=wizard.locator("video");
             assert.ok(await preview.evaluate(v=>v.src.startsWith("blob:")&&v.videoWidth===32&&v.videoHeight===48));
             await captureV2(page,"390-wizard-video");
@@ -1081,6 +1089,7 @@ async function main() {
           assert.equal(previewUrl.searchParams.get("clips"),"7");
           assert.equal(previewUrl.searchParams.get("profile"),"hevc");
           await page.getByText("Пробные параметры допустимы. Ничего не сохранено.",{exact:true}).waitFor();
+          await page.getByText("Модули и пресеты",{exact:true}).click();
           await page.getByLabel("Подбор хуков (резервный поиск)",{exact:true}).selectOption("on");
           await page.getByLabel("Фоновая музыка",{exact:true}).selectOption("on");
           await page.getByRole("button",{name:"Показать изменения",exact:true}).click();
@@ -1094,6 +1103,7 @@ async function main() {
           await page.getByRole("button",{name:"Сохранить пресет",exact:true}).click();
           assert.equal(await page.getByLabel("Мои пресеты",{exact:true}).inputValue(),"Тестовый пресет");
           await page.reload();
+          await page.getByText("Модули и пресеты",{exact:true}).click();
           await page.getByLabel("Мои пресеты",{exact:true}).selectOption("Тестовый пресет");
           await page.getByRole("button",{name:"Загрузить пресет в черновик",exact:true}).click();
           assert.equal(await page.getByLabel("Подбор хуков (резервный поиск)",{exact:true}).inputValue(),"on");

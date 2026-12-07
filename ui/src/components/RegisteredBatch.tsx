@@ -11,6 +11,7 @@ export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;loc
   const [selection,setSelection]=useState<{identity:string;uids:string[]}>({identity:"",uids:[]});
   const picked=selection.identity===identity?selection.uids:[];
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+  const [reviewUid,setReviewUid]=useState<string|null>(null);
   const guard=useRef(false);
   const q=useQuery({queryKey:key,queryFn:api.registeredBatch,retry:false,
     refetchInterval:query=>query.state.data?.some(active)?500:false});
@@ -46,7 +47,11 @@ export function RegisteredBatch({editor,locked}:{editor:RegisteredEditorView;loc
         onChange={e=>setSelection({identity,uids:e.target.checked?[...picked,r.clip_uid!]:picked.filter(x=>x!==r.clip_uid)})}/> Клип {label}</label>:<strong>Клип {label}</strong>}
       <p role="status">{labels[r.status]}{r.editor_revision!==null?" · ревизия "+r.editor_revision:""}</p>
       {active(r)&&<button disabled={busy||r.status==="cancelling"} onClick={()=>cancel(r)}>Отменить клип {label}</button>}
-      {r.artifact_ready&&r.artifact_sha256&&r.op_id&&<a download={"clip-"+label+".mp4"} href={"/api/registered-batch/artifact?artifact="+r.artifact_sha256+"&op_id="+encodeURIComponent(r.op_id)}>Скачать клип {label}</a>}
+      {r.artifact_ready&&r.artifact_sha256&&r.op_id&&<div className="registered-result">
+        <button type="button" aria-pressed={reviewUid===r.clip_uid} onClick={()=>setReviewUid(old=>old===r.clip_uid?null:r.clip_uid)}>Смотреть клип {label}</button>
+        <a download={"clip-"+label+".mp4"} href={"/api/registered-batch/artifact?artifact="+r.artifact_sha256+"&op_id="+encodeURIComponent(r.op_id)}>Скачать клип {label}</a>
+        {reviewUid===r.clip_uid&&<><p className="secondary">Готовый MP4 · ревизия {r.editor_revision}, не живой предпросмотр.</p><video key={r.artifact_sha256} controls playsInline preload="metadata" aria-label={"Готовый MP4 клип "+label} src={"/api/registered-batch/artifact?artifact="+r.artifact_sha256+"&op_id="+encodeURIComponent(r.op_id)}/></>}
+      </div>}
     </div>;})}
     {idle&&<button disabled={locked||busy||error||q.isError||q.isFetching||chosen.length<2} onClick={start}>Запустить пакет ({chosen.length})</button>}
     {rows.some(r=>r.status==="reconcile"||r.status==="preparation_unconfirmed")&&<p role="alert">Пакет остановлен до сверки. Автоматический повтор запрещён.</p>}

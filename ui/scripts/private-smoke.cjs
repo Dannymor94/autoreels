@@ -177,6 +177,14 @@ async function main() {
       assert.equal(artifacts.length,2);
       for(const a of artifacts){assert.equal(a.status,"success");assert.equal(a.rev,finalRevision);assert.match(a.hash,/^[a-f0-9]{64}$/);assert.equal(a.code,206);assert.equal(a.length,32);}
       assert.notEqual(artifacts[0].hash,artifacts[1].hash);
+      await exp.getByRole("button",{name:"Смотреть клип 1",exact:true}).click();
+      const rendered=exp.getByLabel("Готовый MP4 клип 1",{exact:true});
+      await rendered.waitFor();
+      await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Готовый MP4 клип 1']");return v&&v.readyState>=1&&v.videoWidth===360&&v.videoHeight===640;},{},{timeout:20000});
+      await exp.getByRole("button",{name:"Смотреть клип 2",exact:true}).click();
+      assert.equal(await rendered.count(),0);
+      await exp.getByLabel("Готовый MP4 клип 2",{exact:true}).waitFor();
+      console.log("PASS actual frozen MP4 review, one video player, exact artifact");
       await page.reload();
       await exp.getByRole("link",{name:"Скачать клип 2"}).waitFor();
       assert.equal(await exp.getByRole("button",{name:/Запустить пакет/}).count(),0);

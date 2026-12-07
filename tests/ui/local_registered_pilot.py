@@ -1,0 +1,83 @@
+"""Explicit local synthetic acceptance launcher, not a production entrypoint."""
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import webbrowser
+
+import uvicorn
+from pydantic import SecretStr
+from starlette.staticfiles import StaticFiles
+from autoreels.orchestr import settings, registered_batch
+from registered_pilot_bootstrap import prepare_registered_pilot
+
+PORT = 8767
+ORIGIN = f"https://127.0.0.1:{PORT}"
+
+
+def main():
+    os.umask(0o077)
+    repo = Path(__file__).resolve().parents[2]
+    dist = repo / "ui" / "dist"
+    if not (dist / "index.html").is_file():
+        raise SystemExit("Build ui/dist before launching the synthetic pilot.")
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise SystemExit("OpenSSL required for local synthetic HTTPS.")
+    # Reserve the exact loopback port before creating any files. No fallback.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", PORT))
+        session = Path(tempfile.mkdtemp(prefix="autoreels-registered-pilot-")).resolve()
+        if session.is_relative_to(repo):
+            raise SystemExit("Temporary directory must be outside the repository.")
+        print("Synthetic session (retained for review):", session, flush=True)
+        root, export = session / "editor", session / "export"
+        root.mkdir(mode=0o700)
+        config = prepare_registered_pilot(root, export)
+        cert, key = session / "local.crt", session / "local.key"
+        conf = session / "tls.cnf"
+        conf.write_text("[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=127.0.0.1\n[ext]\nsubjectAltName=IP:127.0.0.1\n", encoding="ascii")
+        subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-config", str(conf), "-keyout", str(key), "-out", str(cert)],
+            check=True, capture_output=True, timeout=30)
+        password = secrets.token_urlsafe(32)
+        settings.settings = settings.Settings(root=root, port=PORT, registered_editor=config,
+            private_origin=ORIGIN, owner_digest=SecretStr(hashlib.sha256(password.encode("ascii")).hexdigest()))
+        from autoreels.orchestr.app import app
+        app.mount("/", StaticFiles(directory=dist, html=True), name="static")
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT,
+            proxy_headers=False, access_log=False, ssl_certfile=str(cert), ssl_keyfile=str(key)))
+        stop = threading.Event()
+        worker = threading.Thread(target=registered_batch.worker_loop, args=(root, config, stop), daemon=True)
+        fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+        print("Editor:", ORIGIN + "/#/editor", "\nUser: owner\nTemporary password:", password,
+              "\nSelf-signed certificate SHA-256:", fingerprint, "\nOnly generated media. No real files or provider calls.", flush=True)
+
+        def open_when_ready():
+            for _ in range(100):
+                if stop.is_set():
+                    return
+                if server.started:
+                    webbrowser.open(ORIGIN + "/#/editor")
+                    return
+                time.sleep(0.1)
+
+        listener.listen(128)
+        worker.start()
+        threading.Thread(target=open_when_ready, daemon=True).start()
+        try:
+            server.run(sockets=[listener])
+        finally:
+            stop.set()
+            worker.join(timeout=100)
+
+
+if __name__ == "__main__":
+    main()

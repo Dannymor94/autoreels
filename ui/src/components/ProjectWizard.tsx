@@ -53,14 +53,14 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   return <section className="v2-panel" aria-label="Создание проекта">
     <div className="wizard-heading"><h2>Создание проекта</h2><button className="v2-button" type="button" onClick={onClose}>Закрыть</button></div>
     <ol className="wizard-steps">{["Видео","Режим","Проверка"].map((n,i)=><li key={n} aria-current={i===step?"step":undefined}>{i+1}. {n}</li>)}</ol>
-    {step===0&&<><label className="wizard-file">Выбрать видео<input aria-label="Выбрать видео" className="v2-input" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
+    {step===0&&<><label className="wizard-file wizard-file-picker"><span className="v2-button">{file?"Заменить видео":"Выбрать видео"}</span><input aria-label="Выбрать видео" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
       const chosen=e.currentTarget.files?.[0];
       if(!chosen)return;
       e.currentTarget.value="";
       const valid=validFile(chosen);
       setSelectionError(!valid);setSource(null);setFile(valid?chosen:null);setTargetKind("");setTargetId("");
     }}/></label>
-    {file&&<p className="wizard-source-name">{file.name} · {(file.size/1048576).toFixed(2)} МиБ</p>}
+    {file?<p className="wizard-source-name">Выбрано: {file.name} · {(file.size/1048576).toFixed(2)} МиБ</p>:<p className="secondary">Видео ещё не выбрано</p>}
     {selectionError&&<p role="alert">Выберите непустой файл MP4, MOV или WebM.</p>}
     {active&&!active.failed&&<video key={active.url} aria-label="Локальный предпросмотр видео" className="wizard-video"
       src={active.url} preload="metadata" playsInline controls onLoadedMetadata={e=>loaded(e.currentTarget,active.url)} onError={()=>failed(active.url)}/>}
