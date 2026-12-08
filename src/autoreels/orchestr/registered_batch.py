@@ -192,7 +192,7 @@ def _quarantine(ledger,j):
     elif current.status in ("running","cancelling"):
         ledger.apply(current.request.job_id,current.revision,execution.abandon)
 
-def worker_once(root,config):
+def worker_once(root,config,stop=None):
     w=single._workspace(root,config)
     control,db,receipt,plan,_=single._paths(w)
     lock=control/"worker"
@@ -206,6 +206,14 @@ def worker_once(root,config):
         blocked=False
         for m,j in zip(r.members,jobs):
             j=ledger.get(j.request.job_id)
+            if stop is not None and stop.is_set():
+                # Never claim another member during explicit shutdown.
+                if j.status=="queued" and j.fence==0:
+                    ledger.apply(j.request.job_id,j.revision,execution.cancel)
+                elif j.status in ("running","cancelling","queued"):
+                    with staged_executor.fixture_lock(w):
+                        _quarantine(ledger,j)
+                continue
             if not blocked and _ready(w,m,j,config):
                 continue
             if blocked or j.status!="queued" or j.fence!=0:
@@ -225,10 +233,16 @@ def worker_once(root,config):
                 if bound.request!=m.request:
                     raise execution.Conflict("frozen batch request changed")
                 _,ffmpeg,ffprobe=snapshot(w)
+                if stop is not None and stop.is_set():
+                    current=ledger.get(j.request.job_id)
+                    if current.status=="queued" and current.fence==0:
+                        ledger.apply(current.request.job_id,current.revision,execution.cancel)
+                    continue
                 result=staged_executor.run_supervised_bound(ledger,bound,worker_id="registered-batch-worker",
                     clock_ms=lambda:time.monotonic_ns()//1_000_000,
                     fixture_argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w),m.clip),
-                    verify=lambda p:single._validate_artifact(p,projected.planned_duration_s,ffmpeg,ffprobe),timeout_sec=60)
+                    verify=lambda p:single._validate_artifact(p,projected.planned_duration_s,ffmpeg,ffprobe),timeout_sec=60,
+                    shutdown_requested=stop.is_set if stop is not None else None)
                 blocked=not _ready(w,m,result,config)
             except Exception:
                 with staged_executor.fixture_lock(w):
@@ -239,10 +253,13 @@ def worker_once(root,config):
 def worker_loop(root,config,stop):
     if not enabled(config):
         return
-    while not stop.is_set():
-        if worker_once(root,config):
+    while True:
+        if worker_once(root,config,stop):
             return
-        stop.wait(0.25)
+        if stop.wait(0.25):
+            # Recheck once after the server has stopped accepting requests.
+            worker_once(root,config,stop)
+            return
 
 def artifact(root,config,op_id,expected,request):
     if not enabled(config):

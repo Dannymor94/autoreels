@@ -28,6 +28,8 @@ def main():
     dist = repo / "ui" / "dist"
     if not (dist / "index.html").is_file():
         raise SystemExit("Build ui/dist before launching the synthetic pilot.")
+    if os.name!="posix" or not all(hasattr(os,x) for x in ("waitid","WNOWAIT","killpg","P_PID")):
+        raise SystemExit("Local POSIX process supervision is unavailable; no pilot started.")
     openssl = shutil.which("openssl")
     if not openssl:
         raise SystemExit("OpenSSL required for local synthetic HTTPS.")
@@ -46,7 +48,7 @@ def main():
         config = prepare_registered_pilot(root, export)
         cert, key = session / "local.crt", session / "local.key"
         conf = session / "tls.cnf"
-        conf.write_text("[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=127.0.0.1\n[ext]\nsubjectAltName=IP:127.0.0.1\n", encoding="ascii")
+        conf.write_text("[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=127.0.0.1\n[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n", encoding="ascii")
         subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-config", str(conf), "-keyout", str(key), "-out", str(cert)],
             check=True, capture_output=True, timeout=30)
@@ -58,10 +60,12 @@ def main():
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT,
             proxy_headers=False, access_log=False, ssl_certfile=str(cert), ssl_keyfile=str(key)))
         stop = threading.Event()
-        worker = threading.Thread(target=registered_batch.worker_loop, args=(root, config, stop), daemon=True)
+        worker = threading.Thread(target=registered_batch.worker_loop, args=(root, config, stop), daemon=False)
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
         print("Editor:", ORIGIN + "/#/editor", "\nUser: owner\nTemporary password:", password,
               "\nSelf-signed certificate SHA-256:", fingerprint, "\nOnly generated media. No real files or provider calls.", flush=True)
+
+        print("Certificate file:", cert, "\nBefore entering the password, verify the SHA-256 fingerprint and trust only this local leaf certificate. See docs/LOCAL_REGISTERED_PILOT.md. Do not bypass certificate checks.", flush=True)
 
         def open_when_ready():
             for _ in range(100):
@@ -79,7 +83,9 @@ def main():
             server.run(sockets=[listener])
         finally:
             stop.set()
-            worker.join(timeout=100)
+            print("Stopping pilot: cancelling active render and unstarted members; waiting for supervisor.", flush=True)
+            worker.join()
+            print("Pilot worker stopped. Session retained:", session, flush=True)
 
 
 if __name__ == "__main__":

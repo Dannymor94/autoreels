@@ -27,11 +27,11 @@ app.mount("/", StaticFiles(directory=dist, html=True), name="static")
 # Explicit CI-owned worker, independent of the browser request lifecycle.
 import threading
 stop=threading.Event()
-worker=threading.Thread(target=registered_batch.worker_loop,args=(root,config,stop),daemon=True)
+worker=threading.Thread(target=registered_batch.worker_loop,args=(root,config,stop),daemon=False)
 worker.start()
 try:
     uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False,
                 ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"])
 finally:
     stop.set()
-    worker.join(timeout=100)
+    worker.join()
