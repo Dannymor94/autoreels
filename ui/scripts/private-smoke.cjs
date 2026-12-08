@@ -43,9 +43,30 @@ async function main() {
       await page.setViewportSize({width:390,height:844});
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
+      // REV-01: protect app navigation, direct hash changes, and unload.
+      await editor.getByRole("button",{name:"Превет",exact:true}).click();
+      await editor.getByLabel("Исправить написание").fill("Черновик");
+      const leave=editor.getByRole("region",{name:"Несохранённая правка"});
+      await page.getByRole("button",{name:"К проектам",exact:true}).click();
+      await leave.waitFor();
+      assert.equal(await page.evaluate(()=>location.hash),"#/editor");
+      await leave.getByRole("button",{name:"Остаться",exact:true}).click();
+      assert.equal(await editor.getByLabel("Исправить написание").inputValue(),"Черновик");
+      await page.evaluate(()=>{location.hash="#/jobs";});
+      await leave.waitFor();
+      assert.equal(await page.evaluate(()=>location.hash),"#/editor");
+      assert.equal(await page.evaluate(()=>{const e=new Event("beforeunload",{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;}),true);
+      await leave.getByRole("button",{name:"Отбросить и выйти",exact:true}).click();
+      await page.waitForURL(/#\/jobs$/);
+      await page.evaluate(()=>{location.hash="#/editor";});
+      await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
+      assert.equal(await editor.getByLabel("Исправить написание").count(),0);
       await editor.getByRole("button",{name:"Превет",exact:true}).click();
       await editor.getByLabel("Исправить написание").fill("Привет");
-      await editor.getByRole("button",{name:"Сохранить слово"}).click();
+      await page.getByRole("button",{name:"К проектам",exact:true}).click();
+      await leave.getByRole("button",{name:"Сохранить и выйти",exact:true}).click();
+      await page.waitForURL(/#\/$/);
+      await page.evaluate(()=>{location.hash="#/editor";});
       await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
       await editor.getByRole("button",{name:"Отменить правку"}).click();
       await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
@@ -112,15 +133,37 @@ async function main() {
       const putGate=new Promise(resolve=>{releasePut=resolve;});
       const putArrived=new Promise(resolve=>{arrivePut=resolve;});
       const putPattern=/\/api\/registered-editor$/;
-      const delayedPut=async route=>{if(route.request().method()!=="PUT"){await route.continue();return;}startedPut=true;arrivePut();try{await putGate;await route.continue();}finally{finishPut();}};
+      let lostBody;
+      const delayedPut=async route=>{
+        if(route.request().method()!=="PUT"){await route.continue();return;}
+        startedPut=true;lostBody=route.request().postDataJSON();arrivePut();
+        try{await putGate;const committed=await route.fetch();assert.equal(committed.status(),200);await route.abort("failed");}
+        finally{finishPut();}
+      };
       await page.route(putPattern,delayedPut);
       try{
         await editor.getByRole("button",{name:"Сохранить слово"}).click();
         await Promise.race([putArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed edit PUT missing")),5000))]);
         assert.equal(await clip1.isDisabled(),true);
         assert.equal(await editor.getByRole("button",{name:"Отменить правку"}).isDisabled(),true);
+        await page.getByRole("button",{name:"К проектам",exact:true}).click();
+        await editor.getByText(/Переход заблокирован/).waitFor();
+        assert.equal(await page.evaluate(()=>location.hash),"#/editor");
       }finally{releasePut();if(startedPut)await putFinished;await page.unroute(putPattern,delayedPut);}
+      await editor.getByRole("button",{name:"Повторить сохранение",exact:true}).waitFor();
+      await page.evaluate(()=>{location.hash="#/settings";});
+      await page.waitForFunction(()=>location.hash==="#/editor");
+      await editor.getByText(/Переход заблокирован/).waitFor();
+      const committedState=await page.evaluate(async()=>await (await fetch("/api/registered-editor")).json());
+      assert.equal(committedState.revision,afterSwitch.revision+1);
+      const replay=page.waitForRequest(req=>req.url().endsWith("/api/registered-editor")&&req.method()==="PUT");
+      await editor.getByRole("button",{name:"Повторить сохранение",exact:true}).click();
+      assert.deepEqual((await replay).postDataJSON(),lostBody);
       await editor.getByRole("button",{name:"Второй",exact:true}).waitFor();
+      const replayedState=await page.evaluate(async()=>await (await fetch("/api/registered-editor")).json());
+      assert.equal(replayedState.revision,committedState.revision);
+      assert.equal(replayedState.plan_sha256,committedState.plan_sha256);
+      console.log("REV-01 PASS: dirty navigation save/discard/stay, unload warning, lost committed reply and exact replay");
       await editor.getByRole("button",{name:"Удалить фрагмент 2"}).click();
       await editor.getByRole("button",{name:"конец",exact:true}).waitFor({state:"detached"});
       await clip1.click();
