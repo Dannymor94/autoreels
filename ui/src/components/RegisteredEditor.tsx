@@ -158,7 +158,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       <button type="button" className="v2-primary" disabled={editLocked||!draftValid||!dirty||!draft?.replacement||/\s/.test(draft.replacement)} onClick={()=>apply(leaveTarget)}>Сохранить и выйти</button>
       <button type="button" disabled={busy||!!pending.current} onClick={()=>{setDraft(null);finishLeave(leaveTarget);}}>Отбросить и выйти</button>
       <button type="button" onClick={()=>setLeaveTarget(null)}>Остаться</button>
-    </section>
+    </section>}
     <div role="group" aria-label="Выбор клипа" style={{display:"flex",gap:8,overflowX:"auto",padding:"2px 2px 6px",maxWidth:"100%"}}>
       {state.clips.map(c=><button type="button" key={c.clip_uid} aria-pressed={c.clip_uid===state.clip_uid}
         disabled={navigationLocked} onClick={()=>switchClip(c.clip_uid)}

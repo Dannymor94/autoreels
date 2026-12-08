@@ -58,6 +58,7 @@ async function main() {
       assert.equal(await page.evaluate(()=>{const e=new Event("beforeunload",{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;}),true);
       await leave.getByRole("button",{name:"Отбросить и выйти",exact:true}).click();
       await page.waitForURL(/#\/jobs$/);
+      await editor.waitFor({state:"detached"});
       await page.evaluate(()=>{location.hash="#/editor";});
       await editor.getByRole("button",{name:"Превет",exact:true}).waitFor();
       assert.equal(await editor.getByLabel("Исправить написание").count(),0);
@@ -66,6 +67,7 @@ async function main() {
       await page.getByRole("button",{name:"К проектам",exact:true}).click();
       await leave.getByRole("button",{name:"Сохранить и выйти",exact:true}).click();
       await page.waitForURL(/#\/$/);
+      await editor.waitFor({state:"detached"});
       await page.evaluate(()=>{location.hash="#/editor";});
       await editor.getByRole("button",{name:"Привет",exact:true}).waitFor();
       await editor.getByRole("button",{name:"Отменить правку"}).click();
