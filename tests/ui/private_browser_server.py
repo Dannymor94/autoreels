@@ -15,6 +15,7 @@ source = root / "reels-out" / "DEMO"
 (source / "r01.mp4").write_bytes(b"0123456789")
 (source / "_gate" / "b" / "r01.mp4").write_bytes(b"variant")
 from registered_pilot_bootstrap import prepare_registered_pilot
+from registered_pilot_server import PilotServer
 from autoreels.orchestr import registered_batch
 config = prepare_registered_pilot(root, root.with_name(root.name+"-export"))
 settings.settings = settings.Settings(
@@ -30,8 +31,9 @@ stop=threading.Event()
 worker=threading.Thread(target=registered_batch.worker_loop,args=(root,config,stop),daemon=False)
 worker.start()
 try:
-    uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False,
-                ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"])
+    PilotServer(uvicorn.Config(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False,
+                ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"]), stop).run()
 finally:
     stop.set()
     worker.join()
+    registered_batch.worker_once(root,config,stop)

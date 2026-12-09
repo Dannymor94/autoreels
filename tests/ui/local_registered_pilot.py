@@ -17,6 +17,7 @@ from pydantic import SecretStr
 from starlette.staticfiles import StaticFiles
 from autoreels.orchestr import settings, registered_batch
 from registered_pilot_bootstrap import prepare_registered_pilot
+from registered_pilot_server import PilotServer
 
 PORT = 8767
 ORIGIN = f"https://127.0.0.1:{PORT}"
@@ -57,9 +58,9 @@ def main():
             private_origin=ORIGIN, owner_digest=SecretStr(hashlib.sha256(password.encode("ascii")).hexdigest()))
         from autoreels.orchestr.app import app
         app.mount("/", StaticFiles(directory=dist, html=True), name="static")
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT,
-            proxy_headers=False, access_log=False, ssl_certfile=str(cert), ssl_keyfile=str(key)))
         stop = threading.Event()
+        server = PilotServer(uvicorn.Config(app, host="127.0.0.1", port=PORT,
+            proxy_headers=False, access_log=False, ssl_certfile=str(cert), ssl_keyfile=str(key)), stop)
         worker = threading.Thread(target=registered_batch.worker_loop, args=(root, config, stop), daemon=False)
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
         print("Editor:", ORIGIN + "/#/editor", "\nUser: owner\nTemporary password:", password,
@@ -85,6 +86,9 @@ def main():
             stop.set()
             print("Stopping pilot: cancelling active render and unstarted members; waiting for supervisor.", flush=True)
             worker.join()
+            # Requests admitted before shutdown may finish during HTTP drain.
+            # Reconcile any remaining queued members with stop already set.
+            registered_batch.worker_once(root, config, stop)
             print("Pilot worker stopped. Session retained:", session, flush=True)
 
 
