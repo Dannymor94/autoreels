@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import {formatRoute,navigate,registerEditorLeaveGuard,type Route} from "../lib/route";
 import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
 import {RegisteredBatch} from "./RegisteredBatch";
@@ -21,6 +22,33 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   const [busy,setBusy]=useState(false);
   const [failure,setFailure]=useState<Failure|null>(null);
   const pending=useRef<Command|null>(null),guard=useRef(false),generation=useRef(0);
+  const [leaveTarget,setLeaveTarget]=useState<Route|null>(null);
+  const [leaveBlocked,setLeaveBlocked]=useState(false);
+  const leavePermit=useRef<string|null>(null);
+  const dirty=!!draft&&draft.replacement!==draft.before;
+  // No browser storage: sensitive draft and exact command stay in memory.
+  // Native unload confirmation is a warning, not recovery after forced reload.
+  useLayoutEffect(()=>{
+    const unregister=registerEditorLeaveGuard(next=>{
+      if(pending.current){
+        setLeaveTarget(null);setLeaveBlocked(true);return false;
+      }
+      if(leavePermit.current===formatRoute(next))return true;
+      if(dirty){setLeaveTarget(next);return false;}
+      return true;
+    });
+    const onUnload=(event:BeforeUnloadEvent)=>{
+      if(dirty||pending.current){event.preventDefault();event.returnValue="";}
+    };
+    window.addEventListener("beforeunload",onUnload);
+    return ()=>{unregister();window.removeEventListener("beforeunload",onUnload);};
+  },[dirty]);
+
+  function finishLeave(next:Route){
+    leavePermit.current=formatRoute(next);
+    setLeaveTarget(null);setLeaveBlocked(false);
+    navigate(next);
+  }
 
   async function accept(next:RegisteredEditorView,uid:string|undefined,ticket:number){
     const previous=current.current;
@@ -65,17 +93,21 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     return ()=>{++generation.current;guard.current=false;};
   },[]);
 
-  async function send(command:Command){
+  async function send(command:Command,afterSave?:Route){
     if(guard.current||(pending.current&&pending.current!==command))return;
+    const retrying=pending.current===command;
     const ticket=++generation.current;guard.current=true;pending.current=command;setBusy(true);setFailure(null);
     try{
       const next=await ("window_index" in command?api.editTimeline(command):api.editRegistered(command));
-      if(await accept(next,command.clip_uid,ticket)){pending.current=null;setDraft(null);}
+      if(await accept(next,command.clip_uid,ticket)){
+        pending.current=null;setDraft(null);setLeaveBlocked(false);setLeaveTarget(null);
+        if(afterSave)finishLeave(afterSave);
+      }
     }catch(error){
       if(ticket!==generation.current)return;
       // An uncertain response may have committed; retry exactly the same ID and
       // payload. A rejected request is never silently rebased.
-      if(error instanceof ApiResponseError&&[401,403,409,422].includes(error.status)){
+      if(!retrying&&error instanceof ApiResponseError&&[401,403,409,422].includes(error.status)){
         pending.current=null;setFailure("conflict");
       }else setFailure("unknown");
     }finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
@@ -85,7 +117,6 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   }
   const plan=state.plan;
   const valid=plan.revision_sha256===state.plan_sha256&&plan.words.length===state.word_indices.length;
-  const dirty=!!draft&&draft.replacement!==draft.before;
   const draftValid=!!draft&&draft.uid===state.clip_uid&&draft.revision===state.revision&&draft.hash===state.plan_sha256&&state.words.some(w=>w.index===draft.index&&w.word===draft.before);
   const locked=busy||!!failure||!!pending.current||!valid;
   const editLocked=locked||state.revision>=100;
@@ -101,10 +132,10 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     if(!dirty)setDraft(null);
     void load(state!.clip_uid);
   }
-  function apply(){
+  function apply(afterSave?:Route){
     if(!state||!draft||!draftValid||!dirty||editLocked||guard.current||!draft.replacement||/\s/.test(draft.replacement))return;
     void send({action:"edit",op_id:crypto.randomUUID(),base_revision:state.revision,base_plan_sha256:state.plan_sha256,
-      clip_uid:state.clip_uid,word_index:draft.index,expected_text:draft.before,replacement:draft.replacement});
+      clip_uid:state.clip_uid,word_index:draft.index,expected_text:draft.before,replacement:draft.replacement},afterSave);
   }
   function timeline(action:TimelineCommand["action"],index:number|null=null){
     if(!state||editLocked||dirty||guard.current)return;
@@ -117,6 +148,17 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
     <p className="secondary">Изолированный синтетический проект. Общая история правок для всех клипов.</p>
+    {leaveBlocked&&<div className="v2-panel" role="alert">
+      Переход заблокирован: результат сохранения ещё не подтверждён. Дождитесь ответа или повторите ту же операцию. Не закрывайте и не обновляйте вкладку.
+      <button type="button" onClick={()=>setLeaveBlocked(false)}>Остаться в редакторе</button>
+    </div>}
+    {leaveTarget&&!pending.current&&<section className="v2-panel" aria-label="Несохранённая правка">
+      <h3>Сохранить правку перед выходом?</h3>
+      <p>Переход в другой раздел без сохранения удалит черновик.</p>
+      <button type="button" className="v2-primary" disabled={editLocked||!draftValid||!dirty||!draft?.replacement||/\s/.test(draft.replacement)} onClick={()=>apply(leaveTarget)}>Сохранить и выйти</button>
+      <button type="button" disabled={busy||!!pending.current} onClick={()=>{setDraft(null);finishLeave(leaveTarget);}}>Отбросить и выйти</button>
+      <button type="button" onClick={()=>setLeaveTarget(null)}>Остаться</button>
+    </section>}
     <div role="group" aria-label="Выбор клипа" style={{display:"flex",gap:8,overflowX:"auto",padding:"2px 2px 6px",maxWidth:"100%"}}>
       {state.clips.map(c=><button type="button" key={c.clip_uid} aria-pressed={c.clip_uid===state.clip_uid}
         disabled={navigationLocked} onClick={()=>switchClip(c.clip_uid)}
@@ -148,9 +190,9 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     {draft&&<form className="synthetic-word-form" onSubmit={e=>{e.preventDefault();apply();}}>
       {!draftValid&&<p role="alert">Исходная ревизия изменилась. Скопируйте нужный текст, отбросьте старую правку и выберите слово заново.</p>}
       <label>Исправить написание<input value={draft.replacement} maxLength={128} disabled={busy||!!pending.current}
-        onChange={e=>setDraft({...draft,replacement:e.target.value})}/></label>
+        onChange={e=>{leavePermit.current=null;setDraft({...draft,replacement:e.target.value});}}/></label>
       <button disabled={editLocked||!draftValid||!dirty||!draft.replacement||/\s/.test(draft.replacement)}>Сохранить слово</button>
-      <button type="button" disabled={busy||!!pending.current} onClick={()=>setDraft(null)}>Отбросить правку</button>
+      <button type="button" disabled={busy||!!pending.current} onClick={()=>{setDraft(null);setLeaveTarget(null);}}>Отбросить правку</button>
     </form>}
     {failure&&<div role="alert">{failure==="unknown"?"Ответ не подтверждён. Повторите сохранение той же операции.":failure==="conflict"?"Правка отклонена. Обновите план; черновик сохранён.":"Не удалось получить план. Обновите его."}
       {failure==="unknown"&&<button disabled={busy} onClick={()=>{if(pending.current)void send(pending.current);}}>Повторить сохранение</button>}

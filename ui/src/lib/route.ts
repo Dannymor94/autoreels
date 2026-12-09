@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Three levels, each with its own address so the browser Back button works:
@@ -52,8 +52,21 @@ export function formatRoute(r: Route): string {
   return `${base}/${encodeURIComponent(r.clip)}${q}`;
 }
 
+// The registered editor owns its unsaved text and unresolved command in memory.
+// A single guard covers both app navigation and browser hash/history navigation.
+type LeaveGuard=(next:Route)=>boolean;
+let editorLeaveGuard:LeaveGuard|null=null;
+export function registerEditorLeaveGuard(guard:LeaveGuard){
+  editorLeaveGuard=guard;
+  return ()=>{if(editorLeaveGuard===guard)editorLeaveGuard=null;};
+}
+function allowRoute(next:Route){
+  return next.name==="editor"||!editorLeaveGuard||editorLeaveGuard(next);
+}
+
 /** replace=true changes the address without adding a Back-button step (used for J/K/V). */
 export function navigate(r: Route, replace = false): void {
+  if(!allowRoute(r))return;
   const hash = formatRoute(r);
   if (replace) history.replaceState(null, "", hash);
   else location.hash = hash;
@@ -62,8 +75,17 @@ export function navigate(r: Route, replace = false): void {
 
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
+  const current=useRef(route);
   useEffect(() => {
-    const on = () => setRoute(parseRoute(location.hash));
+    const on = () => {
+      const next=parseRoute(location.hash);
+      if(current.current.name==="editor"&&!allowRoute(next)){
+        history.replaceState(null,"",formatRoute(current.current));
+        return;
+      }
+      current.current=next;
+      setRoute(next);
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
