@@ -987,25 +987,16 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
-    """One exact synthetic source -> Autocut -> owner subset -> editor revision -> FFmpeg.
-
-    Transcript and thought map are generated text fixtures, not ASR of the
-    artificial sine tone. All actual video encoding/decoding is unmocked.
-    """
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"):
+    """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
     from tests.test_m231_trace import _montage_project
-    from autoreels.orchestr import accepted_editor, autocut_editor_bridge, editor_revisions, registered_history
-
     # Reuse the already-tested deterministic offline input, then stamp its
     # artificial transcript/map with the actual generated source's full hash.
-    seed = tmp_path / "seed"
     seed.mkdir()
     proj = _montage_project(seed)
     cli = proj["cli"]
-    root = tmp_path / "executor"
-    root.mkdir()
     ffprobe = _stage_config(root, monkeypatch)
     shutil.copyfile(seed / "config/r0.yaml", root / "config/r0.yaml")
     for folder in ("incoming", "manifests", "transcripts", "cache"):
@@ -1023,19 +1014,19 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-t", duration,
         incoming)
     source_sha = sha(incoming)
-    target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+    target = render_targets.RenderTarget(target_id=target_id, kind="desktop",
         platform="synthetic", availability="ready", authorized=True,
         adapter_version="fixture-v1", capabilities=["render"])
     inventory = render_targets.RenderInventory(schema_version=1, modes=[],
         targets=[target], execution_enabled=True)
     intent = ingest.SourceIntent(stem="v", source_sha256=source_sha,
-        source_size=incoming.stat().st_size, target_id="ci-desktop",
+        source_size=incoming.stat().st_size, target_id=target_id,
         target_kind="desktop", mode="auto")
     def decode(path):
         run("-v", "error", "-xerror", "-nostdin", "-i", path,
             "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
     binding = pipeline_gateway.register_fixture_source(root, intent=intent,
-        inventory=inventory, workspace_target_id="ci-desktop", verify=decode)
+        inventory=inventory, workspace_target_id=target_id, verify=decode)
     source = root / "inputs/v.mp4"
     assert sha(source) == source_sha
     tx["source_sha256"] = source_sha
@@ -1059,6 +1050,23 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
         check=False, clips=2, llm="none", scenario=False) == 0
     snapshot = review_draft.read_draft(root, "v")
     assert snapshot.candidates and snapshot.recorded_source_id == "full:" + source_sha
+    return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+            snapshot, base_path, decode, forbidden)
+
+
+def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
+    """One exact synthetic source -> Autocut -> owner subset -> editor revision -> FFmpeg.
+
+    Transcript and thought map are generated text fixtures, not ASR of the
+    artificial sine tone. All actual video encoding/decoding is unmocked.
+    """
+    from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
+    from autoreels.orchestr import accepted_editor, autocut_editor_bridge, editor_revisions, registered_history
+
+    root = tmp_path / "executor"
+    root.mkdir()
+    (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch)
     choice = snapshot.candidates[0]
     selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
     plan = root / "reviews/v.review.json"

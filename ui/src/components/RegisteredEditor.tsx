@@ -58,7 +58,9 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       current.current=next;setState(next);onAvailability("disabled");return true;
     }
     const selected=next.clips?.find(c=>c.clip_uid===next.clip_uid);
-    if(next.project_id!=="registered-editor-v1"||!next.plan||!selected||
+    const autocut=/^autocut-[a-f0-9]{56}$/.test(next.project_id);
+    if((next.project_id!=="registered-editor-v1"&&!autocut)||!next.plan||!selected||
+        (autocut&&(next.clips.length!==1||selected.clip_alias!=="r01"))||
         !Number.isInteger(next.revision)||next.revision<0||next.revision>100||!digest(next.plan_sha256)||
         next.clips.length<1||next.clips.length>16||
         new Set(next.clips.map(c=>c.clip_uid)).size!==next.clips.length||
@@ -71,7 +73,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       throw Error("registered snapshot identity mismatch");
     if(previous?.enabled&&(next.project_id!==previous.project_id||
         JSON.stringify(next.clips)!==JSON.stringify(previous.clips)||
-        next.revision<previous.revision||
+        next.plan.recorded_source_id!==previous.plan?.recorded_source_id||next.revision<previous.revision||
         (next.revision===previous.revision&&next.plan_sha256!==previous.plan_sha256)))
       throw Error("stale registered snapshot");
     const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("plan-v1:"+next.plan_sha256+":"+selected.clip_alias));
@@ -147,7 +149,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   }
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
-    <p className="secondary">Изолированный синтетический проект. Общая история правок для всех клипов.</p>
+    <p className="secondary">{state.project_id.startsWith("autocut-")?"Autocut · утверждённый синтетический клип":"Изолированный синтетический проект. Общая история правок для всех клипов."}</p>
     {leaveBlocked&&<div className="v2-panel" role="alert">
       Переход заблокирован: результат сохранения ещё не подтверждён. Дождитесь ответа или повторите ту же операцию. Не закрывайте и не обновляйте вкладку.
       <button type="button" onClick={()=>setLeaveBlocked(false)}>Остаться в редакторе</button>

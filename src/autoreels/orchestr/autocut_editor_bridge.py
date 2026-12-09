@@ -16,8 +16,13 @@ from .plan_view import MAX_PLAN_BYTES, project_plan
 
 # Admission bounds for this first offline synthetic bridge, NOT production
 # renderer limits or permission to enlarge the existing HTTP test contour.
-MAX_SOURCE_BYTES = 128 * 1024 * 1024
-MAX_CLIP_SECONDS = 60
+from .autocut_policy import MAX_SOURCE_BYTES, MAX_CLIP_SECONDS
+
+
+def project_identity(binding, plan_sha):
+    identity = hashlib.sha256(b"autocut-editor-v1\0" +
+        binding.model_dump_json().encode("utf-8") + b"\0" + plan_sha.encode("ascii")).hexdigest()
+    return "autocut-" + identity[:56]
 
 
 def accept_selection(root: Path, store: editor_revisions.Store, *,
@@ -84,9 +89,7 @@ def accept_selection(root: Path, store: editor_revisions.Store, *,
         plan_sha = hashlib.sha256(raw).hexdigest()
         # Stable identity from the admitted source and exact accepted plan,
         # not a browser-supplied path, display name or fixture project label.
-        identity = hashlib.sha256(b"autocut-editor-v1\0" +
-            binding.model_dump_json().encode("utf-8") + b"\0" + plan_sha.encode("ascii")).hexdigest()
-        project_id = "autocut-" + identity[:56]
+        project_id = project_identity(binding, plan_sha)
     # Existing admission takes its own lock, revalidates the source receipt
     # and accepted digest, and owns the only editor revision history.
     return accepted_editor.import_registered_plan(root, store, project_id=project_id,

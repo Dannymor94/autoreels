@@ -2,12 +2,14 @@
 from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from . import accepted_editor, editor_revisions as revisions, ingest, render_targets, registered_history
 from .pathguard import safe_path
+from . import autocut_policy
 from .plan_view import ClipPlanView
 from .synthetic_editor import DemoCommand, DemoEditorView, DemoWord, _event
 
@@ -24,6 +26,7 @@ class RegisteredEditorConfig(BaseModel):
     initial_plan_sha256: revisions.Digest
     export_workspace: Path | None = None
     batch_mode: bool = False
+    profile: Literal["fixture-v1", "autocut-v1"] = "fixture-v1"
 
 
 class RegisteredClipIdentity(BaseModel):
@@ -57,12 +60,26 @@ def inventory():
             adapter_version="fixture-v1",capabilities=["render"])])
 
 
+def project_id(config):
+    if config.profile == "autocut-v1":
+        from .autocut_editor_bridge import project_identity
+        return project_identity(config.binding, config.initial_plan_sha256)
+    return PROJECT
+
+
+def stem(config):
+    return autocut_policy.STEM if config.profile == "autocut-v1" else STEM
+
+
 def _path(root, config):
     if (not root.is_absolute() or not root.is_dir() or root!=root.resolve()
-            or config.binding.intent.stem!=STEM or config.binding.intent.target_id!=TARGET
+            or config.binding.intent.stem!=stem(config) or config.binding.intent.target_id!=TARGET
             or config.binding.intent.target_kind!="desktop"
             or config.binding.adapter_version!="fixture-v1"):
         raise ValueError("invalid registered editor configuration")
+    if config.profile == "autocut-v1" and (config.batch_mode or config.binding.intent.mode != "auto"
+            or config.binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES):
+        raise ValueError("invalid bounded Autocut configuration")
     path=root/DB
     for p in (path,*(path.with_name(path.name+s) for s in ("-journal","-wal","-shm"))):
         if not safe_path(root,p) or (p.exists() and not p.is_file()):
@@ -80,7 +97,7 @@ def provision(root: Path, config: RegisteredEditorConfig):
     """Trusted offline bootstrap, never called by requests."""
     with closing(sqlite3.connect(_path(root,config),timeout=5)) as conn:
         store=revisions.Store(conn)
-        rev=accepted_editor.import_registered_plan(root,store,project_id=PROJECT,
+        rev=accepted_editor.import_registered_plan(root,store,project_id=project_id(config),
             source_binding=config.binding,inventory=inventory(),workspace_target_id=TARGET,
             accepted_plan_sha256=config.initial_plan_sha256)
         if not _valid_clips(rev,config):
@@ -96,7 +113,8 @@ def _store(root,config,*,writable=False):
     mode="rw" if writable else "ro"
     with closing(sqlite3.connect(path.as_uri()+"?mode="+mode,uri=True,timeout=5)) as conn:
         store=revisions.Store(conn,initialize=False)
-        initial=store._read(PROJECT,0)
+        project=project_id(config)
+        initial=store._read(project,0)
         manifest=initial.manifest()
         if (initial.plan_sha256!=config.initial_plan_sha256
                 or manifest.source!=config.binding.source_name or manifest.source_path
@@ -104,18 +122,18 @@ def _store(root,config,*,writable=False):
                 or manifest.source_sha256!=config.binding.intent.source_sha256
                 or not _valid_clips(initial,config)
                 or initial.clip_uids != tuple(
-                    (r.id,revisions._sha(f"editor-v1:{PROJECT}:{initial.plan_sha256}:{r.id}".encode("ascii")))
+                    (r.id,revisions._sha(f"editor-v1:{project}:{initial.plan_sha256}:{r.id}".encode("ascii")))
                     for r in manifest.reels)):
             raise revisions.Conflict("registered initial identity changed")
         yield store
 
 
-def _snapshot(store, selected_uid=None):
+def _snapshot(store, selected_uid=None, *, project=PROJECT):
     """One read transaction binds inventory, selected plan and global history."""
     with store.conn:
         store.conn.execute("BEGIN")
-        head=store.current(PROJECT)
-        initial=store._read(PROJECT,0)
+        head=store.current(project)
+        initial=store._read(project,0)
         aliases={uid:alias for alias,uid in initial.clip_uids}
         if (head.clip_uids!=initial.clip_uids or len(aliases)!=len(initial.clip_uids)
                 or tuple(r.id for r in head.manifest().reels)!=tuple(a for a,_ in initial.clip_uids)):
@@ -123,9 +141,9 @@ def _snapshot(store, selected_uid=None):
         uid=dict(initial.clip_uids)["r01"] if selected_uid is None else selected_uid
         if uid not in aliases:
             raise UnknownClip("unknown registered clip")
-        history=registered_history.history(store,PROJECT)
+        history=registered_history.history(store,project)
         if len(history)!=head.number or head.number>MAX_REVISION or any(
-                op.clip_uid not in aliases or op.project_id!=PROJECT for op in history):
+                op.clip_uid not in aliases or op.project_id!=project for op in history):
             raise revisions.Conflict("registered history unavailable")
         undo,redo=registered_history.stacks(history)
         def text_event(number):
@@ -135,7 +153,7 @@ def _snapshot(store, selected_uid=None):
         redo_op=history[redo[-1]-1] if redo else None
         def label(op):
             return f"{aliases[op.clip_uid]}: {registered_history.label(op)}"
-        projected=accepted_editor.project_current(store,project_id=PROJECT,clip_uid=uid,
+        projected=accepted_editor.project_current(store,project_id=project,clip_uid=uid,
             expected_revision=head.number,expected_plan_sha256=head.plan_sha256)
         reel=next(r for r in head.manifest().reels if r.id==aliases[uid])
         return RegisteredEditorView(enabled=True,revision=head.number,plan_sha256=head.plan_sha256,
@@ -149,7 +167,7 @@ def _snapshot(store, selected_uid=None):
             removable_windows=registered_history.removable_windows(head,uid),
             can_undo=undo_op is not None,can_redo=redo_op is not None,
             operations=[label(op) for op in reversed(history)],
-            project_id=PROJECT,clips=[RegisteredClipIdentity(clip_alias=a,clip_uid=k) for a,k in initial.clip_uids],
+            project_id=project,clips=[RegisteredClipIdentity(clip_alias=a,clip_uid=k) for a,k in initial.clip_uids],
             undo_clip_uid=undo_op.clip_uid if undo_op else None,redo_clip_uid=redo_op.clip_uid if redo_op else None,
             undo_label=label(undo_op) if undo_op else None,redo_label=label(redo_op) if redo_op else None)
 
@@ -162,7 +180,7 @@ def view(root,config,selected_uid=None):
             undo_clip_uid=None,redo_clip_uid=None,undo_label=None,redo_label=None)
     try:
         with _store(root,config) as store:
-            return _snapshot(store,selected_uid)
+            return _snapshot(store,selected_uid,project=project_id(config))
     except UnknownClip:
         raise HTTPException(404,"unknown registered clip") from None
     except (OSError,ValueError,sqlite3.Error,revisions.Conflict,KeyError):
@@ -176,14 +194,14 @@ def command(root,config,body: DemoCommand):
     if body.action in ("edit","redo") and not plain_subtitle(body.replacement):
         raise HTTPException(422,"ASS control characters are not supported in a correction")
     try:
-        op=revisions.Correction(project_id=PROJECT,**body.model_dump())
+        op=revisions.Correction(project_id=project_id(config),**body.model_dump())
     except ValueError:
         raise HTTPException(422,"invalid editor operation") from None
     try:
         with _store(root,config,writable=True) as store:
-            _snapshot(store,op.clip_uid)
+            _snapshot(store,op.clip_uid,project=project_id(config))
             registered_history.apply(store,op,max_revision=MAX_REVISION)
-            return _snapshot(store,op.clip_uid)
+            return _snapshot(store,op.clip_uid,project=project_id(config))
     except revisions.Conflict:
         raise HTTPException(409,"registered editor revision conflict") from None
     except ValueError:
@@ -196,11 +214,11 @@ def timeline_command(root,config,body: registered_history.TimelineCommand):
     if config is None:
         raise HTTPException(409,"registered editor disabled")
     try:
-        op=registered_history.TimelineOperation(project_id=PROJECT,**body.model_dump())
+        op=registered_history.TimelineOperation(project_id=project_id(config),**body.model_dump())
         with _store(root,config,writable=True) as store:
-            _snapshot(store,op.clip_uid)
+            _snapshot(store,op.clip_uid,project=project_id(config))
             registered_history.apply(store,op,max_revision=MAX_REVISION)
-            return _snapshot(store,op.clip_uid)
+            return _snapshot(store,op.clip_uid,project=project_id(config))
     except revisions.Conflict:
         raise HTTPException(409,"registered editor revision conflict") from None
     except ValueError:

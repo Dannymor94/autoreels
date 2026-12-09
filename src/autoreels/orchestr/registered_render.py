@@ -21,6 +21,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel,ConfigDict
 from . import accepted_editor,editor_revisions,execution,ingest,pipeline_gateway,registered_editor,staged_executor
 from .pathguard import safe_path
+from . import autocut_policy
 from .review_draft import _read
 
 GATE="ui-registered-export"
@@ -87,12 +88,13 @@ def _require_source(w,config):
         raise ValueError("export source not provisioned")
 
 
-def _paths(w):
+def _paths(w,config=None):
+    stem=registered_editor.STEM if config is None else registered_editor.stem(config)
     control=w/CONTROL
     db=control/"jobs.sqlite"
     receipt=control/"receipt.json"
-    plan=w/"reviews"/(registered_editor.STEM+".review.json")
-    output=w/"reels-out"/registered_editor.STEM/"_gate"/GATE/"r01.mp4"
+    plan=w/"reviews"/(stem+".review.json")
+    output=w/"reels-out"/stem/"_gate"/GATE/"r01.mp4"
     for p in (control,db,receipt,plan,output,*(db.with_name(db.name+s) for s in ("-journal","-wal","-shm"))):
         if not safe_path(w,p) or (p!=control and p.exists() and not p.is_file()):
             raise ValueError("export paths unavailable")
@@ -103,7 +105,7 @@ def provision(root,config):
     """Trusted offline bootstrap of one fresh slot, not a request handler."""
     w=_workspace(root,config)
     _require_source(w,config)
-    control,db,receipt,plan,output=_paths(w)
+    control,db,receipt,plan,output=_paths(w,config)
     if any(os.path.lexists(p) for p in (control,plan,output.parent)):
         raise ValueError("export slot already used")
     control.mkdir(mode=0o700)
@@ -173,7 +175,7 @@ def view(root,config):
             plan_sha256=None,clip_uid=None,job_revision=None,artifact_sha256=None,artifact_ready=False)
     try:
         w=_workspace(root,config)
-        _,db,receipt,plan,output=_paths(w)
+        _,db,receipt,plan,output=_paths(w,config)
         with _ledger(db) as ledger:
             return _view(w,ledger,receipt,plan,output,config)
     except (OSError,ValueError,sqlite3.Error,execution.Conflict):
@@ -195,7 +197,11 @@ def _publish(w,path,receipt):
         temp.unlink(missing_ok=True)
 
 
-def _validate_artifact(output,expected_duration,ffmpeg,ffprobe):
+def _duration_limit(config):
+    return autocut_policy.MAX_CLIP_SECONDS if config.profile == "autocut-v1" else 10
+
+
+def _validate_artifact(output,expected_duration,ffmpeg,ffprobe,*,max_duration=10):
     if not 0<output.stat().st_size<=LIMIT:
         raise ValueError("artifact size out of bounds")
     info=json.loads(subprocess.run([ffprobe,"-v","error","-show_streams","-of","json",str(output)],
@@ -206,7 +212,7 @@ def _validate_artifact(output,expected_duration,ffmpeg,ffprobe):
     vd,ad=float(v["duration"]),float(a["duration"])
     if (len(streams)!=2 or (v["codec_name"],a["codec_name"])!=("h264","aac")
             or (v["width"],v["height"])!=(360,640)
-            or not 0<vd<=10 or not 0<ad<=10 or abs(vd-ad)>0.1
+            or not 0<vd<=max_duration or not 0<ad<=max_duration or abs(vd-ad)>0.1
             or abs(vd-expected_duration)>0.15):
         raise ValueError("artifact validation failed")
     subprocess.run([ffmpeg,"-v","error","-xerror","-nostdin","-i",str(output),
@@ -219,7 +225,7 @@ def command(root,config,body):
     try:
         _validate(body)
         w=_workspace(root,config)
-        control,db,receipt_path,plan,output=_paths(w)
+        control,db,receipt_path,plan,output=_paths(w,config)
         with _ledger(db,writable=True) as ledger:
             if body.action=="start":
                 # Separate admission lock; never nest the render workspace lock.
@@ -235,13 +241,13 @@ def command(root,config,body):
                     with registered_editor._store(root,config,writable=True) as store:
                         # Bounded generated fixture only; no arbitrary plan,
                         # assets, target, file path, or CLI parameters from HTTP.
-                        snap=registered_editor._snapshot(store)
+                        snap=registered_editor._snapshot(store,project=registered_editor.project_id(config))
                         if (snap.revision!=body.editor_revision or snap.plan_sha256!=body.plan_sha256
                                 or snap.clip_uid!=body.clip_uid or snap.plan is None
-                                or not 0<snap.plan.planned_duration_s<=10):
+                                or not 0<snap.plan.planned_duration_s<=_duration_limit(config)):
                             raise editor_revisions.Conflict("stale or unsupported export revision")
                         prepared=accepted_editor.prepare_registered_export(root,w,store,
-                            project_id=registered_editor.PROJECT,source_binding=config.binding,
+                            project_id=registered_editor.project_id(config),source_binding=config.binding,
                             inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
                             initial_plan_sha256=config.initial_plan_sha256,expected_revision=body.editor_revision,
                             expected_plan_sha256=body.plan_sha256,clip_uid=body.clip_uid,
@@ -279,7 +285,7 @@ def command(root,config,body):
 
 
 
-def worker_once(root,config):
+def worker_once(root,config,stop=None):
     """Trusted worker tick, not an HTTP handler. True means stop polling.
 
     Only persisted, never-claimed queued work may start after restart.
@@ -289,7 +295,7 @@ def worker_once(root,config):
     from .registered_runtime import snapshot
     from .plan_view import project_plan,MAX_PLAN_BYTES
     w=_workspace(root,config)
-    control,db,receipt_path,plan,output=_paths(w)
+    control,db,receipt_path,plan,output=_paths(w,config)
     worker_lock=control/"worker"
     if not safe_path(w,worker_lock) or not worker_lock.is_dir():
         raise ValueError("worker lock not provisioned")
@@ -306,14 +312,17 @@ def worker_once(root,config):
             return True
         if job.status!="queued":
             return True
+        if stop is not None and stop.is_set() and job.fence==0:
+            ledger.apply(job.request.job_id,job.revision,execution.cancel)
+            return True
         bound=None
         try:
             _require_source(w,config)
             if job.fence!=0:
                 raise execution.Conflict("previous attempt must not restart")
             raw=_read(w,plan,MAX_PLAN_BYTES)
-            projected,_=project_plan(raw,registered_editor.STEM,"r01")
-            if projected.revision_sha256!=r.request.plan_sha256 or not 0<projected.planned_duration_s<=10:
+            projected,_=project_plan(raw,registered_editor.stem(config),"r01")
+            if projected.revision_sha256!=r.request.plan_sha256 or not 0<projected.planned_duration_s<=_duration_limit(config):
                 raise execution.Conflict("frozen plan changed")
             bound=staged_executor.bind_registered_fixture(w,source_binding=config.binding,
                 inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,
@@ -321,11 +330,20 @@ def worker_once(root,config):
             if bound.request!=r.request:
                 raise execution.Conflict("frozen render configuration changed")
             _,ffmpeg,ffprobe=snapshot(w)
+            if stop is not None and stop.is_set() and job.fence==0:
+                current=ledger.get(job.request.job_id)
+                if current.status=="queued" and current.fence==0:
+                    ledger.apply(current.request.job_id,current.revision,execution.cancel)
+                return True
+            argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w))
+            if config.profile=="autocut-v1":
+                argv=(*argv,"--autocut-v1")
             staged_executor.run_supervised_bound(ledger,bound,worker_id="registered-worker",
                 clock_ms=lambda:time.monotonic_ns()//1_000_000,
-                fixture_argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w)),
-                verify=lambda path:_validate_artifact(path,projected.planned_duration_s,ffmpeg,ffprobe),
-                timeout_sec=60)
+                fixture_argv=argv,
+                verify=lambda path:_validate_artifact(path,projected.planned_duration_s,ffmpeg,ffprobe,max_duration=_duration_limit(config)),
+                timeout_sec=autocut_policy.MAX_RENDER_SECONDS if config.profile=="autocut-v1" else 60,
+                shutdown_requested=stop.is_set if stop is not None else None)
         except Exception:
             # No retry. Distinguish invalid queued preparation from an
             # interrupted claimed attempt. Never infer that a child exited.
@@ -342,10 +360,12 @@ def worker_loop(root,config,stop):
     """Started only by the explicit trusted synthetic bootstrap."""
     if config is None or config.export_workspace is None or config.batch_mode:
         return
-    while not stop.is_set():
-        if worker_once(root,config):
+    while True:
+        if worker_once(root,config,stop):
             return
-        stop.wait(0.25)
+        if stop.wait(0.25):
+            worker_once(root,config,stop)
+            return
 
 
 def artifact(root,config,expected,request):
@@ -353,7 +373,7 @@ def artifact(root,config,expected,request):
     if not state.artifact_ready or expected!=state.artifact_sha256:
         raise HTTPException(409,"validated artifact unavailable")
     w=_workspace(root,config)
-    _,_,_,_,output=_paths(w)
+    _,_,_,_,output=_paths(w,config)
     if not _source_valid(w,config):
         raise HTTPException(409,"registered source unavailable")
     from .reviews import versioned_media
