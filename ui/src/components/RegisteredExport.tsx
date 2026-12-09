@@ -27,7 +27,7 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
   }
   return <section className="v2-panel registered-export" aria-label="Тестовый экспорт">
     <h3>Экспорт MP4</h3>
-    <p className="secondary">Один заранее подготовленный синтетический экспорт. Повторный запуск и передача медиа выключены.</p>
+    <p className="secondary">{editor.project_id.startsWith("autocut-")?"Рендер выбранной сохранённой ревизии Autocut. Один синтетический экспорт, без автоматического повтора.":"Один заранее подготовленный синтетический экспорт. Повторный запуск и передача медиа выключены."}</p>
     <p role="status">{labels[state.status]}{state.editor_revision!==null?" · ревизия "+state.editor_revision:""}</p>
     {state.editor_revision!==null&&(state.editor_revision!==editor.revision||state.plan_sha256!==editor.plan_sha256)&&<p role="status">Результат предыдущей ревизии.</p>}
     {state.status==="idle"&&<button type="button" disabled={locked||starting||error||q.isError||q.isFetching} onClick={()=>void send({

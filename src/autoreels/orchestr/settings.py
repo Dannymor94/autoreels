@@ -22,6 +22,8 @@ class Settings(BaseModel):
     def validate_private(self):
         if (self.private_origin is None) != (self.owner_digest is None):
             raise ValueError("private origin and owner digest must be configured together")
+        if self.registered_editor is not None and self.registered_editor.profile == "autocut-v1" and self.private_origin is None:
+            raise ValueError("Autocut pilot requires private HTTPS")
         if self.private_origin is not None:
             u = urlsplit(self.private_origin)
             if (u.scheme != "https" or not u.hostname or u.username or u.password

@@ -1,4 +1,5 @@
 """Explicit local synthetic acceptance launcher, not a production entrypoint."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -15,15 +16,15 @@ import webbrowser
 import uvicorn
 from pydantic import SecretStr
 from starlette.staticfiles import StaticFiles
-from autoreels.orchestr import settings, registered_batch
-from registered_pilot_bootstrap import prepare_registered_pilot
+from autoreels.orchestr import settings, registered_batch, registered_render
+from registered_pilot_bootstrap import prepare_registered_pilot, prepare_autocut_pilot
 from registered_pilot_server import PilotServer
 
 PORT = 8767
 ORIGIN = f"https://127.0.0.1:{PORT}"
 
 
-def main():
+def main(*, autocut=False):
     os.umask(0o077)
     repo = Path(__file__).resolve().parents[2]
     dist = repo / "ui" / "dist"
@@ -46,7 +47,8 @@ def main():
         print("Synthetic session (retained for review):", session, flush=True)
         root, export = session / "editor", session / "export"
         root.mkdir(mode=0o700)
-        config = prepare_registered_pilot(root, export)
+        config = (prepare_autocut_pilot if autocut else prepare_registered_pilot)(root, export)
+        executor = registered_render if autocut else registered_batch
         cert, key = session / "local.crt", session / "local.key"
         conf = session / "tls.cnf"
         conf.write_text("[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=127.0.0.1\n[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n", encoding="ascii")
@@ -61,7 +63,7 @@ def main():
         stop = threading.Event()
         server = PilotServer(uvicorn.Config(app, host="127.0.0.1", port=PORT,
             proxy_headers=False, access_log=False, ssl_certfile=str(cert), ssl_keyfile=str(key)), stop)
-        worker = threading.Thread(target=registered_batch.worker_loop, args=(root, config, stop), daemon=False)
+        worker = threading.Thread(target=executor.worker_loop, args=(root, config, stop), daemon=False)
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
         print("Editor:", ORIGIN + "/#/editor", "\nUser: owner\nTemporary password:", password,
               "\nSelf-signed certificate SHA-256:", fingerprint, "\nOnly generated media. No real files or provider calls.", flush=True)
@@ -88,9 +90,11 @@ def main():
             worker.join()
             # Requests admitted before shutdown may finish during HTTP drain.
             # Reconcile any remaining queued members with stop already set.
-            registered_batch.worker_once(root, config, stop)
+            executor.worker_once(root, config, stop)
             print("Pilot worker stopped. Session retained:", session, flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    parser=argparse.ArgumentParser(description="Generated synthetic acceptance pilot only")
+    parser.add_argument("--autocut",action="store_true",help="Preaccepted generated Autocut plan, one export slot")
+    main(autocut=parser.parse_args().autocut)

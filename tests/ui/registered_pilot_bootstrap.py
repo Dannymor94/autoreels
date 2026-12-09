@@ -48,3 +48,47 @@ def prepare_registered_pilot(root: Path, export: Path):
         initial_plan_sha256=config.initial_plan_sha256, export_workspace=export, batch_mode=True)
     registered_render.provision(root, config)
     return config
+
+
+
+def prepare_autocut_pilot(root: Path, export: Path):
+    """Explicit test-only generated source and preaccepted candidate, one slot."""
+    import sqlite3
+    import sys
+    from contextlib import closing
+    from autoreels.orchestr import autocut_editor_bridge, editor_revisions, review_draft
+    from test_real_staged_render import prepare_generated_autocut
+    if (not root.is_absolute() or root!=root.resolve() or not root.is_dir() or any(root.iterdir())
+            or not export.is_absolute() or export!=export.resolve() or export.parent!=root.parent or export==root):
+        raise ValueError("fresh isolated sibling workspaces required")
+    # Local test helper imports the existing synthetic transcript fixture.
+    repo=Path(__file__).resolve().parents[2]
+    sys.path.insert(0,str(repo))
+    export.mkdir(mode=0o700)
+    try:
+        with pytest.MonkeyPatch.context() as mp:
+            (_, _, _, _, incoming, intent, inventory, binding,
+             snapshot, _, decode, _) = prepare_generated_autocut(
+                root, root.with_name(root.name+"-seed"), mp, target_id=registered_editor.TARGET)
+            # Trusted synthetic test caller selects one proposal, not automatic
+            # acceptance of a real owner's source.
+            selection=review_draft.prepare_selection(root,snapshot,(snapshot.candidates[0].label,))
+            with closing(sqlite3.connect(root/registered_editor.DB)) as conn:
+                revision=autocut_editor_bridge.accept_selection(root,editor_revisions.Store(conn),
+                    binding=binding,inventory=inventory,selection=selection)
+            _stage_config(export,mp)
+            shutil.copyfile(root/"config/r0.yaml",export/"config/r0.yaml")
+            (export/"incoming").mkdir()
+            shutil.copyfile(incoming,export/"incoming"/binding.source_name)
+            if pipeline_gateway.register_fixture_source(export,intent=intent,inventory=inventory,
+                    workspace_target_id=registered_editor.TARGET,verify=decode)!=binding:
+                raise RuntimeError("export fixture binding mismatch")
+    finally:
+        sys.path.remove(str(repo))
+    config=registered_editor.RegisteredEditorConfig(binding=binding,
+        initial_plan_sha256=revision.plan_sha256,export_workspace=export,profile="autocut-v1")
+    if registered_editor.provision(root,config)!=revision:
+        raise RuntimeError("Autocut editor identity mismatch")
+    registered_runtime.snapshot(export)
+    registered_render.provision(root,config)
+    return config

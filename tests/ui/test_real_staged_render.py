@@ -987,24 +987,16 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
-    """One exact synthetic source -> existing Autocut -> owner subset -> FFmpeg.
-
-    Transcript and thought map are generated text fixtures, not ASR of the
-    artificial sine tone. All actual video encoding/decoding is unmocked.
-    """
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"):
+    """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
     from tests.test_m231_trace import _montage_project
-
     # Reuse the already-tested deterministic offline input, then stamp its
     # artificial transcript/map with the actual generated source's full hash.
-    seed = tmp_path / "seed"
     seed.mkdir()
     proj = _montage_project(seed)
     cli = proj["cli"]
-    root = tmp_path / "executor"
-    root.mkdir()
     ffprobe = _stage_config(root, monkeypatch)
     shutil.copyfile(seed / "config/r0.yaml", root / "config/r0.yaml")
     for folder in ("incoming", "manifests", "transcripts", "cache"):
@@ -1022,19 +1014,19 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-t", duration,
         incoming)
     source_sha = sha(incoming)
-    target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+    target = render_targets.RenderTarget(target_id=target_id, kind="desktop",
         platform="synthetic", availability="ready", authorized=True,
         adapter_version="fixture-v1", capabilities=["render"])
     inventory = render_targets.RenderInventory(schema_version=1, modes=[],
         targets=[target], execution_enabled=True)
     intent = ingest.SourceIntent(stem="v", source_sha256=source_sha,
-        source_size=incoming.stat().st_size, target_id="ci-desktop",
+        source_size=incoming.stat().st_size, target_id=target_id,
         target_kind="desktop", mode="auto")
     def decode(path):
         run("-v", "error", "-xerror", "-nostdin", "-i", path,
             "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
     binding = pipeline_gateway.register_fixture_source(root, intent=intent,
-        inventory=inventory, workspace_target_id="ci-desktop", verify=decode)
+        inventory=inventory, workspace_target_id=target_id, verify=decode)
     source = root / "inputs/v.mp4"
     assert sha(source) == source_sha
     tx["source_sha256"] = source_sha
@@ -1058,25 +1050,98 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
         check=False, clips=2, llm="none", scenario=False) == 0
     snapshot = review_draft.read_draft(root, "v")
     assert snapshot.candidates and snapshot.recorded_source_id == "full:" + source_sha
+    return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+            snapshot, base_path, decode, forbidden)
+
+
+def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
+    """One exact synthetic source -> Autocut -> owner subset -> editor revision -> FFmpeg.
+
+    Transcript and thought map are generated text fixtures, not ASR of the
+    artificial sine tone. All actual video encoding/decoding is unmocked.
+    """
+    from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
+    from autoreels.orchestr import accepted_editor, autocut_editor_bridge, editor_revisions, registered_history
+
+    root = tmp_path / "executor"
+    root.mkdir()
+    (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch)
     choice = snapshot.candidates[0]
     selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
-    chosen = root / "reviews/v_selected.txt"
-    chosen.write_text(selection.text, encoding="utf-8")
-    assert sha(chosen) == selection.sha256
-    assert cli._blocks_do_apply(str(chosen), root=root, cache_dir=str(root / "cache"),
-        labeler="owner", install=False, render=False) == 0
     plan = root / "reviews/v.review.json"
-    accepted = Manifest.model_validate_json(plan.read_text())
-    assert len(accepted.reels) == 1 and accepted.reels[0].id == "r01"
-    reel = accepted.reels[0]
-    assert accepted.source_sha256 == source_sha and accepted.source_hash_scheme == "full"
-    assert reel.planned and reel.montage and reel.subtitles
-    assert review_draft.read_draft(root, "v") == snapshot
-    plan_sha = sha(plan)
-    bound = staged_executor.bind_registered_fixture(root, source_binding=binding,
-        inventory=inventory, workspace_target_id="ci-desktop", accepted_plan_sha256=plan_sha,
-        job_id="int04b", clip="r01", gate="ui-int04b")
-    with closing(sqlite3.connect(root / "jobs.sqlite")) as db:
+    # The explicit existing selection becomes an immutable initial editor
+    # revision, never an automatically re-scored choice.
+    export = tmp_path / "export"
+    export.mkdir()
+    _stage_config(export, monkeypatch)
+    shutil.copyfile(root / "config/r0.yaml", export / "config/r0.yaml")
+    (export / "incoming").mkdir()
+    shutil.copyfile(incoming, export / "incoming/v.mp4")
+    assert pipeline_gateway.register_fixture_source(export, intent=intent,
+        inventory=inventory, workspace_target_id="ci-desktop", verify=decode) == binding
+    with closing(sqlite3.connect(root / "editor.sqlite")) as db:
+        store = editor_revisions.Store(db)
+        # Reject a changed selection without writing an accepted plan.
+        from dataclasses import replace
+        with pytest.raises(ValueError):
+            autocut_editor_bridge.accept_selection(root, store, binding=binding,
+                inventory=inventory, selection=replace(selection, sha256="0"*64))
+        assert not plan.exists()
+        initial = autocut_editor_bridge.accept_selection(root, store, binding=binding,
+            inventory=inventory, selection=selection)
+        assert initial.number == 0 and initial.plan_sha256 == sha(plan)
+        assert sha(root / "reviews/v_selected.txt") == selection.sha256
+        accepted = initial.manifest()
+        assert len(accepted.reels) == 1 and accepted.reels[0].id == "r01"
+        reel = accepted.reels[0]
+        assert accepted.source_sha256 == source_sha and accepted.source_hash_scheme == "full"
+        assert reel.planned and reel.montage and reel.subtitles
+        assert review_draft.read_draft(root, "v") == snapshot
+        plan_sha = sha(plan)
+        uid = initial.clip_uids[0][1]
+        projected = accepted_editor.project_current(store, project_id=initial.project_id,
+            clip_uid=uid, expected_revision=0, expected_plan_sha256=plan_sha)
+        assert 10 < projected.plan.planned_duration_s <= 60
+        index = next(i for i in projected.word_indices
+            if len(reel.subtitles[i].word) < 100 and not any(c.isspace() for c in reel.subtitles[i].word))
+        original = reel.subtitles[index].word
+        correction = editor_revisions.Correction(project_id=initial.project_id, op_id="int04b-edit",
+            clip_uid=uid, base_revision=0, base_plan_sha256=plan_sha, word_index=index,
+            expected_text=original, replacement=original+"!", action="edit")
+        registered_history.apply(store, correction, max_revision=100)
+        edited = store.current(initial.project_id)
+        assert edited.number == 1 and edited.plan_sha256 != plan_sha
+        assert edited.clip_uids == initial.clip_uids
+        assert edited.manifest().reels[0].subtitles[index].word == original+"!"
+        assert sha(plan) == plan_sha
+        current = accepted_editor.project_current(store, project_id=initial.project_id,
+            clip_uid=uid, expected_revision=1, expected_plan_sha256=edited.plan_sha256)
+        assert current.plan.planned_duration_s == projected.plan.planned_duration_s
+        assert any(c.word == original+"!" and i == index for c, i in zip(current.plan.words, current.word_indices))
+        with pytest.raises(editor_revisions.Conflict):
+            accepted_editor.prepare_registered_export(root, export, store,
+                project_id=initial.project_id, source_binding=binding, inventory=inventory,
+                workspace_target_id="ci-desktop", initial_plan_sha256=plan_sha,
+                expected_revision=0, expected_plan_sha256=plan_sha,
+                clip_uid=uid, job_id="stale", gate="ui-int04b")
+        assert not (export / "reviews/v.review.json").exists()
+        frozen = accepted_editor.prepare_registered_export(root, export, store,
+            project_id=initial.project_id, source_binding=binding, inventory=inventory,
+            workspace_target_id="ci-desktop", initial_plan_sha256=plan_sha,
+            expected_revision=1, expected_plan_sha256=edited.plan_sha256,
+            clip_uid=uid, job_id="int04b", gate="ui-int04b")
+        assert frozen.bound.request.plan_sha256 == edited.plan_sha256
+        assert sha(export / "reviews/v.review.json") == edited.plan_sha256
+        # A further edit cannot replace the frozen revision or CLI plan.
+        registered_history.apply(store, correction.model_copy(update={"op_id":"int04b-edit-2",
+            "base_revision":1,"base_plan_sha256":edited.plan_sha256,
+            "expected_text":original+"!","replacement":original+"?"}),max_revision=100)
+        assert store.current(initial.project_id).number == 2
+        assert sha(export / "reviews/v.review.json") == edited.plan_sha256
+        assert sha(plan) == plan_sha
+    bound = frozen.bound
+    with closing(sqlite3.connect(export / "jobs.sqlite")) as db:
         ledger = execution.Ledger(db)
         assert ledger.submit(bound.request).status == "queued"
         def validate(output):
@@ -1086,21 +1151,24 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
             audio = next(s for s in info["streams"] if s["codec_type"] == "audio")
             assert (video["codec_name"], audio["codec_name"]) == ("h264", "aac")
             assert (video["width"], video["height"]) == (360, 640)
-            assert float(video["duration"]) > 0
+            assert 10 < float(video["duration"]) <= 60
+            assert abs(float(video["duration"]) - current.plan.planned_duration_s) <= 0.25
             assert abs(float(video["duration"]) - float(audio["duration"])) <= 0.1
             decode(output)
         job = staged_executor.run_supervised_bound(ledger, bound, worker_id="ci-worker",
             clock_ms=lambda: time.monotonic_ns() // 1_000_000,
             fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
-                          str(root), "v", "r01", "ui-int04b"), verify=validate, timeout_sec=60)
-        output = root / "reels-out/v/_gate/ui-int04b/r01.mp4"
+                          str(export), "v", "r01", "ui-int04b"), verify=validate, timeout_sec=60)
+        output = export / "reels-out/v/_gate/ui-int04b/r01.mp4"
         assert job.status == "success" and job.artifact_sha256 == sha(output)
         assert ledger.submit(bound.request) == job
         with pytest.raises(execution.Conflict):
             staged_executor.run_bound(ledger, bound, worker_id="ci-worker",
                 clock_ms=lambda:time.monotonic_ns()//1_000_000,
                 run_render=forbidden, verify=validate)
-    assert sha(incoming) == sha(source) == source_sha
+    assert sha(incoming) == sha(source) == sha(export / "inputs/v.mp4") == source_sha
     assert sha(plan) == plan_sha and sha(base_path) == snapshot.base_sha256
-    assert not (root / "inputs-archive").exists()
+    assert not (root / "inputs-archive").exists() and not (export / "inputs-archive").exists()
+    assert sha(export / "reviews/v.review.json") == edited.plan_sha256
+    print("WORK-02 PASS: real Autocut selection -> source-bound editor -> edit -> exact frozen revision -> decoded MP4")
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
