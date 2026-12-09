@@ -33,7 +33,15 @@ async function main(){
       await editor.getByText(/^Ревизия: 1 ·/).waitFor();
       const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
       await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
-      await exp.getByRole("link",{name:"Скачать MP4",exact:true}).waitFor({timeout:90000});
+      await page.waitForFunction(async ()=>{
+        const r=await fetch("/api/registered-export");
+        if(!r.ok)throw Error("export GET "+r.status);
+        const s=await r.json();
+        if(["failed","cancelled","reconcile","empty","preparation_unconfirmed"].includes(s.status))
+          throw Error("export terminal failure: "+JSON.stringify(s));
+        return s.status==="success";
+      },{},{timeout:90000});
+      await exp.getByRole("link",{name:"Скачать MP4",exact:true}).waitFor();
       const artifact=await get("/api/registered-export");
       assert.equal(artifact.status,"success");
       assert.equal(artifact.editor_revision,1);
