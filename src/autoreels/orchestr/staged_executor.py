@@ -247,6 +247,7 @@ def run_supervised_bound(
     ledger: execution.Ledger, bound: BoundStaged, *, worker_id: str,
     clock_ms: Callable[[], int], fixture_argv: tuple[str, ...],
     verify: Callable[[Path], None], timeout_sec: float,
+    shutdown_requested: Callable[[], bool] | None = None,
 ) -> execution.Job:
     """Trusted fixture child command only; no client-supplied argv.
 
@@ -273,6 +274,11 @@ def run_supervised_bound(
             if now >= current.expires_ms:
                 raise execution.Conflict("staged lease expired")
             if current.cancel_requested:
+                return True
+            if shutdown_requested is not None and shutdown_requested():
+                # Same owned ledger transition as explicit cancellation; the
+                # supervisor alone signals its newly created child group.
+                ledger.apply(current.request.job_id,current.revision,execution.cancel)
                 return True
             if current.expires_ms - now <= 20_000:
                 ledger.apply(current.request.job_id, current.revision, execution.renew,

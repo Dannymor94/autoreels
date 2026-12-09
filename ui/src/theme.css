@@ -675,3 +675,14 @@ body:has(.editor-focus) { overflow:hidden; }
 .timeline-ruler{cursor:crosshair;}
 @media(min-width:901px){.editor-preview-stage .synthetic-preview{width:min(100%,300px,36vh);}.editor-shell:not(.editor-focus) .editor-command-bar{position:sticky;top:0;z-index:5;background:var(--bg2);padding:6px 0;}.editor-text-row:not(.removed-text){grid-template-columns:minmax(0,1fr) auto auto;}.editor-text-row .editor-spelling-open{grid-column:3;grid-row:1;min-height:44px;}.editor-text-row .editor-text-order,.editor-text-row .editor-spelling-form{grid-column:1 / -1;}}
 @media(max-width:700px){.project-list-compact .source-row{grid-template-columns:auto minmax(0,1fr) auto;}.project-list-compact .source-count{grid-column:2;grid-row:2;}.project-list-compact .source-rename{grid-column:3;grid-row:1 / span 2;}.project-list-compact .source-poster{grid-row:1 / span 2;}}
+
+/* Local pilot UX: concise settings, localized file chooser, one result player. */
+.wizard-file-picker{display:inline-flex!important;position:relative;align-self:start;max-width:100%;cursor:pointer;}
+.wizard-file-picker input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;}
+.wizard-file-picker:focus-within{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px;}
+.settings-group-heading{font-size:16px;margin-top:8px;}
+.registered-result{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.registered-result p{flex-basis:100%;}
+.registered-result video{display:block;width:min(100%,240px);max-height:55vh;aspect-ratio:9/16;background:#000;object-fit:contain;}
+.timeline-ruler:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+@media(min-width:901px){.project-filter-fields{flex-wrap:wrap;}.project-filter-fields>.v2-button{white-space:nowrap;}}

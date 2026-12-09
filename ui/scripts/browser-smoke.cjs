@@ -271,6 +271,12 @@ async function main() {
           await page.getByLabel("Фильтр проектов").selectOption("ready");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Фильтр проектов").selectOption("all");
+          await page.getByRole("button",{name:"Компактный список",exact:true}).click();
+          assert.equal(await page.locator(".project-list-compact").count(),1);
+          await page.reload();await page.locator(".project-list-compact").waitFor();
+          await page.getByRole("button",{name:"Фильтры",exact:true}).click();
+          await page.getByRole("button",{name:"Карточки",exact:true}).click();
+          assert.equal(await page.locator(".project-list-compact").count(),0);
           {
           const wizardWrites=[];const observeWizard=req=>{if(!["GET","HEAD"].includes(req.method()))wizardWrites.push(req.url());};
           page.on("request",observeWizard);
@@ -286,6 +292,8 @@ async function main() {
             assert.equal(await forward.isDisabled(),true);
             await choose.setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
             await wizard.getByText("Видео проверено: 32×48 · 00:01",{exact:true}).waitFor();
+            await wizard.getByText("Заменить видео",{exact:true}).waitFor();
+            await wizard.getByText(/^Выбрано: synthetic\.mp4/).waitFor();
             const preview=wizard.locator("video");
             assert.ok(await preview.evaluate(v=>v.src.startsWith("blob:")&&v.videoWidth===32&&v.videoHeight===48));
             await captureV2(page,"390-wizard-video");
@@ -365,7 +373,17 @@ async function main() {
           await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
           await cut.getByRole("button",{name:"На 0,1 секунды назад",exact:true}).click();
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
-          console.log("PASS V2 shared output timeline, zoom, fragment selection, seek and fine step");
+          const ruler=timeline.getByRole("slider",{name:"Шкала выходного времени",exact:true});
+          await ruler.press("ArrowRight");
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-0.1)<0.04);
+          await ruler.press("Home");
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          const rb=await ruler.boundingBox();assert.ok(rb&&rb.width>0);
+          await ruler.click({position:{x:rb.width/2,y:rb.height/2}});
+          await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-1.5)<0.1);
+          await ruler.press("Home");
+          await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
+          console.log("PASS V2 shared output timeline, zoom, fragment selection, pointer and keyboard seek and fine step");
           const focusToggle=cut.getByRole("button",{name:"На весь экран",exact:true});
           await focusToggle.click();
           await cut.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
@@ -404,6 +422,8 @@ async function main() {
           page.on("request",modeObserve);
           try{
             await textToggle.click();
+            assert.equal(await cut.locator("#editor-panel-cut").isVisible(),false);
+            assert.equal(await transcript.isVisible(),true);
             await modeGroup.getByRole("button",{name:"Ручной монтаж",exact:true}).click();
             await transcript.getByRole("button",{name:"Перейти к фразе: Продолжение.",exact:true}).click();
             await page.waitForFunction(()=>Math.abs(document.querySelector(".cut-preview-video")?.currentTime-2.22)<0.05);
@@ -414,6 +434,8 @@ async function main() {
             await cut.getByRole("button",{name:"Сбросить несохранённый черновик",exact:true}).click();
             await captureV2(page,"390-editor-text-mode");
             await textToggle.click();
+            assert.equal(await cut.locator("#editor-panel-cut").isVisible(),true);
+            assert.equal(await transcript.isVisible(),false);
             await timeline.getByRole("button",{name:"Выбрать фрагмент 1 на таймлайне",exact:true}).click();
             await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.currentTime<0.04);
             assert.deepEqual(modeWrites,[]);
@@ -1081,6 +1103,7 @@ async function main() {
           assert.equal(previewUrl.searchParams.get("clips"),"7");
           assert.equal(previewUrl.searchParams.get("profile"),"hevc");
           await page.getByText("Пробные параметры допустимы. Ничего не сохранено.",{exact:true}).waitFor();
+          await page.getByText("Модули и пресеты",{exact:true}).click();
           await page.getByLabel("Подбор хуков (резервный поиск)",{exact:true}).selectOption("on");
           await page.getByLabel("Фоновая музыка",{exact:true}).selectOption("on");
           await page.getByRole("button",{name:"Показать изменения",exact:true}).click();
@@ -1094,6 +1117,7 @@ async function main() {
           await page.getByRole("button",{name:"Сохранить пресет",exact:true}).click();
           assert.equal(await page.getByLabel("Мои пресеты",{exact:true}).inputValue(),"Тестовый пресет");
           await page.reload();
+          await page.getByText("Модули и пресеты",{exact:true}).click();
           await page.getByLabel("Мои пресеты",{exact:true}).selectOption("Тестовый пресет");
           await page.getByRole("button",{name:"Загрузить пресет в черновик",exact:true}).click();
           assert.equal(await page.getByLabel("Подбор хуков (резервный поиск)",{exact:true}).inputValue(),"on");

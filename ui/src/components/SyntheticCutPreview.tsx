@@ -130,7 +130,7 @@ export function SyntheticCutPreview() {
   const [dismissed,setDismissed]=useState<string[]>([]);
   useEffect(()=>setDismissed([]),[q.data?.revision,q.data?.plan_sha256]);
   const [focusedWindow,setFocusedWindow]=useState<number|null>(null);
-  function openTool(next:EditorTool){setTool(next);persist.setEditorTool(next);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}
+  function openTool(next:EditorTool){setTextOpen(false);setTool(next);persist.setEditorTool(next);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;}
   function openTrack(track:TimelineTrack){
     if(track==="text"){setTextOpen(true);setSheetOpen(true);if(sheetContent.current)sheetContent.current.scrollTop=0;return;}
     setTextOpen(false);openTool(({video:"cut",audio:"sound",layer:"visual",transition:"transition"} as const)[track]);
@@ -500,7 +500,7 @@ export function SyntheticCutPreview() {
       </div>
       <div className="editor-inspector">
         <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
-          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Тестовый MP4"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
+          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Тестовый MP4"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={!textOpen&&tool===id} aria-controls={"editor-panel-"+id}
             aria-label={id==="export"?"MP4-тест":undefined} onClick={()=>openTool(id)}>{label}</button>)}
           <button type="button" className="editor-sheet-toggle" aria-label={sheetOpen?"Свернуть инструменты":"Развернуть инструменты"} aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть":"Открыть"}</button>
         </div>
@@ -538,7 +538,7 @@ export function SyntheticCutPreview() {
             <button type="button" className="v2-primary" disabled={textLocked||!candidate||equal(removed,selected)} onClick={()=>candidate&&changePlan(candidate)}>Сохранить правки текста и видео</button>
             <p className="secondary">Исправление слова сохраняется в истории монтажа. В этом демо каждое предложение содержит одно слово.</p>
           </section>
-          <section className="editor-tool-panel" id="editor-panel-cut" hidden={tool!=="cut"} aria-label="Инструменты: Монтаж">
+          <section className="editor-tool-panel" id="editor-panel-cut" hidden={textOpen||tool!=="cut"} aria-label="Инструменты: Монтаж">
     <h3>Нарезка и порядок</h3>
     {focusedWindow!==null&&<p className="secondary">Выбран фрагмент {focusedWindow+1}</p>}
     <div className="synthetic-word-list">
@@ -627,7 +627,7 @@ export function SyntheticCutPreview() {
       <WholeSourceControls/>
     </details>}
           </section>
-          <section className="editor-tool-panel" id="editor-panel-frame" hidden={tool!=="frame"} aria-label="Инструменты: Кадр">
+          <section className="editor-tool-panel" id="editor-panel-frame" hidden={textOpen||tool!=="frame"} aria-label="Инструменты: Кадр">
     <h3>Кадрирование</h3>
     <div className="frame-presets" role="group" aria-label="Быстрые варианты кадра">{[0,1,6].map(i=><button type="button" key={i} aria-pressed={frameIndex===i} disabled={locked||!frames.some(p=>equal(p.crop??[],frameCodes[i]))} onClick={()=>{const next=frames.find(p=>equal(p.crop??[],frameCodes[i]));if(next&&next.plan_sha256!==plan.plan_sha256)changePlan(next);}}>{i===0?"Исходный":i===1?"1,6×":"2×"}</button>)}</div>
     <label>Масштаб и положение кадра
@@ -638,7 +638,7 @@ export function SyntheticCutPreview() {
     </label>
     <p className="secondary">Настройка кадра сохраняет нарезку, порядок, границы и скорость. Субтитры остаются поверх кадра.</p>
           </section>
-          <section className="editor-tool-panel" id="editor-panel-sound" hidden={tool!=="sound"} aria-label="Инструменты: Звук">
+          <section className="editor-tool-panel" id="editor-panel-sound" hidden={textOpen||tool!=="sound"} aria-label="Инструменты: Звук">
     <h3>Звуковые дорожки</h3>
     <p className="secondary">Фон — {soundtrack?.label??"выключен"}. Сохранённый локальный MP4 пока без звука.</p>
     <label>Фоновый звук
@@ -680,7 +680,7 @@ export function SyntheticCutPreview() {
       <p className="secondary">«Смотреть нарезку» воспроизводит видео и фон вместе. Громкость и фейды приблизительные; приглушение под реальную речь и нормализация выполняются при рендере.</p>
     </>}
           </section>
-          <section className="editor-tool-panel" id="editor-panel-visual" hidden={tool!=="visual"} aria-label="Инструменты: Слои">
+          <section className="editor-tool-panel" id="editor-panel-visual" hidden={textOpen||tool!=="visual"} aria-label="Инструменты: Слои">
     {mode==="auto"&&<section className="editor-proposals" aria-label="Предложения вставок">
     <h3>Предложения вставок</h3>
     <p className="secondary">Фиксированные тестовые предложения, не результат ИИ. Интервал рассчитан по карте речи текущего монтажа.</p>
@@ -803,7 +803,7 @@ export function SyntheticCutPreview() {
     </details>}
     <p className="secondary">До четырёх слоёв, снизу вверх. В одном наборе — не более одного фото и одного видео. Кадрирование, музыка и переходы сохраняют слои. Для изменения нарезки или скорости сначала убери слои. Отмена и повтор сохраняют набор.</p>
           </section>
-          <section className="editor-tool-panel" id="editor-panel-transition" hidden={tool!=="transition"} aria-label="Инструменты: Переходы">
+          <section className="editor-tool-panel" id="editor-panel-transition" hidden={textOpen||tool!=="transition"} aria-label="Инструменты: Переходы">
     <h3>Переходы</h3>
     <div className="transition-presets" role="group" aria-label="Быстрые переходы">{[0,100,200,300].map(ms=><button type="button" key={ms} aria-pressed={dip===ms} disabled={locked||transitions.length<2||(ms!==0&&!transitions.some(p=>p.dip_ms===ms))} onClick={()=>{if(dip!==ms)changeDip(ms);}}>{ms===0?"Нет":ms+" мс"}</button>)}</div>
     <label>Переход на стыках
@@ -815,12 +815,12 @@ export function SyntheticCutPreview() {
     </label>
     <p className="secondary">Затемнение не меняет длительность, звук или время субтитров. Для несовместимых коротких фрагментов сначала отключи переход.</p>
           </section>
-          <section className="editor-tool-panel" id="editor-panel-history" hidden={tool!=="history"} aria-label="Инструменты: История">
+          <section className="editor-tool-panel" id="editor-panel-history" hidden={textOpen||tool!=="history"} aria-label="Инструменты: История">
     <details><summary>История нарезки ({q.data.history.length})</summary>
       {q.data.history.map(h=><p key={h.revision}>#{h.revision} · {(h.navigation==="undo"?"Отмена · ":h.navigation==="redo"?"Повтор · ":"")+(h.subtitle_tokens?"Исправленный текст · ":"")+(h.subtitle_style?"Стиль: "+captionLabel(h.subtitle_style)+" · ":"")+(h.crop?"Кадрирование · ":"")+(h.music?"Фон "+h.music[0]+" · "+h.music[1]+"% · ":"")+(h.dip_ms?"Переход "+h.dip_ms+" мс · ":"")+(h.graphic?"Графический слой · ":"")+(h.rates?"Скорость: "+h.rates.map(n=>n/100+"×").join(" / "):h.trim?"Граница фрагмента "+(h.trim[0]+1)+" · "+(h.trim[1]===1?"начало":"конец")+" "+seconds(h.trim[2]/1000):h.order?.length?"Порядок: "+h.order.join(" → ")+(h.removed.length?" · убраны "+h.removed.join(", "):""):h.removed.length?"Убраны предложения "+h.removed.join(", "):"Исходное восстановлено")}</p>)}
     </details>
           </section>
-          <section className="editor-tool-panel" id="editor-panel-export" hidden={tool!=="export"} aria-label="Инструменты: Экспорт">
+          <section className="editor-tool-panel" id="editor-panel-export" hidden={textOpen||tool!=="export"} aria-label="Инструменты: Экспорт">
     <SavedCutExport key={q.data.revision+":"+plan.plan_sha256} view={q.data}
       disabled={busy||previewBusy||writeError||q.isError||q.isFetching||!!draft||!!graphicDraft||!!localDraft||!!spelling}/>
     <p className="secondary">Переход открывает настройки для выбранной сохранённой ревизии. Ничего не запускается автоматически.</p>

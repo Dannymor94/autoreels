@@ -40,6 +40,8 @@ function write(key: string, value: unknown): void {
 }
 
 export const persist = {
+  compactProjects: ():boolean => read<boolean>("arl.compactProjects")===true,
+  setCompactProjects: (value:boolean) => write("arl.compactProjects",value),
   mobileFocus: ():boolean => read<boolean>("arl.mobileFocus")!==false,
   setMobileFocus: (value:boolean) => write("arl.mobileFocus",value),
   editingMode: ():EditingMode => read<EditingMode>("arl.editingMode")==="manual"?"manual":"auto",

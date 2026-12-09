@@ -73,7 +73,8 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     {ref&&bound&&selected&&selected.kind!=="mobile"&&<p className="secondary">Рендер выбранной ревизии на этом исполнителе пока не подключён. Для явного локального браузерного теста выберите «На телефоне».</p>}
     {contextual&&bound&&!selected&&<p className="secondary">Выберите устройство, чтобы продолжить. Обработка не запускается автоматически.</p>}
     {contextual&&<div className="export-secondary"><button className="v2-button" type="button" onClick={()=>navigate({name:"settings"})}>Настройки и диагностика</button></div>}
-    {!contextual&&<><ModuleSettingsPanel />
+    {!contextual&&<><h2 className="settings-group-heading">Дополнительные настройки</h2>
+    <details className="settings-disclosure"><summary>Модули и пресеты</summary><ModuleSettingsPanel /></details>
     <details className="settings-disclosure"><summary>Расширенные параметры монтажа и рендера</summary><PipelineSettingsPanel/></details>
     <details className="settings-disclosure"><summary>Локальные медиа</summary><LocalMediaShelf/></details>
     <button className="render-start" disabled>Запустить рендер</button>

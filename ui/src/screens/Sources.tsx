@@ -8,17 +8,19 @@ import { ProjectWizard } from "../components/ProjectWizard";
 import { UiIcon } from "../components/UiIcon";
 import { SIZES,useSize } from "../lib/size";
 import { navigate } from "../lib/route";
+import { persist } from "../lib/persist";
 
 export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   const q=useQuery({queryKey:["projects"],queryFn:api.projects,retry:false});
   const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
   const [size,setSize]=useSize();
   const [filtersOpen,setFiltersOpen]=useState(false);
-  const [compact,setCompact]=useState(false);
+  const [compact,setCompact]=useState(()=>persist.compactProjects());
   const [search,setSearch]=useState(""),[status,setStatus]=useState("all"),[sort,setSort]=useState("default"),[creating,setCreating]=useState(false);
   const items=q.data??[];
   const term=search.trim().toLocaleLowerCase("ru");
   let visible=items.filter(s=>(status==="all"||s.status===status)&&(!term||[s.display_name??"",s.stem].some(v=>v.toLocaleLowerCase("ru").includes(term))));
+  if(sort==="default")visible=[...visible].sort((a,b)=>Number(b.can_review)-Number(a.can_review));
   if(sort==="name")visible=[...visible].sort((a,b)=>(a.display_name??a.stem).localeCompare(b.display_name??b.stem,"ru"));
   if(sort==="clips")visible=[...visible].sort((a,b)=>b.clip_count-a.clip_count);
   const ready=items.filter(x=>x.status==="ready").length;
@@ -43,9 +45,9 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
           <option value="all">Все проекты</option>{(Object.entries({ready:"Есть ролики",unprocessed:"Не обработан",draft:"Черновик",failed:"Ошибка",empty:"Нет роликов",unknown:"Неясный статус"}) as [ProjectItem["status"],string][]).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select></label>
         <label>Сортировка<select className="v2-input" value={sort} onChange={e=>setSort(e.target.value)}>
-          <option value="default">По умолчанию</option><option value="name">По названию</option><option value="clips">По числу клипов</option></select></label>
+          <option value="default">С готовыми клипами первыми</option><option value="name">По названию</option><option value="clips">По числу клипов</option></select></label>
         <SizePicker value={size} onChange={setSize}/>
-        <button type="button" className="v2-button" aria-pressed={compact} onClick={()=>setCompact(v=>!v)}>{compact?"Карточки":"Компактный список"}</button>
+        <button type="button" className="v2-button" aria-pressed={compact} onClick={()=>{const next=!compact;setCompact(next);persist.setCompactProjects(next);}}>{compact?"Карточки":"Компактный список"}</button>
         </div>
       </div>
       {!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите видео в мастере создания проекта или попробуйте деморедактор.</p></section>}

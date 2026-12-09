@@ -1261,7 +1261,7 @@ def test_registered_batch_default_off(client):
     assert client.get("/api/registered-batch/artifact?artifact="+"a"*64+"&op_id=x").status_code==409
 
 
-@pytest.mark.parametrize("outcome",["uncertain","cancel_before_claim"])
+@pytest.mark.parametrize("outcome",["uncertain","cancel_before_claim","shutdown_active","shutdown_queued"])
 def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,outcome):
     import shutil
     import sys
@@ -1303,9 +1303,16 @@ def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,ou
     assert all(r["status"]=="idle" for r in client.get(path).json())
     launches=[]
     original=staged_executor.run_supervised_bound
+    import threading
+    import concurrent.futures
+    import time
+    stop=threading.Event()
+    marker=workspace/"child-started"
     def child(ledger,bound,**kw):
         launches.append(bound.request.job_id)
-        kw.update(fixture_argv=(sys.executable,"-c","raise SystemExit(7)"),timeout_sec=10)
+        code=("import pathlib,time;pathlib.Path('child-started').touch();time.sleep(30)"
+              if outcome=="shutdown_active" else "raise SystemExit(7)")
+        kw.update(fixture_argv=(sys.executable,"-c",code),timeout_sec=10)
         return original(ledger,bound,**kw)
     monkeypatch.setattr(staged_executor,"run_supervised_bound",child)
     # Reverse selection order: the returned clip aliases must remain stable.
@@ -1319,13 +1326,35 @@ def test_registered_batch_stops_remaining_members(client,tmp_root,monkeypatch,ou
     if outcome=="cancel_before_claim":
         cancel={**bodies[0],"action":"cancel","job_revision":rows[0]["job_revision"]}
         assert client.put(path,json=[cancel]).status_code==200
-    assert registered_batch.worker_once(tmp_root,config) is True
+    if outcome=="shutdown_active":
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(registered_batch.worker_loop,tmp_root,config,stop)
+            try:
+                end=time.monotonic()+7
+                while time.monotonic()<end and not marker.exists():
+                    time.sleep(0.025)
+                assert marker.exists()
+                assert client.get(path).json()[0]["status"]=="running"
+            finally:
+                stop.set()
+            future.result(timeout=12)
+    elif outcome=="shutdown_queued":
+        stop.set()
+        registered_batch.worker_loop(tmp_root,config,stop)
+    else:
+        assert registered_batch.worker_once(tmp_root,config) is True
     final=client.get(path).json()
-    assert [r["status"] for r in final]==(["cancelled","reconcile"] if outcome=="cancel_before_claim" else ["reconcile","reconcile"])
-    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    expected=(["cancelled","cancelled"] if outcome.startswith("shutdown_") else
+              ["cancelled","reconcile"] if outcome=="cancel_before_claim" else ["reconcile","reconcile"])
+    expected_launches=[] if outcome in ("cancel_before_claim","shutdown_queued") else [bodies[0]["op_id"]]
+    assert [r["status"] for r in final]==expected
+    assert launches==expected_launches
     assert registered_batch.worker_once(tmp_root,config) is True
     assert client.put(path,json=bodies).json()==final
-    assert launches==([] if outcome=="cancel_before_claim" else [bodies[0]["op_id"]])
+    assert launches==expected_launches
+    if outcome.startswith("shutdown_"):
+        assert not any(r["artifact_ready"] for r in final)
+        print("REV-02 PASS:",outcome,"no next child or accepted artifact")
     assert not any(r["artifact_ready"] for r in final)
     assert client.get(path+"/artifact?artifact="+"a"*64+"&op_id="+bodies[0]["op_id"]).status_code==409
 
