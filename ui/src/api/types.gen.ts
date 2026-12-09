@@ -1124,6 +1124,13 @@ export interface components {
             /** Variant Names */
             variant_names: string[];
         };
+        /** RegisteredClipIdentity */
+        RegisteredClipIdentity: {
+            /** Clip Alias */
+            clip_alias: string;
+            /** Clip Uid */
+            clip_uid: string;
+        };
         /** RegisteredEditorView */
         RegisteredEditorView: {
             /** Can Redo */
@@ -1132,6 +1139,8 @@ export interface components {
             can_undo: boolean;
             /** Clip Uid */
             clip_uid: string;
+            /** Clips */
+            clips: components["schemas"]["RegisteredClipIdentity"][];
             /** Enabled */
             enabled: boolean;
             /** History */
@@ -1141,12 +1150,22 @@ export interface components {
             plan: components["schemas"]["ClipPlanView"] | null;
             /** Plan Sha256 */
             plan_sha256: string;
+            /** Project Id */
+            project_id: string;
             redo: components["schemas"]["DemoEdit"] | null;
+            /** Redo Clip Uid */
+            redo_clip_uid: string | null;
+            /** Redo Label */
+            redo_label: string | null;
             /** Removable Windows */
             removable_windows: number[];
             /** Revision */
             revision: number;
             undo: components["schemas"]["DemoEdit"] | null;
+            /** Undo Clip Uid */
+            undo_clip_uid: string | null;
+            /** Undo Label */
+            undo_label: string | null;
             /** Word Indices */
             word_indices: number[];
             /** Words */
@@ -1805,7 +1824,9 @@ export interface operations {
     };
     registered_editor_view_api_registered_editor_get: {
         parameters: {
-            query?: never;
+            query?: {
+                clip_uid?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1819,6 +1840,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

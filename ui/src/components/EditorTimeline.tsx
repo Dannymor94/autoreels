@@ -61,7 +61,7 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
       <div className="timeline-labels"><div className="timeline-ruler-label" aria-hidden="true">Время</div>{tracks.map(t=><div key={t.kind}><button type="button" aria-label={"Открыть инструменты дорожки: "+t.name} onClick={()=>onTrack(t.kind)}>{t.name}</button></div>)}</div>
       <div className="timeline-scroll" ref={scroll} role="region" aria-label="Дорожки выходного времени" tabIndex={0}>
         <div className="timeline-clock" ref={clock} style={{width:zoom*100+"%"}} data-zoom={zoom}>
-          <div className="timeline-ruler" aria-hidden="true">{Array.from({length:5},(_,i)=><span key={i} style={{left:i*25+"%"}}>{(duration*i/4).toFixed(2)}</span>)}</div>
+          <div className="timeline-ruler" aria-hidden="true" onClick={e=>{if(!ready||duration<=0)return;const rect=e.currentTarget.getBoundingClientRect();if(rect.width>0)onSeek(Math.max(0,Math.min(duration,(e.clientX-rect.left)/rect.width*duration)));}}>{Array.from({length:5},(_,i)=><span key={i} style={{left:i*25+"%"}}>{(duration*i/4).toFixed(2)}</span>)}</div>
           {tracks.map(t=><div key={t.kind} className={"timeline-track timeline-"+t.kind} data-track={t.kind} aria-label={t.name}>
             {t.spans.map((s,i)=>{
               const style={left:pct(s.start,duration)+"%",width:(pct(s.end,duration)-pct(s.start,duration))+"%"};
@@ -76,6 +76,6 @@ export function EditorTimeline({plan,sentences,layers,position,selected,ready,on
         </div>
       </div>
     </div>
-    <p className="secondary timeline-note">Все дорожки — выходное время. Субтитры и слои по текущему плану; без вымышленной звуковой волны.</p>
+    <p className="secondary timeline-note">Нажмите на шкалу времени для перехода. Все дорожки — выходное время. Субтитры и слои по текущему плану; без вымышленной звуковой волны.</p>
   </section>;
 }

@@ -316,9 +316,9 @@ def registered_export_artifact(artifact: str, request: Request):
 
 
 @app.get("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
-def registered_editor_view():
+def registered_editor_view(clip_uid: str | None = Query(None, max_length=64)):
     s = _cfg.settings
-    return registered_editor.view(s.root, s.registered_editor)
+    return registered_editor.view(s.root, s.registered_editor, clip_uid)
 
 
 @app.put("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)

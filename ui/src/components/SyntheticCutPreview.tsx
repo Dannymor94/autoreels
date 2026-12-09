@@ -500,8 +500,8 @@ export function SyntheticCutPreview() {
       </div>
       <div className="editor-inspector">
         <div className="editor-tool-tabs" role="group" aria-label="Инструменты монтажа">
-          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","MP4-тест"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
-            onClick={()=>openTool(id)}>{label}</button>)}
+          {([["cut","Монтаж"],["frame","Кадр"],["sound","Звук"],["visual","Слои"],["transition","Переходы"],["history","История"],["export","Тестовый MP4"]] as [EditorTool,string][]).map(([id,label])=><button type="button" key={id} aria-pressed={tool===id} aria-controls={"editor-panel-"+id}
+            aria-label={id==="export"?"MP4-тест":undefined} onClick={()=>openTool(id)}>{label}</button>)}
           <button type="button" className="editor-sheet-toggle" aria-label={sheetOpen?"Свернуть инструменты":"Развернуть инструменты"} aria-expanded={sheetOpen} aria-controls="editor-sheet" onClick={()=>setSheetOpen(v=>!v)}>{sheetOpen?"Свернуть":"Открыть"}</button>
         </div>
         <div ref={sheetContent} id="editor-sheet" className="editor-tool-content" hidden={focusMode&&!sheetOpen}>

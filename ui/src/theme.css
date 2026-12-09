@@ -660,3 +660,18 @@ body:has(.editor-focus) { overflow:hidden; }
 .batch-draft-list label span{min-width:0;overflow-wrap:anywhere;}
 .batch-draft-list small{display:block;color:var(--fg2);}
 .batch-draft select{max-width:100%;}
+
+/* Local pilot UX: compact catalog, explicit preview fallback and dense phrase controls. */
+.project-list.project-list-compact{grid-template-columns:minmax(0,1fr);gap:6px;}
+.project-list-compact .source-row{grid-template-columns:auto minmax(0,1fr) auto auto;padding:6px 10px!important;align-items:center!important;gap:8px!important;}
+.project-list-compact .source-name>button{min-height:44px;}
+.project-list-compact .source-poster{grid-row:1;align-self:center;}
+.project-list-compact .source-count{grid-column:3;grid-row:1;}
+.project-list-compact .source-rename{grid-column:4;grid-row:1;}
+.project-poster-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--fg2);border:1px dashed var(--border);border-radius:4px;box-sizing:border-box;}
+.project-next-step{font-size:12px;}
+.editor-project-picker{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));}
+.editor-project-picker button{overflow-wrap:anywhere;min-height:44px;text-align:left;}
+.timeline-ruler{cursor:crosshair;}
+@media(min-width:901px){.editor-preview-stage .synthetic-preview{width:min(100%,300px,36vh);}.editor-shell:not(.editor-focus) .editor-command-bar{position:sticky;top:0;z-index:5;background:var(--bg2);padding:6px 0;}.editor-text-row:not(.removed-text){grid-template-columns:minmax(0,1fr) auto auto;}.editor-text-row .editor-spelling-open{grid-column:3;grid-row:1;min-height:44px;}.editor-text-row .editor-text-order,.editor-text-row .editor-spelling-form{grid-column:1 / -1;}}
+@media(max-width:700px){.project-list-compact .source-row{grid-template-columns:auto minmax(0,1fr) auto;}.project-list-compact .source-count{grid-column:2;grid-row:2;}.project-list-compact .source-rename{grid-column:3;grid-row:1 / span 2;}.project-list-compact .source-poster{grid-row:1 / span 2;}}
