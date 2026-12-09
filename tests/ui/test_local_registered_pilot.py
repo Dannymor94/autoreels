@@ -99,7 +99,8 @@ def _assert_active_shutdown(client, base, auth, rows, process, root):
              plan_sha256=row["plan_sha256"], clip_uid=row["clip_uid"], job_revision=None)
         for i, row in enumerate(rows)
     ]
-    reply = client.put(base + "/api/registered-batch", auth=auth, json=commands, timeout=15)
+    reply = client.put(base + "/api/registered-batch", auth=auth, json=commands,
+                       headers={"Origin": base}, timeout=15)
     assert reply.status_code == 200
     assert [row["status"] for row in reply.json()] == ["queued", "queued"]
     _await_file(root / "child-started")
