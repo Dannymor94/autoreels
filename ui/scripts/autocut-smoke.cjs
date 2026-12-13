@@ -66,12 +66,23 @@ async function main(){
       await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
       await page.waitForFunction(start=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.paused&&v.currentTime>start+0.15;},firstWindow.source_start);
       await preview.getByRole("button",{name:"Пауза",exact:true}).click();
-      if(edited.plan.windows.length>1){
-        const second=edited.plan.windows[1],position=second.plan_start+0.2;
-        await preview.getByRole("slider",{name:"Позиция плана"}).fill(String(position));
-        const source=second.source_start+0.2*(second.source_end-second.source_start)/(second.plan_end-second.plan_start);
-        await page.waitForFunction(target=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.seeking&&Math.abs(v.currentTime-target)<0.25;},source);
-      }
+      assert.ok(edited.plan.windows.length>1,"generated hook/body fixture required");
+      const second=edited.plan.windows[1];
+      const slider=preview.getByRole("slider",{name:"Позиция плана"});
+      // Browser range values must be aligned with the actual 0.01 s step.
+      const roundStep=t=>Math.round(t*100)/100;
+      const sourceAt=(w,t)=>w.source_start+(t-w.plan_start)*(w.source_end-w.source_start)/(w.plan_end-w.plan_start);
+      const seekAndCheck=async (w,t)=>{
+        const position=roundStep(t);
+        await slider.fill(String(position));
+        await page.waitForFunction(target=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.seeking&&Math.abs(v.currentTime-target)<0.25;},sourceAt(w,position));
+      };
+      await seekAndCheck(second,second.plan_start+0.2);
+      // Verify a natural hook->body jump, not only direct seeking.
+      await seekAndCheck(firstWindow,firstWindow.plan_end-0.35);
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
+      await page.waitForFunction(w=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.paused&&!v.seeking&&v.currentTime>=w.source_start&&v.currentTime<w.source_start+1;},second,{timeout:10000});
+      await preview.getByRole("button",{name:"Пауза",exact:true}).click();
       console.log("WORK-04A/B PASS: explicit exact proposal acceptance, replay, current revision source ranges and window preview");
       const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
       await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
@@ -94,6 +105,7 @@ async function main(){
       const stale=await page.evaluate(async hash=>{const r=await fetch("/api/registered-export/artifact?artifact="+hash,{headers:{Range:"bytes=0-31"}});return r.status;},"0".repeat(64));
       assert.equal(stale,409);
       console.log("WORK-03 PASS: actual Autocut plan edited in HTTPS UI, saved revision rendered as decoded MP4");
+      console.log("WORK-04C PASS: generated proposal approval -> saved edit -> source-window preview -> validated MP4");
     }finally{await context.close();}
   }finally{await browser.close();}
 }
