@@ -1,8 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {formatRoute,navigate,registerEditorLeaveGuard,type Route} from "../lib/route";
-import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView} from "../api/client";
+import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView,type AutocutProposal} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
 import {RegisteredBatch} from "./RegisteredBatch";
+import {RegisteredPlanPreview} from "./RegisteredPlanPreview";
 
 export type RegisteredAvailability="loading"|"enabled"|"disabled"|"error";
 type Command=DemoCommand|TimelineCommand;
@@ -17,6 +18,8 @@ const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 // queries. A clip switch is a read, not a new project or a new revision.
 export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredAvailability)=>void}){
   const [state,setState]=useState<RegisteredEditorView|null>(null);
+  const [proposal,setProposal]=useState<AutocutProposal|null>(null);
+  const [proposalError,setProposalError]=useState(false);
   const current=useRef<RegisteredEditorView|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
@@ -86,7 +89,26 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     if(guard.current||pending.current)return;
     const ticket=++generation.current;guard.current=true;setBusy(true);setFailure(null);
     if(!current.current?.enabled)onAvailability("loading");
-    try{await accept(await api.registeredEditor(uid),uid,ticket);}
+    try{
+      const next=await api.registeredEditor(uid);
+      if(!next.enabled){
+        try{
+          const offered=await api.autocutProposal();
+          if(ticket!==generation.current)return;
+          if(offered.accepted){
+            await accept(await api.registeredEditor(uid),uid,ticket);setProposal(null);
+          }else{
+            setProposal(offered);setProposalError(false);
+            onAvailability("enabled");
+          }
+        }catch(error){
+          if(!(error instanceof ApiResponseError)||error.status!==404)throw error;
+          await accept(next,uid,ticket);
+        }
+      }else{
+        await accept(next,uid,ticket);setProposal(null);
+      }
+    }
     catch{if(ticket===generation.current){setFailure("read");if(!current.current?.enabled)onAvailability("error");}}
     finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
   }
@@ -114,6 +136,25 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       }else setFailure("unknown");
     }finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
   }
+  async function approveProposal(){
+    if(!proposal||guard.current)return;
+    const ticket=++generation.current;guard.current=true;setBusy(true);setProposalError(false);
+    try{
+      const next=await api.acceptAutocutProposal({label:proposal.label,proposal_sha256:proposal.proposal_sha256});
+      if(next.plan?.recorded_source_id!=="full:"+proposal.source_sha256||
+          (next.revision===0&&next.plan_sha256!==proposal.plan_sha256))throw Error("proposal identity mismatch");
+      if(await accept(next,undefined,ticket))setProposal(null);
+    }catch{if(ticket===generation.current)setProposalError(true);}
+    finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
+  }
+  if(proposal&&!state?.enabled)return <section className="v2-panel" aria-label="Предложение Autocut">
+    <h2>Выберите предложенный клип</h2>
+    <p className="secondary">Сгенерированный тестовый исходник. Редактор и экспорт откроются только после утверждения.</p>
+    <h3>{proposal.title}</h3>
+    <p>{proposal.label} · {sec(proposal.duration_s)} · оценка {proposal.score}</p>
+    <button className="v2-primary" type="button" disabled={busy} onClick={()=>void approveProposal()}>Утвердить клип</button>
+    {(proposalError||failure)&&<p role="alert">Утверждение не подтверждено. Можно повторить тот же выбор. <button disabled={busy} onClick={()=>void load()}>Обновить</button></p>}
+  </section>;
   if(!state?.enabled||!state.plan){
     return failure?<section className="v2-panel" role="alert">Рабочий тестовый план недоступен. <button disabled={busy} onClick={()=>void load()}>Повторить</button></section>:null;
   }
@@ -168,7 +209,10 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
           outline:c.clip_uid===state.clip_uid?"2px solid currentColor":undefined}}>{name(c.clip_alias)}</button>)}
     </div>
     <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)} · {busy?"Обновление…":failure?"Требуется проверка":dirty?"Не сохранено":"Сохранено"}</p>
-    <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>
+    {state.project_id.startsWith("autocut-")&&valid?
+      <RegisteredPlanPreview key={state.revision+":"+state.plan_sha256+":"+state.clip_uid}
+        plan={plan} revision={state.revision} clipUid={state.clip_uid} locked={navigationLocked}/>:
+      <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>}
     {!valid&&<p role="alert">Несогласованная ревизия. Обновите план.</p>}
     <div className="synthetic-word-list">
       <button style={{minHeight:44}} disabled={editLocked||dirty||!state.can_undo} onClick={()=>timeline("undo")}>Отменить правку</button>

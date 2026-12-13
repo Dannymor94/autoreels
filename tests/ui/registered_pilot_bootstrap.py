@@ -52,7 +52,7 @@ def prepare_registered_pilot(root: Path, export: Path):
 
 
 def prepare_autocut_pilot(root: Path, export: Path):
-    """Explicit test-only generated source and preaccepted candidate, one slot."""
+    """Explicit test-only generated source and unaccepted prepared candidate."""
     import sqlite3
     import sys
     from contextlib import closing
@@ -70,12 +70,14 @@ def prepare_autocut_pilot(root: Path, export: Path):
             (_, _, _, _, incoming, intent, inventory, binding,
              snapshot, _, decode, _) = prepare_generated_autocut(
                 root, root.with_name(root.name+"-seed"), mp, target_id=registered_editor.TARGET)
-            # Trusted synthetic test caller selects one proposal, not automatic
-            # acceptance of a real owner's source.
+            # The generated fixture has one candidate. No editor import until approval.
+            if len(snapshot.candidates)!=1:
+                raise RuntimeError("single generated proposal required")
             selection=review_draft.prepare_selection(root,snapshot,(snapshot.candidates[0].label,))
+            plan_sha=autocut_editor_bridge.prepare_selection_plan(root,
+                binding=binding,inventory=inventory,selection=selection)
             with closing(sqlite3.connect(root/registered_editor.DB)) as conn:
-                revision=autocut_editor_bridge.accept_selection(root,editor_revisions.Store(conn),
-                    binding=binding,inventory=inventory,selection=selection)
+                editor_revisions.Store(conn)
             _stage_config(export,mp)
             shutil.copyfile(root/"config/r0.yaml",export/"config/r0.yaml")
             (export/"incoming").mkdir()
@@ -86,9 +88,11 @@ def prepare_autocut_pilot(root: Path, export: Path):
     finally:
         sys.path.remove(str(repo))
     config=registered_editor.RegisteredEditorConfig(binding=binding,
-        initial_plan_sha256=revision.plan_sha256,export_workspace=export,profile="autocut-v1")
-    if registered_editor.provision(root,config)!=revision:
-        raise RuntimeError("Autocut editor identity mismatch")
+        initial_plan_sha256=plan_sha,export_workspace=export,profile="autocut-v1",
+        proposal_label=selection.labels[0],
+        proposal_sha256=autocut_editor_bridge.proposal_identity(selection,plan_sha))
+    if not registered_editor.awaiting_acceptance(root,config):
+        raise RuntimeError("Autocut proposal already accepted")
     registered_runtime.snapshot(export)
     registered_render.provision(root,config)
     return config

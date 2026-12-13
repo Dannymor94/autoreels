@@ -11,9 +11,24 @@ async function main(){
       const page=await context.newPage();
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
-      await editor.getByText("Autocut · утверждённый синтетический клип",{exact:true}).waitFor();
       const get=path=>page.evaluate(async p=>{const r=await fetch(p);if(!r.ok)throw Error(String(r.status));return r.json();},path);
+      const offer=page.getByRole("region",{name:"Предложение Autocut"});
+      await offer.getByRole("button",{name:"Утвердить клип"}).waitFor();
+      const proposal=await get("/api/autocut-proposal");
+      assert.equal(proposal.accepted,false);
+      assert.equal((await get("/api/registered-editor")).enabled,false);
+      assert.equal((await get("/api/registered-export")).status,"disabled");
+      const reject=await page.evaluate(async p=>{
+        const r=await fetch("/api/autocut-proposal",{method:"PUT",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({label:p.label,proposal_sha256:"0".repeat(64)})});return r.status;
+      },proposal);
+      assert.equal(reject,409);
+      assert.equal((await get("/api/autocut-proposal")).accepted,false);
+      await offer.getByRole("button",{name:"Утвердить клип"}).click();
+      await editor.getByText("Autocut · утверждённый синтетический клип",{exact:true}).waitFor();
       const initial=await get("/api/registered-editor");
+      assert.equal((await get("/api/autocut-proposal")).accepted,true);
+      assert.equal(initial.plan_sha256,proposal.plan_sha256);
       assert.match(initial.project_id,/^autocut-[a-f0-9]{56}$/);
       assert.equal(initial.revision,0);
       assert.equal(initial.clips.length,1);
@@ -29,8 +44,35 @@ async function main(){
       assert.equal(edited.revision,1);
       assert.notEqual(edited.plan_sha256,initial.plan_sha256);
       assert.deepEqual(edited.clips,initial.clips);
+      const replay=await page.evaluate(async p=>{
+        const r=await fetch("/api/autocut-proposal",{method:"PUT",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({label:p.label,proposal_sha256:p.proposal_sha256})});if(!r.ok)throw Error(String(r.status));return r.json();
+      },proposal);
+      assert.equal(replay.revision,1);assert.equal(replay.plan_sha256,edited.plan_sha256);
+      const sourceUrl=s=>"/api/registered-editor/source?"+new URLSearchParams({revision:s.revision,plan_sha256:s.plan_sha256,clip_uid:s.clip_uid});
+      const range=await page.evaluate(async urls=>{
+        const old=await fetch(urls[0],{headers:{Range:"bytes=0-31"}});
+        const current=await fetch(urls[1],{headers:{Range:"bytes=0-31"}});
+        return {old:old.status,current:current.status,bytes:(await current.arrayBuffer()).byteLength};
+      },[sourceUrl(initial),sourceUrl(edited)]);
+      assert.deepEqual(range,{old:409,current:206,bytes:32});
       await page.reload();
       await editor.getByText(/^Ревизия: 1 ·/).waitFor();
+      const preview=editor.getByRole("region",{name:"Предпросмотр сохранённого монтажа"});
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).waitFor();
+      await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&v.readyState>=1&&v.videoWidth>0;});
+      const firstWindow=edited.plan.windows[0];
+      await page.waitForFunction(start=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.seeking&&Math.abs(v.currentTime-start)<0.2;},firstWindow.source_start);
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
+      await page.waitForFunction(start=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.paused&&v.currentTime>start+0.15;},firstWindow.source_start);
+      await preview.getByRole("button",{name:"Пауза",exact:true}).click();
+      if(edited.plan.windows.length>1){
+        const second=edited.plan.windows[1],position=second.plan_start+0.2;
+        await preview.getByRole("slider",{name:"Позиция плана"}).fill(String(position));
+        const source=second.source_start+0.2*(second.source_end-second.source_start)/(second.plan_end-second.plan_start);
+        await page.waitForFunction(target=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.seeking&&Math.abs(v.currentTime-target)<0.25;},source);
+      }
+      console.log("WORK-04A/B PASS: explicit exact proposal acceptance, replay, current revision source ranges and window preview");
       const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
       await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
       await page.waitForFunction(async ()=>{

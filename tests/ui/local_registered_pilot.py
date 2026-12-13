@@ -96,5 +96,5 @@ def main(*, autocut=False):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description="Generated synthetic acceptance pilot only")
-    parser.add_argument("--autocut",action="store_true",help="Preaccepted generated Autocut plan, one export slot")
+    parser.add_argument("--autocut",action="store_true",help="Generated Autocut proposal with explicit browser acceptance, one export slot")
     main(autocut=parser.parse_args().autocut)

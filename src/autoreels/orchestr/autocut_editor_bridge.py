@@ -6,6 +6,8 @@ An interrupted apply leaves its files for inspection; never overwrite/retry.
 This does not enable the fixed short registered HTTP renderer.
 """
 import hashlib
+import json
+from dataclasses import asdict
 import os
 from pathlib import Path
 
@@ -25,10 +27,9 @@ def project_identity(binding, plan_sha):
     return "autocut-" + identity[:56]
 
 
-def accept_selection(root: Path, store: editor_revisions.Store, *,
-                     binding: ingest.SourceBinding, inventory,
-                     selection: review_draft.DraftSelection) -> editor_revisions.Revision:
-    """Apply exactly one explicitly selected candidate, then import exact bytes."""
+def prepare_selection_plan(root: Path, *, binding: ingest.SourceBinding, inventory,
+                           selection: review_draft.DraftSelection) -> str:
+    """Prepare exact candidate bytes offline; do not create an editor revision."""
     if not root.is_absolute() or not root.is_dir() or root != root.resolve():
         raise ValueError("canonical isolated workspace required")
     binding = ingest.SourceBinding.model_validate_json(binding.model_dump_json())
@@ -87,11 +88,20 @@ def accept_selection(root: Path, store: editor_revisions.Store, *,
         if not 0 < projected.planned_duration_s <= MAX_CLIP_SECONDS:
             raise ValueError("accepted synthetic clip exceeds admission bounds")
         plan_sha = hashlib.sha256(raw).hexdigest()
-        # Stable identity from the admitted source and exact accepted plan,
-        # not a browser-supplied path, display name or fixture project label.
-        project_id = project_identity(binding, plan_sha)
-    # Existing admission takes its own lock, revalidates the source receipt
-    # and accepted digest, and owns the only editor revision history.
-    return accepted_editor.import_registered_plan(root, store, project_id=project_id,
-        source_binding=binding, inventory=inventory, workspace_target_id=intent.target_id,
+        return plan_sha
+
+
+def proposal_identity(selection, plan_sha):
+    raw = json.dumps({"selection": asdict(selection), "plan_sha256": plan_sha},
+                     sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def accept_selection(root: Path, store: editor_revisions.Store, *,
+                     binding: ingest.SourceBinding, inventory,
+                     selection: review_draft.DraftSelection) -> editor_revisions.Revision:
+    """Trusted offline acceptance used by the existing non-HTTP integration."""
+    plan_sha = prepare_selection_plan(root, binding=binding, inventory=inventory, selection=selection)
+    return accepted_editor.import_registered_plan(root, store, project_id=project_identity(binding, plan_sha),
+        source_binding=binding, inventory=inventory, workspace_target_id=binding.intent.target_id,
         accepted_plan_sha256=plan_sha)

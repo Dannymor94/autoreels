@@ -170,7 +170,7 @@ def _view(w,ledger,receipt_path,plan,output,config):
 
 
 def view(root,config):
-    if config is None or config.export_workspace is None or config.batch_mode:
+    if config is None or config.export_workspace is None or config.batch_mode or registered_editor.awaiting_acceptance(root,config):
         return ExportView(enabled=False,status="disabled",op_id=None,editor_revision=None,
             plan_sha256=None,clip_uid=None,job_revision=None,artifact_sha256=None,artifact_ready=False)
     try:
@@ -220,7 +220,7 @@ def _validate_artifact(output,expected_duration,ffmpeg,ffprobe,*,max_duration=10
 
 
 def command(root,config,body):
-    if config is None or config.export_workspace is None or config.batch_mode:
+    if config is None or config.export_workspace is None or config.batch_mode or registered_editor.awaiting_acceptance(root,config):
         raise HTTPException(409,"registered export disabled")
     try:
         _validate(body)

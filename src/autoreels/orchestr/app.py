@@ -9,7 +9,7 @@ from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
-from . import registered_editor, registered_render, registered_batch, registered_history
+from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -313,6 +313,24 @@ def registered_export_command(body: registered_render.ExportCommand):
 def registered_export_artifact(artifact: str, request: Request):
     s = _cfg.settings
     return registered_render.artifact(s.root,s.registered_editor,artifact,request)
+
+
+@app.get("/api/autocut-proposal", response_model=autocut_proposal.AutocutProposal)
+def autocut_proposal_view():
+    s = _cfg.settings
+    return autocut_proposal.view(s.root,s.registered_editor)
+
+
+@app.put("/api/autocut-proposal", response_model=registered_editor.RegisteredEditorView)
+def autocut_proposal_accept(body: autocut_proposal.AutocutSelection):
+    s = _cfg.settings
+    return autocut_proposal.accept(s.root,s.registered_editor,body)
+
+
+@app.get("/api/registered-editor/source")
+def registered_source_preview(revision: int, plan_sha256: str, clip_uid: str, request: Request):
+    s = _cfg.settings
+    return autocut_proposal.source(s.root,s.registered_editor,revision,plan_sha256,clip_uid,request)
 
 
 @app.get("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)

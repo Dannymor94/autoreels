@@ -27,6 +27,8 @@ class RegisteredEditorConfig(BaseModel):
     export_workspace: Path | None = None
     batch_mode: bool = False
     profile: Literal["fixture-v1", "autocut-v1"] = "fixture-v1"
+    proposal_label: str | None = None
+    proposal_sha256: revisions.Digest | None = None
 
 
 class RegisteredClipIdentity(BaseModel):
@@ -78,7 +80,8 @@ def _path(root, config):
             or config.binding.adapter_version!="fixture-v1"):
         raise ValueError("invalid registered editor configuration")
     if config.profile == "autocut-v1" and (config.batch_mode or config.binding.intent.mode != "auto"
-            or config.binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES):
+            or config.binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES
+            or not config.proposal_label or config.proposal_sha256 is None):
         raise ValueError("invalid bounded Autocut configuration")
     path=root/DB
     for p in (path,*(path.with_name(path.name+s) for s in ("-journal","-wal","-shm"))):
@@ -94,7 +97,7 @@ def _valid_clips(rev,config):
 
 
 def provision(root: Path, config: RegisteredEditorConfig):
-    """Trusted offline bootstrap, never called by requests."""
+    """Import exact prepared bytes; trusted bootstrap or explicit private proposal acceptance."""
     with closing(sqlite3.connect(_path(root,config),timeout=5)) as conn:
         store=revisions.Store(conn)
         rev=accepted_editor.import_registered_plan(root,store,project_id=project_id(config),
@@ -172,7 +175,23 @@ def _snapshot(store, selected_uid=None, *, project=PROJECT):
             undo_label=label(undo_op) if undo_op else None,redo_label=label(redo_op) if redo_op else None)
 
 
+def awaiting_acceptance(root,config):
+    if config is None or config.profile!="autocut-v1":
+        return False
+    path=_path(root,config)
+    if not path.is_file():
+        raise ValueError("Autocut proposal store unavailable")
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=5)) as conn:
+        return not revisions.Store(conn,initialize=False).has_project(project_id(config))
+
+
 def view(root,config,selected_uid=None):
+    if config is not None and config.profile=="autocut-v1":
+        try:
+            if awaiting_acceptance(root,config):
+                config=None
+        except (OSError,ValueError,sqlite3.Error,revisions.Conflict,KeyError):
+            raise HTTPException(503,"Autocut proposal unavailable") from None
     if config is None:
         return RegisteredEditorView(enabled=False,revision=0,plan_sha256="",clip_uid="",
             words=[],history=[],undo=None,redo=None,plan=None,word_indices=[],removable_windows=[],
