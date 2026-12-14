@@ -261,3 +261,54 @@ def test_local_intake_boundary_and_persistence(private, monkeypatch, tmp_path):
             f.write(b"BAD!")
         assert client.get(endpoint,auth=AUTH).status_code==503
         assert client.get(preview,auth=AUTH).status_code==503
+
+
+def test_local_intake_stream_interruption_and_owned_writer(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from fastapi import HTTPException, Request
+    from autoreels.orchestr import local_intake
+    root=tmp_path.resolve()
+    folder=root/".local-intake-v1"
+
+    async def exercise(events, expected):
+        events=iter(events)
+        async def receive():
+            return next(events)
+        req=Request({"type":"http","method":"PUT","headers":[(b"content-length",b"8")]},receive)
+        with pytest.raises(HTTPException) as failure:
+            await local_intake.admit(root,True,"generated.mp4",str(uuid4()),req)
+        assert failure.value.status_code==expected
+        assert not (folder/"accepted").exists()
+        assert not (folder/"incoming").exists()
+
+    asyncio.run(exercise([{"type":"http.request","body":b"abc","more_body":True},
+                          {"type":"http.disconnect"}],400))
+    asyncio.run(exercise([{"type":"http.request","body":b"abc","more_body":False}],422))
+    asyncio.run(exercise([{"type":"http.request","body":b"123456789","more_body":False}],413))
+    with monkeypatch.context() as m:
+        m.setattr(local_intake.shutil,"disk_usage",lambda _:SimpleNamespace(free=0))
+        asyncio.run(exercise([],507))
+
+    async def cancelled_writer():
+        started,release=threading.Event(),threading.Event()
+        def write():
+            started.set()
+            assert release.wait(5)
+            return 3
+        task=asyncio.create_task(local_intake._owned_call(write))
+        try:
+            for _ in range(100):
+                if started.is_set():
+                    break
+                await asyncio.sleep(.01)
+            assert started.is_set()
+            task.cancel()
+            await asyncio.sleep(.05)
+            assert not task.done(),"cancelled request must still own its active writer"
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(cancelled_writer())

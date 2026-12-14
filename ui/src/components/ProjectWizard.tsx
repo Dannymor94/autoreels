@@ -25,6 +25,7 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
     const c=new AbortController();controller.current=c;setBusy(true);
     try{
       const result=await api.admitLocalFile(file,crypto.randomUUID(),c.signal);
+      if(!result.enabled||!result.source_id||result.filename!==file.name||result.size_bytes!==file.size||!result.source_sha256||!result.preview_sha256)throw Error("import receipt mismatch");
       if(!c.signal.aborted){
         qc.setQueryData(localIntakeKey,result);setFile(null);setSource(null);
       }

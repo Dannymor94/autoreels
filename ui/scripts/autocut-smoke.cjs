@@ -17,7 +17,19 @@ async function main(){
       try{
         const input=path.join(tmp,"generated.mp4");
         execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=160x96:r=24","-t","2","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",input]);
-        const bytes=fs.readFileSync(input),sha=crypto.createHash("sha256").update(bytes).digest("hex");
+        // Valid MP4 with a standard trailing free atom: generate a sparse
+        // source comparable to the reported 1271.73 MiB input, but transfer
+        // and hash ALL bytes across actual localhost HTTPS. No whole-file buffer.
+        const size=1280*1024**2,fd=fs.openSync(input,"r+");
+        try{
+          const at=fs.fstatSync(fd).size,header=Buffer.alloc(8);
+          header.writeUInt32BE(size-at,0);header.write("free",4,"ascii");
+          fs.writeSync(fd,header,0,8,at);fs.ftruncateSync(fd,size);
+        }finally{fs.closeSync(fd);}
+        const hash=crypto.createHash("sha256");
+        for await(const chunk of fs.createReadStream(input))hash.update(chunk);
+        const sha=hash.digest("hex");
+        assert.equal(fs.statSync(input).size,size);
         const response=await page.goto(base+"/#/add");
         assert.ok(response.headers()["content-security-policy"].includes("media-src 'self' blob:;"));
         const picker=page.getByRole("region",{name:"Добавление видео"});
@@ -26,15 +38,15 @@ async function main(){
         await picker.getByText(/^Предпросмотр доступен: 160×96/).waitFor();
         await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
         const card=page.getByRole("region",{name:"Добавленное видео"});
-        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor({timeout:90000});
+        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor({timeout:180000});
         const receipt=await page.evaluate(async()=>{const r=await fetch("/api/local-intake");return r.json();});
-        assert.equal(receipt.source_sha256,sha);assert.equal(receipt.size_bytes,bytes.length);
+        assert.equal(receipt.source_sha256,sha);assert.equal(receipt.size_bytes,size);
         assert.equal(receipt.width,160);assert.match(receipt.preview_sha256,/^[a-f0-9]{64}$/);
         await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Совместимый предпросмотр']");return v&&v.readyState>=1&&v.videoWidth>0;});
         await page.reload();await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
         await picker.getByRole("button",{name:"Закрыть",exact:true}).click();
         await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
-        console.log("UX-A2 PASS: actual HTTPS blob selection, streamed generated import, FFmpeg probe/preview, persisted receipt and library");
+        console.log("UX-A2 PASS: actual HTTPS 1280 MiB blob selection, streamed generated import and full SHA-256, FFmpeg probe/preview, persisted receipt and library");
       }finally{fs.rmSync(tmp,{recursive:true,force:true});}
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});

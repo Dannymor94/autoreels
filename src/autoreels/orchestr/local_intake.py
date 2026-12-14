@@ -21,6 +21,7 @@ import subprocess
 import time
 from uuid import UUID, uuid4
 
+from anyio import CancelScope
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
@@ -324,6 +325,32 @@ def _finish(root, stage, name, request_id, count, digest, probe, ffmpeg):
     return _view(rec)
 
 
+async def _owned_call(func, *args):
+    """The stage lock outlives even cancelled awaiters of disk/tool work.
+
+    Shield level cancellation and wait for an owned thread if the asyncio
+    request task is explicitly cancelled. Never clean staging under a live
+    writer or ffmpeg process. A completed publication is kept for GET recovery.
+    """
+    task = asyncio.create_task(run_in_threadpool(func, *args))
+    cancelled = False
+    with CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception:
+                break
+        if cancelled:
+            try:
+                task.result()
+            except (Exception, asyncio.CancelledError):
+                pass
+            raise asyncio.CancelledError
+        return task.result()
+
+
 async def admit(root, enabled, name, request_id, request: Request):
     if not enabled:
         raise _error(404, "local intake disabled")
@@ -364,15 +391,15 @@ async def admit(root, enabled, name, request_id, request: Request):
                             raise _error(413, "file length exceeded")
                         if chunk:
                             _space(folder, length-count)
-                            if await run_in_threadpool(f.write, chunk) != len(chunk):
+                            if await _owned_call(f.write, chunk) != len(chunk):
                                 raise _error(503, "incomplete local disk write")
                             digest.update(chunk)
                             count += len(chunk)
                     if count != length:
                         raise _error(422, "incomplete local file")
-                    await run_in_threadpool(f.flush)
-                    await run_in_threadpool(os.fsync, f.fileno())
-                return await run_in_threadpool(_finish, root, stage, name, request_id,
+                    await _owned_call(f.flush)
+                    await _owned_call(os.fsync, f.fileno())
+                return await _owned_call(_finish, root, stage, name, request_id,
                                                count, digest.hexdigest(), probe, ffmpeg)
             finally:
                 _clear_stage(root, stage)
