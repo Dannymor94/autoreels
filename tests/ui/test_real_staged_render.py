@@ -1022,7 +1022,7 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
         import asyncio
         from uuid import uuid4
         from fastapi import HTTPException, Request
-        from autoreels.orchestrator import local_intake
+        from autoreels.orchestr import local_intake
         size = generated.stat().st_size
         with generated.open("rb") as handle:
             async def receive():
@@ -1211,7 +1211,7 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     assert sha(export / "reviews/v.review.json") == edited.plan_sha256
     # Recheck the accepted original after rendering: the source of the
     # fixture was the actual immutable intake, not an unrelated demo.
-    from autoreels.orchestrator import local_intake
+    from autoreels.orchestr import local_intake
     view = local_intake.view(root, True)
     receipt, admitted = local_intake.verified_source(root, True,
         source_id=view.source_id, source_sha256=source_sha)
