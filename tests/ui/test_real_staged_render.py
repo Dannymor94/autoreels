@@ -1255,7 +1255,7 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
 
 
-@pytest.mark.parametrize("supervised", [False, True])
+@pytest.mark.parametrize("supervised", [False, True, "editor"])
 def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
     """Actual imported MP4 and audio extraction; only ASR inference is a spy.
 
@@ -1286,10 +1286,29 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
                   encoding="utf-8")
     monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
     source = tmp_path / "generated.mp4"
-    run("-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3",
-        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
-        "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac",
-        "-t", "3", source)
+    editor_case = supervised == "editor"
+    duration = 3
+    if editor_case:
+        # Long deterministic synthetic text, never an actual recording or
+        # fabricated production transcript. Use existing montage fixture
+        # word timestamps, with fixture-only selection parameters.
+        from tests.test_montage import _source
+        seed = tmp_path / "seed"
+        seed.mkdir()
+        _source(seed)
+        seed_tx, = (seed / "cache").glob("*.transcript.json")
+        words = json.loads(seed_tx.read_text())["words"]
+        duration = int(max(w["t1"] for w in words)) + 3
+        cfg = yaml.safe_load(r0.read_text())
+        cfg["autocut"].update(min_sec=12, target_sec=30, max_sec=45,
+                              start_pause_min=0.0, clips=3, clips_every_min=0,
+                              seed_punch=3, fill_seed_punch=2)
+        r0.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    run("-v", "error", "-nostdin", "-f", "lavfi", "-i", f"testsrc2=s=320x240:r=24:d={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
+        "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-b:v", "300k",
+        "-maxrate", "400k", "-bufsize", "800k", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        "-t", str(duration), source)
     raw = source.read_bytes()
     async def receive():
         return {"type": "http.request", "body": raw, "more_body": False}
@@ -1345,6 +1364,15 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
             "        subprocess.run(['ffmpeg','-v','error','-xerror','-i',audio,'-map','0:a:0','-f','null','-'],check=True)\n"
             "        return [N(words=[N(word='Тест.',start=0.1,end=0.8),N(word='Проверка.',start=1.0,end=1.8)])],N(language='ru')\n",
             encoding="utf-8")
+        if editor_case:
+            # Inject the existing word fixture into the test-only child.
+            # Actual speech map, thought map, Autocut and apply remain real.
+            (stubs / "words.json").write_text(json.dumps(words), encoding="utf-8")
+            stub = stubs / "faster_whisper.py"
+            stub.write_text(stub.read_text().replace(
+                "return [N(words=[N(word='Тест.',start=0.1,end=0.8),N(word='Проверка.',start=1.0,end=1.8)])],N(language='ru')",
+                "import json; return [N(words=[N(word=w['word'],start=w['t0'],end=w['t1']) for w in json.loads(Path(__file__).with_name('words.json').read_text())])],N(language='ru')"),
+                encoding="utf-8")
         old_path = os.environ.get("PYTHONPATH", "")
         monkeypatch.setenv("PYTHONPATH", str(stubs) + (os.pathsep + old_path if old_path else ""))
         control = tmp_path / "control"
@@ -1361,10 +1389,85 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
         with closing(sqlite3.connect(db_path)) as db:
             ledger = execution.Ledger(db, initialize=False)
             job = local_pipeline.worker_once(ledger, bound)
-            assert job.status == "empty", job
-            assert job.fence == 1 and job.artifact_sha256 is None
+            assert job.status == ("success" if editor_case else "empty"), job
+            assert job.fence == 1
+            assert (job.artifact_sha256 is not None) == editor_case
             assert local_pipeline.worker_once(ledger, bound) == job
             assert local_pipeline.submit(ledger, bound) == job
+            if editor_case:
+                from autoreels.orchestr import (local_pipeline_editor, editor_revisions,
+                    render_targets, accepted_editor, registered_history, pipeline_gateway)
+                from autoreels.core.models import Transcript
+                snapshot = local_pipeline.result(ledger, bound)
+                assert snapshot.candidates
+                editor = tmp_path / "editor"
+                editor.mkdir()
+                export = tmp_path / "export"
+                export.mkdir()
+                _stage_config(export, monkeypatch)
+                target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+                    platform="synthetic", availability="ready", authorized=True,
+                    adapter_version="fixture-v1", capabilities=["render"])
+                inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+                    targets=[target], execution_enabled=True)
+                def decode(path):
+                    run("-v", "error", "-xerror", "-nostdin", "-i", path,
+                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+                label = snapshot.candidates[0].label
+                with closing(sqlite3.connect(control / "editor.sqlite")) as edb:
+                    store = editor_revisions.Store(edb)
+                    kwargs = dict(label=label, inventory=inventory, verify=decode)
+                    with pytest.raises(execution.Conflict):
+                        local_pipeline_editor.accept(ledger, bound, store, editor,
+                            artifact_sha256="0"*64, **kwargs)
+                    assert not any(editor.iterdir())
+                    initial, binding, plan_sha = local_pipeline_editor.accept(
+                        ledger, bound, store, editor, artifact_sha256=job.artifact_sha256, **kwargs)
+                    assert initial.number == 0 and initial.plan_sha256 == plan_sha
+                    assert initial.manifest().source_sha256 == imported.source_sha256
+                    assert local_pipeline.result(ledger, bound) == snapshot
+                    uid = initial.clip_uids[0][1]
+                    projected = accepted_editor.project_current(store, project_id=initial.project_id,
+                        clip_uid=uid, expected_revision=0, expected_plan_sha256=plan_sha)
+                    reel = initial.manifest().reels[0]
+                    index = next(i for i in projected.word_indices if len(reel.subtitles[i].word)<100
+                                 and not any(c.isspace() for c in reel.subtitles[i].word))
+                    original = reel.subtitles[index].word
+                    correction = editor_revisions.Correction(project_id=initial.project_id,
+                        op_id="c1-edit", clip_uid=uid, base_revision=0, base_plan_sha256=plan_sha,
+                        word_index=index, expected_text=original, replacement=original+"!")
+                    registered_history.apply(store, correction, max_revision=100)
+                    edited = store.current(initial.project_id)
+                    assert edited.number == 1 and edited.plan_sha256 != plan_sha
+                    replay, _, _ = local_pipeline_editor.accept(ledger, bound, store, editor,
+                        artifact_sha256=job.artifact_sha256, **kwargs)
+                    assert replay == edited
+                    # Existing exact revision export, same full source, same Ledger.
+                    (export / "incoming").mkdir()
+                    shutil.copyfile(source, export / "incoming" / binding.source_name)
+                    assert pipeline_gateway.register_fixture_source(export, intent=binding.intent,
+                        inventory=inventory, workspace_target_id="ci-desktop", verify=decode) == binding
+                    frozen = accepted_editor.prepare_registered_export(editor, export, store,
+                        project_id=initial.project_id, source_binding=binding, inventory=inventory,
+                        workspace_target_id="ci-desktop", initial_plan_sha256=plan_sha,
+                        expected_revision=1, expected_plan_sha256=edited.plan_sha256,
+                        clip_uid=uid, job_id="c1-export", gate="ui-c1")
+                    assert frozen.bound.request.plan_sha256 == edited.plan_sha256
+                ledger.submit(frozen.bound.request)
+                def validate(output):
+                    decode(output)
+                    assert output.stat().st_size <= 64 * 1024**2
+                rendered = staged_executor.run_supervised_bound(ledger, frozen.bound,
+                    worker_id="ci-worker", clock_ms=lambda: time.monotonic_ns() // 1_000_000,
+                    fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
+                                  str(export), imported.source_id, "r01", "ui-c1"),
+                    verify=validate, timeout_sec=60)
+                output = export / "reels-out" / imported.source_id / "_gate/ui-c1/r01.mp4"
+                assert rendered.status == "success" and rendered.artifact_sha256 == sha(output)
+                assert local_pipeline.result(ledger, bound) == snapshot
+                assert not (work / "reviews" / (imported.source_id + ".review.json")).exists()
+                print("UX-C1 PASS: full queued pipeline (ASR spy) -> explicit proposal -> editor revision -> decoded MP4")
+                return
             with pytest.raises(execution.Conflict):
                 local_pipeline.result(ledger, bound)
         path = work / "manifests" / (imported.source_id + ".json")
