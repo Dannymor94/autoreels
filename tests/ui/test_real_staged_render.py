@@ -987,7 +987,7 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"):
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False):
     """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
@@ -1006,14 +1006,53 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
     duration = math.ceil(max(w["t1"] for w in tx["words"])) + 2
     assert 60 < duration < 600
     incoming = root / "incoming/v.mp4"
+    generated = root / "generated.mp4" if admit_first else incoming
     run("-v", "error", "-nostdin",
         "-f", "lavfi", "-i", f"testsrc2=size=320x240:rate=30:duration={duration}",
         "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
         "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
         "-b:v", "300k", "-maxrate", "400k", "-bufsize", "800k",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-t", duration,
-        incoming)
-    source_sha = sha(incoming)
+        generated)
+    source_sha = sha(generated)
+    if admit_first:
+        # This is the actual intake implementation, not a forged receipt.
+        # Only the trusted generated-source test harness can use fixture-v1
+        # below. No general local/real-media execution authorization is added.
+        import asyncio
+        from uuid import uuid4
+        from fastapi import HTTPException, Request
+        from autoreels.orchestrator import local_intake
+        size = generated.stat().st_size
+        with generated.open("rb") as handle:
+            async def receive():
+                block = handle.read(1024 * 1024)
+                return {"type": "http.request", "body": block, "more_body": bool(block)}
+            request = Request({"type": "http", "method": "PUT",
+                "headers": [(b"content-length", str(size).encode("ascii"))]}, receive)
+            view = asyncio.run(local_intake.admit(root, True, "generated.mp4",
+                                                 str(uuid4()), request))
+        assert view.source_id and view.source_sha256 == source_sha and view.size_bytes == size
+        assert local_intake.view(root, True) == view
+        for enabled, sid, digest, status in (
+                (False, view.source_id, source_sha, 404),
+                (True, "wrong-id", source_sha, 409),
+                (True, view.source_id, "0"*64, 409)):
+            with pytest.raises(HTTPException) as exc:
+                local_intake.verified_source(root, enabled, source_id=sid, source_sha256=digest)
+            assert exc.value.status_code == status
+        receipt, admitted = local_intake.verified_source(root, True,
+            source_id=view.source_id, source_sha256=source_sha)
+        assert receipt.binding.intent.source_size == size
+        assert receipt.binding.adapter_version == "local-intake-v1"
+        assert sha(admitted) == source_sha
+        # The existing narrow synthetic Autocut fixture expects stem v.
+        # Map only this generated fixture to that alias, not arbitrary imports.
+        with admitted.open("rb") as src, incoming.open("xb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        assert incoming.stat().st_size == size and sha(incoming) == source_sha
+        assert local_intake.verified_source(root, True,
+            source_id=view.source_id, source_sha256=source_sha) == (receipt, admitted)
     target = render_targets.RenderTarget(target_id=target_id, kind="desktop",
         platform="synthetic", availability="ready", authorized=True,
         adapter_version="fixture-v1", capabilities=["render"])
@@ -1066,7 +1105,7 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     root = tmp_path / "executor"
     root.mkdir()
     (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
-     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch)
+     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch, admit_first=True)
     choice = snapshot.candidates[0]
     selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
     plan = root / "reviews/v.review.json"
@@ -1170,5 +1209,14 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     assert sha(plan) == plan_sha and sha(base_path) == snapshot.base_sha256
     assert not (root / "inputs-archive").exists() and not (export / "inputs-archive").exists()
     assert sha(export / "reviews/v.review.json") == edited.plan_sha256
+    # Recheck the accepted original after rendering: the source of the
+    # fixture was the actual immutable intake, not an unrelated demo.
+    from autoreels.orchestrator import local_intake
+    view = local_intake.view(root, True)
+    receipt, admitted = local_intake.verified_source(root, True,
+        source_id=view.source_id, source_sha256=source_sha)
+    assert receipt.binding.intent.source_sha256 == source_sha
+    assert sha(admitted) == sha(root / "generated.mp4") == source_sha
+    print("UX-B1 PASS: actual local intake -> verified source -> existing generated Autocut -> edit -> decoded MP4")
     print("WORK-02 PASS: real Autocut selection -> source-bound editor -> edit -> exact frozen revision -> decoded MP4")
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
