@@ -125,6 +125,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/local-intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Intake View */
+        get: operations["local_intake_view_api_local_intake_get"];
+        /** Local Intake Admit */
+        put: operations["local_intake_admit_api_local_intake_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-intake/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Intake Preview */
+        get: operations["local_intake_preview_api_local_intake_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/media/{stem}/{clip}": {
         parameters: {
             query?: never;
@@ -1028,6 +1063,33 @@ export interface components {
             /** Verdict */
             verdict: string;
         };
+        /** LocalIntakeView */
+        LocalIntakeView: {
+            /** Codec */
+            codec: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Filename */
+            filename: string | null;
+            /** Height */
+            height: number | null;
+            /** Max Bytes */
+            max_bytes: number;
+            /** Preview Duration S */
+            preview_duration_s: number | null;
+            /** Preview Sha256 */
+            preview_sha256: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Source Id */
+            source_id: string | null;
+            /** Source Sha256 */
+            source_sha256: string | null;
+            /** Width */
+            width: number | null;
+        };
         /** LongformCandidate */
         LongformCandidate: {
             /** Earlier */
@@ -1715,6 +1777,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyntheticJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_intake_view_api_local_intake_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalIntakeView"];
+                };
+            };
+        };
+    };
+    local_intake_admit_api_local_intake_put: {
+        parameters: {
+            query: {
+                name: string;
+                request_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalIntakeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_intake_preview_api_local_intake_preview_get: {
+        parameters: {
+            query: {
+                sha256: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

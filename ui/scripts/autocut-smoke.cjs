@@ -1,5 +1,7 @@
 // Explicit generated Autocut plan through the actual existing private editor.
 const assert=require("node:assert/strict");
+const {execFileSync}=require("node:child_process");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),crypto=require("node:crypto");
 const {chromium}=require(process.env.ARL_PLAYWRIGHT||"playwright");
 const base="https://127.0.0.1:8768";
 async function main(){
@@ -9,6 +11,31 @@ async function main(){
       httpCredentials:{username:"owner",password:"synthetic-only-not-a-real-password"}});
     try{
       const page=await context.newPage();
+      // Real protected HTTPS: generated local file -> browser blob -> explicit
+      // streaming admission -> immutable receipt -> compatible local preview.
+      const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-intake-"));
+      try{
+        const input=path.join(tmp,"generated.mp4");
+        execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=160x96:r=24","-t","2","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",input]);
+        const bytes=fs.readFileSync(input),sha=crypto.createHash("sha256").update(bytes).digest("hex");
+        const response=await page.goto(base+"/#/add");
+        assert.ok(response.headers()["content-security-policy"].includes("media-src 'self' blob:;"));
+        const picker=page.getByRole("region",{name:"Добавление видео"});
+        await picker.getByText(/Тестовый импорт на этот компьютер/).waitFor();
+        await picker.getByLabel("Выбрать видео",{exact:true}).setInputFiles(input);
+        await picker.getByText(/^Предпросмотр доступен: 160×96/).waitFor();
+        await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
+        const card=page.getByRole("region",{name:"Добавленное видео"});
+        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor({timeout:90000});
+        const receipt=await page.evaluate(async()=>{const r=await fetch("/api/local-intake");return r.json();});
+        assert.equal(receipt.source_sha256,sha);assert.equal(receipt.size_bytes,bytes.length);
+        assert.equal(receipt.width,160);assert.match(receipt.preview_sha256,/^[a-f0-9]{64}$/);
+        await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Совместимый предпросмотр']");return v&&v.readyState>=1&&v.videoWidth>0;});
+        await page.reload();await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
+        await picker.getByRole("button",{name:"Закрыть",exact:true}).click();
+        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
+        console.log("UX-A2 PASS: actual HTTPS blob selection, streamed generated import, FFmpeg probe/preview, persisted receipt and library");
+      }finally{fs.rmSync(tmp,{recursive:true,force:true});}
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
       const get=path=>page.evaluate(async p=>{const r=await fetch(p);if(!r.ok)throw Error(String(r.status));return r.json();},path);

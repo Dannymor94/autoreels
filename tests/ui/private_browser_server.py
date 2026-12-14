@@ -27,7 +27,7 @@ config = (prepare_autocut_pilot if autocut else prepare_registered_pilot)(root, 
 executor = registered_render if autocut else registered_batch
 settings.settings = settings.Settings(
     registered_editor=config,
-    root=root, private_origin=f"https://127.0.0.1:{port}",
+    root=root, port=port, local_intake=autocut, private_origin=f"https://127.0.0.1:{port}",
     owner_digest=SecretStr(hashlib.sha256(b"synthetic-only-not-a-real-password").hexdigest()),
 )
 dist = Path(__file__).resolve().parents[2] / "ui" / "dist"

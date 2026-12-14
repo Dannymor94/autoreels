@@ -1,4 +1,7 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {useQueryClient} from "@tanstack/react-query";
+import {api,ApiResponseError} from "../api/client";
+import {localIntakeKey,useLocalIntake,LocalIntakeCard} from "./LocalIntakeCard";
 
 // Selection-only until the local source admission contract is integrated.
 // A browser decode result is not a trusted file/codec integrity check.
@@ -11,6 +14,29 @@ function durationLabel(seconds:number){
 }
 export function ProjectWizard({onClose}:{onClose:()=>void}){
   const [file,setFile]=useState<File|null>(null);
+  const intake=useLocalIntake(),qc=useQueryClient();
+  const controller=useRef<AbortController|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
+  const enabled=intake.data?.enabled===true&&!intake.isError;
+  const saved=enabled&&!!intake.data?.source_id;
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  async function importFile(){
+    if(!file||!enabled||saved||controller.current||error||file.size>(intake.data?.max_bytes??0))return;
+    const c=new AbortController();controller.current=c;setBusy(true);
+    try{
+      const result=await api.admitLocalFile(file,crypto.randomUUID(),c.signal);
+      if(!c.signal.aborted){
+        qc.setQueryData(localIntakeKey,result);setFile(null);setSource(null);
+      }
+    }catch(e){
+      if(!c.signal.aborted)setError(e instanceof ApiResponseError&&e.status===422?
+        "Не удалось проверить видео или создать совместимый предпросмотр.":e instanceof ApiResponseError&&e.status===507?
+        "Недостаточно свободного места на компьютере.":"Добавление не подтверждено. Проверьте состояние перед повтором.");
+    }finally{
+      if(controller.current===c)controller.current=null;
+      if(!c.signal.aborted)setBusy(false);
+    }
+  }
   const [source,setSource]=useState<LocalSource|null>(null),[selectionError,setSelectionError]=useState(false);
   useEffect(()=>{
     if(!file)return;
@@ -34,9 +60,11 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
     setSource(old=>old?.url===url?{...old,metadata:null,status:"unsupported"}:old);
   }
   return <section className="v2-panel" aria-label="Добавление видео">
-    <div className="wizard-heading"><h2>Добавить видео</h2><button className="v2-button" type="button" onClick={onClose}>Закрыть</button></div>
-    <p role="status">Пока доступен только просмотр файла. Обработка собственных видео ещё не подключена.</p>
-    <label className="wizard-file wizard-file-picker"><span className="v2-button">{file?"Заменить видео":"Выбрать видео"}</span><input aria-label="Выбрать видео" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
+    <div className="wizard-heading"><h2>Добавить видео</h2><button className="v2-button" type="button" disabled={busy} onClick={onClose}>Закрыть</button></div>
+    {saved&&intake.data?<LocalIntakeCard state={intake.data}/>:<>
+    {enabled?<p role="status">Тестовый импорт на этот компьютер. Выбирайте только синтетические видео. В облако файл не передаётся.</p>:
+      <p role="status">Пока доступен только просмотр файла. Обработка собственных видео ещё не подключена.</p>}
+    <label className="wizard-file wizard-file-picker"><span className="v2-button">{file?"Заменить видео":"Выбрать видео"}</span><input aria-label="Выбрать видео" type="file" disabled={busy} accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
       const chosen=e.currentTarget.files?.[0];if(!chosen)return;
       e.currentTarget.value="";
       const valid=validFile(chosen);
@@ -50,6 +78,13 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
     {active?.status==="ready"&&active.metadata&&<p role="status">Предпросмотр доступен: {active.metadata.width}×{active.metadata.height} · {durationLabel(active.metadata.duration)}</p>}
     {active?.status==="timeout"&&<p role="status">Предпросмотр загружается дольше обычного. Можно подождать или выбрать другое видео. Это не означает, что файл повреждён.</p>}
     {active?.status==="unsupported"&&<p role="alert">Браузер не смог открыть предпросмотр. Сам файл не проверен. Можно выбрать другое видео.</p>}
-    <p className="secondary">Файл остаётся на устройстве. После закрытия выбор не сохраняется.</p>
+    {enabled&&file&&file.size>(intake.data?.max_bytes??0)&&<p role="alert">Размер файла превышает 4 ГиБ.</p>}
+    {enabled&&<><p className="secondary">Создаётся отдельная локальная копия и короткий предпросмотр. Исходный файл не изменяется.</p>
+      <button type="button" className="v2-primary" disabled={!file||busy||!!error||file.size>(intake.data?.max_bytes??0)} onClick={()=>void importFile()}>Добавить на компьютер</button>
+      {busy&&<p role="status">Копируем и проверяем видео…</p>}
+      {error&&<p role="alert">{error} <button type="button" onClick={()=>void intake.refetch().then(result=>{if(result.isSuccess&&result.data.enabled)setError(null);})}>Проверить состояние</button></p>}
+    </>}
+    {!enabled&&<p className="secondary">Файл остаётся на устройстве. После закрытия выбор не сохраняется.</p>}
+    </>}
   </section>;
 }

@@ -1,5 +1,6 @@
 import type { components } from "./types.gen";
 
+export type LocalIntakeView = components["schemas"]["LocalIntakeView"];
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type JobInventory = components["schemas"]["JobInventory"];
 export type SyntheticJob = components["schemas"]["SyntheticJob"];
@@ -62,6 +63,13 @@ function comparisonUrl(stem: string, clip: string, left: string, right: string) 
 }
 
 export const api = {
+  localIntake: () => get<LocalIntakeView>("/api/local-intake",true),
+  admitLocalFile: async (file:File, requestId:string, signal:AbortSignal):Promise<LocalIntakeView> => {
+    const response=await fetch("/api/local-intake?"+new URLSearchParams({name:file.name,request_id:requestId}),
+      {method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:file,signal});
+    if(!response.ok)throw new ApiResponseError(response.status,"local intake rejected");
+    return response.json();
+  },
   comparison: (stem: string, clip: string, left: string, right: string) =>
     get<ComparisonState>(comparisonUrl(stem, clip, left, right), true),
   saveComparison: (stem: string, clip: string, left: string, right: string, body: ComparisonInput) =>

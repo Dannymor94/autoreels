@@ -13,6 +13,7 @@ class Settings(BaseModel):
     port: int = 8765
     no_browser: bool = False
     synthetic_jobs: bool = False
+    local_intake: bool = False  # Explicit trusted local synthetic intake profile only.
     synthetic_editor: bool = False
     registered_editor: RegisteredEditorConfig | None = None
     private_origin: str | None = None
@@ -22,6 +23,8 @@ class Settings(BaseModel):
     def validate_private(self):
         if (self.private_origin is None) != (self.owner_digest is None):
             raise ValueError("private origin and owner digest must be configured together")
+        if self.local_intake and (os.name != "posix" or self.private_origin != f"https://127.0.0.1:{self.port}"):
+            raise ValueError("local intake requires explicit POSIX loopback HTTPS")
         if self.registered_editor is not None and self.registered_editor.profile == "autocut-v1" and self.private_origin is None:
             raise ValueError("Autocut pilot requires private HTTPS")
         if self.private_origin is not None:

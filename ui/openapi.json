@@ -539,14 +539,14 @@
             "type": "boolean"
           },
           "font_size": {
-            "maximum": 180.0,
-            "minimum": 72.0,
+            "maximum": 180,
+            "minimum": 72,
             "title": "Font Size",
             "type": "integer"
           },
           "position_v": {
-            "maximum": 960.0,
-            "minimum": 96.0,
+            "maximum": 960,
+            "minimum": 96,
             "title": "Position V",
             "type": "integer"
           },
@@ -1798,6 +1798,144 @@
         "title": "LegacyReview",
         "type": "object"
       },
+      "LocalIntakeView": {
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "preview_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Duration S"
+          },
+          "preview_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Sha256"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_bytes",
+          "source_id",
+          "filename",
+          "size_bytes",
+          "source_sha256",
+          "duration_s",
+          "width",
+          "height",
+          "codec",
+          "preview_sha256",
+          "preview_duration_s"
+        ],
+        "title": "LocalIntakeView",
+        "type": "object"
+      },
       "LongformCandidate": {
         "properties": {
           "earlier": {
@@ -2720,7 +2858,7 @@
           "position_s": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -3185,7 +3323,7 @@
     }
   },
   "info": {
-    "title": "\u0410\u0432\u0442\u043e-\u0420\u0438\u043b\u0441 UI",
+    "title": "Авто-Рилс UI",
     "version": "1"
   },
   "openapi": "3.1.0",
@@ -3533,6 +3671,107 @@
           }
         },
         "summary": "Job Command"
+      }
+    },
+    "/api/local-intake": {
+      "get": {
+        "operationId": "local_intake_view_api_local_intake_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalIntakeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Local Intake View"
+      },
+      "put": {
+        "operationId": "local_intake_admit_api_local_intake_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalIntakeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Intake Admit"
+      }
+    },
+    "/api/local-intake/preview": {
+      "get": {
+        "operationId": "local_intake_preview_api_local_intake_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Intake Preview"
       }
     },
     "/api/media/{stem}/{clip}": {

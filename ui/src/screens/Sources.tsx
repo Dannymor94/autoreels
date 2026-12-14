@@ -8,10 +8,12 @@ import { UiIcon } from "../components/UiIcon";
 import { SIZES,useSize } from "../lib/size";
 import { navigate } from "../lib/route";
 import { persist } from "../lib/persist";
+import {useLocalIntake,LocalIntakeCard} from "../components/LocalIntakeCard";
 
 export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   const q=useQuery({queryKey:["projects"],queryFn:api.projects,retry:false});
   const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+  const intake=useLocalIntake();
   const [size,setSize]=useSize();
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [compact,setCompact]=useState(()=>persist.compactProjects());
@@ -26,6 +28,7 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
     <div className="workspace-heading"><div><h1>Мои видео</h1><p className="secondary">Откройте готовые ролики или выберите другое видео.</p></div>
       <button type="button" className="v2-primary" onClick={()=>navigate({name:"add",from:"sources"})}><UiIcon name="plus"/>Добавить видео</button>
     </div>
+    {intake.data?.enabled&&!intake.isError&&<LocalIntakeCard state={intake.data}/>}
     {q.isLoading&&<section className="v2-panel" role="status">Загрузка видео…</section>}
     {q.isError&&<section className="v2-panel" role="alert"><h2 className="v2-alert">Ошибка: не удалось загрузить видео</h2><p className="secondary">Проверьте подключение к локальному серверу.</p><div><button className="v2-button" onClick={()=>void q.refetch()}>Повторить загрузку</button></div></section>}
     {q.isSuccess&&<>

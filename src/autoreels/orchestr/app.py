@@ -9,7 +9,7 @@ from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
-from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal
+from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -164,6 +164,24 @@ def health():
 @app.get("/api/capabilities", response_model=CapabilitiesResponse)
 def capabilities():
     return pipeline_gateway.capabilities()
+
+
+@app.get("/api/local-intake", response_model=local_intake.LocalIntakeView)
+def local_intake_view():
+    s = _cfg.settings
+    return local_intake.view(s.root, s.local_intake)
+
+
+@app.put("/api/local-intake", response_model=local_intake.LocalIntakeView)
+async def local_intake_admit(name: str, request_id: str, request: Request):
+    s = _cfg.settings
+    return await local_intake.admit(s.root, s.local_intake, name, request_id, request)
+
+
+@app.get("/api/local-intake/preview")
+def local_intake_preview(sha256: str, request: Request):
+    s = _cfg.settings
+    return local_intake.preview(s.root, s.local_intake, sha256, request)
 
 
 @app.get("/api/jobs", response_model=queue.JobInventory)
