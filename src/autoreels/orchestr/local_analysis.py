@@ -153,24 +153,49 @@ def result(ledger: execution.Ledger, bound: BoundAnalysis):
 
 def worker_once(ledger: execution.Ledger, bound: BoundAnalysis, *, stop=None) -> execution.Job:
     """One explicit coordinator tick. Never invoked by an HTTP request."""
+    def preflight():
+        if _rebind(bound) != bound:
+            raise execution.Conflict("analysis inputs changed")
+        _no_output(bound)
+
+    def validated_digest():
+        snapshot = _snapshot(bound)
+        return snapshot.draft_sha256 if snapshot.candidates else None
+
+    return run_analysis_job(ledger, request=bound.request, lock_root=bound.root,
+        preflight=preflight, validated_digest=validated_digest,
+        argv=(sys.executable, "-m", "autoreels.orchestr.local_analysis",
+              str(bound.root), bound.source_id, bound.source_sha256,
+              bound.request.plan_sha256, bound.request.config_sha256),
+        timeout_sec=TIMEOUT_SECONDS, stop=stop)
+
+
+def run_analysis_job(ledger, *, request, lock_root, preflight, validated_digest,
+                     argv, timeout_sec, stop=None):
+    """Shared trusted analysis lifecycle; callbacks/argv are internal only.
+
+    The caller chooses a fixed adapter, validates all inputs and artifacts,
+    and uses the appropriate existing workspace lock. Never call from HTTP.
+    """
     now = lambda: time.monotonic_ns() // 1_000_000
-    with staged_executor.fixture_lock(bound.root):
-        job = ledger.get(bound.request.job_id)
-        if job.request != bound.request:
+    with staged_executor.fixture_lock(lock_root):
+        job = ledger.get(request.job_id)
+        if job.request != request:
             raise execution.Conflict("analysis request mismatch")
         if job.status in ("running", "cancelling"):
             return ledger.apply(job.request.job_id, job.revision, execution.abandon)
         if job.status == "success":
-            result(ledger, bound)
+            if validated_digest() != job.artifact_sha256:
+                raise execution.Conflict("analysis result changed")
             return job
         if job.status != "queued":
             return job
         if stop is not None and stop.is_set():
             return ledger.apply(job.request.job_id, job.revision, execution.cancel)
         try:
-            if job.fence or _rebind(bound) != bound:
-                raise execution.Conflict("analysis inputs or attempt changed")
-            _no_output(bound)
+            if job.fence:
+                raise execution.Conflict("analysis attempt already started")
+            preflight()
         except Exception:
             return ledger.apply(job.request.job_id, job.revision, execution.quarantine_queued)
         job = ledger.apply(job.request.job_id, job.revision, execution.claim,
@@ -180,7 +205,7 @@ def worker_once(ledger: execution.Ledger, bound: BoundAnalysis, *, stop=None) ->
         def check():
             current = ledger.get(job.request.job_id)
             t = now()
-            if (current.request != bound.request or current.status not in ("running", "cancelling")
+            if (current.request != request or current.status not in ("running", "cancelling")
                     or current.worker_id != WORKER or current.fence != fence
                     or current.expires_ms is None or t >= current.expires_ms):
                 raise execution.Conflict("analysis worker lost lease")
@@ -196,10 +221,7 @@ def worker_once(ledger: execution.Ledger, bound: BoundAnalysis, *, stop=None) ->
 
         try:
             child = process_supervisor.supervise(
-                (sys.executable, "-m", "autoreels.orchestr.local_analysis",
-                 str(bound.root), bound.source_id, bound.source_sha256,
-                 bound.request.plan_sha256, bound.request.config_sha256),
-                cwd=bound.root, timeout_sec=TIMEOUT_SECONDS, stop_requested=check)
+                argv, cwd=lock_root, timeout_sec=timeout_sec, stop_requested=check)
             check()
             current = ledger.get(job.request.job_id)
             if child.status in ("success", "cancelled") and current.cancel_requested:
@@ -207,20 +229,20 @@ def worker_once(ledger: execution.Ledger, bound: BoundAnalysis, *, stop=None) ->
                                     WORKER, fence, now(), "cancelled")
             if child.status != "success":
                 raise execution.Conflict("analysis process not confirmed")
-            snapshot = _snapshot(bound)
+            digest = validated_digest()
             check()
             current = ledger.get(job.request.job_id)
             if current.cancel_requested:
                 return ledger.apply(current.request.job_id, current.revision, execution.finish,
                                     WORKER, fence, now(), "cancelled")
-            if not snapshot.candidates:
+            if digest is None:
                 return ledger.apply(current.request.job_id, current.revision, execution.finish,
                                     WORKER, fence, now(), "empty")
             return ledger.apply(current.request.job_id, current.revision, execution.finish,
-                                WORKER, fence, now(), "success", snapshot.draft_sha256)
+                                WORKER, fence, now(), "success", digest)
         except Exception:
             current = ledger.get(job.request.job_id)
-            if current.request == bound.request and current.status in ("running", "cancelling"):
+            if current.request == request and current.status in ("running", "cancelling"):
                 return ledger.apply(current.request.job_id, current.revision, execution.abandon)
             raise
 

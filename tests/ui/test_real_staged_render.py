@@ -1254,7 +1254,8 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
 
 
-def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("supervised", [False, True])
+def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
     """Actual imported MP4 and audio extraction; only ASR inference is a spy.
 
     CI has no installed Whisper model. Do not claim recognition quality.
@@ -1324,8 +1325,57 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "build_pool", forbidden)
     monkeypatch.setattr(cli, "_git_pull", forbidden)
     monkeypatch.setattr(cli, "_archive_video", forbidden)
-    path, tx, snapshot = local_transcription.prepare_and_propose(root, work, **args)
-    assert len(calls) == 1
+    if supervised:
+        # Child uses a test-only import directory with a small inference spy.
+        # Actual process supervisor, FFmpeg and CLI maps/Autocut are unchanged.
+        from autoreels.orchestr import local_pipeline, review_draft
+        stubs = tmp_path / "test-asr"
+        stubs.mkdir()
+        (stubs / "faster_whisper.py").write_text(
+            "from pathlib import Path\n"
+            "from types import SimpleNamespace as N\n"
+            "import subprocess\n"
+            "class WhisperModel:\n"
+            "    def __init__(self, path, **kwargs):\n"
+            "        assert kwargs == dict(device='cpu', compute_type='int8', local_files_only=True)\n"
+            "    def transcribe(self, audio, **kwargs):\n"
+            "        assert kwargs == dict(language='ru', word_timestamps=True)\n"
+            "        assert Path(audio).stat().st_size > 0\n"
+            "        subprocess.run(['ffmpeg','-v','error','-xerror','-i',audio,'-map','0:a:0','-f','null','-'],check=True)\n"
+            "        return [N(words=[N(word='Тест.',start=0.1,end=0.8),N(word='Проверка.',start=1.0,end=1.8)])],N(language='ru')\n",
+            encoding="utf-8")
+        old_path = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", str(stubs) + (os.pathsep + old_path if old_path else ""))
+        control = tmp_path / "control"
+        control.mkdir()
+        bound = local_pipeline.bind(root, work, control, **args)
+        db_path = control / "jobs.sqlite"
+        with closing(sqlite3.connect(db_path)) as db:
+            ledger = execution.Ledger(db)
+            queued = local_pipeline.submit(ledger, bound)
+            assert queued.status == "queued" and queued.fence == 0
+            assert local_pipeline.submit(ledger, bound) == queued
+            assert sorted(p.name for p in work.iterdir()) == ["config"]
+        # Restart/open existing Ledger before launch; no second scheduler.
+        with closing(sqlite3.connect(db_path)) as db:
+            ledger = execution.Ledger(db, initialize=False)
+            job = local_pipeline.worker_once(ledger, bound)
+            assert job.status == "empty", job
+            assert job.fence == 1 and job.artifact_sha256 is None
+            assert local_pipeline.worker_once(ledger, bound) == job
+            assert local_pipeline.submit(ledger, bound) == job
+            with pytest.raises(execution.Conflict):
+                local_pipeline.result(ledger, bound)
+        path = work / "manifests" / (imported.source_id + ".json")
+        tx_path, = (work / "cache").glob("*.transcript.json")
+        from autoreels.core.models import Transcript
+        tx = Transcript.model_validate_json(tx_path.read_bytes())
+        snapshot = review_draft.read_draft(work, imported.source_id)
+        assert not calls  # only child invoked its separate test-only spy
+        print("UX-B2E PASS: durable explicit full pipeline queue -> actual supervised child -> truthful empty, replay without restart")
+    else:
+        path, tx, snapshot = local_transcription.prepare_and_propose(root, work, **args)
+        assert len(calls) == 1
     assert tx.provider == "faster_whisper" and tx.source_sha256 == imported.source_sha256
     assert [w.word for w in tx.words] == ["Тест.", "Проверка."]
     manifest = Manifest.model_validate_json(path.read_bytes())
@@ -1348,6 +1398,6 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
     assert sha(original) == receipt.binding.intent.source_sha256
     with pytest.raises(ValueError, match="fresh trusted"):
         local_transcription.prepare(root, work, **args)
-    assert len(calls) == 1
+    assert len(calls) == (0 if supervised else 1)
     print("UX-B2C PASS: actual imported MP4/audio extraction -> offline ASR interface (inference spy) -> full-hash transcript/Manifest")
     print("UX-B2D PASS: same-source acoustic map -> offline thought map -> checked Autocut draft; truthful empty result")
