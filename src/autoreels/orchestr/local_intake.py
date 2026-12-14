@@ -409,6 +409,36 @@ async def admit(root, enabled, name, request_id, request: Request):
         raise _error(503, "local import storage or tools unavailable") from None
 
 
+def verified_source(root: Path, enabled: bool, *, source_id: str,
+                    source_sha256: str) -> tuple[Receipt, Path]:
+    """Trusted worker preflight, not execution authority or an HTTP endpoint.
+
+    Rehash all accepted original bytes before any analysis handoff. The
+    caller must also bind/verify the bytes it stages or consumes; a returned
+    local path is not a lease against a trusted local process modifying it.
+    Neither supplied identity is ever used to construct a filesystem path.
+    """
+    if not enabled:
+        raise _error(404, "local intake disabled")
+    folder = _folder(root)
+    rec = _read_receipt(root, folder)
+    if not rec:
+        raise _error(404, "local source unavailable")
+    intent = rec.binding.intent
+    if source_id != intent.stem or source_sha256 != intent.source_sha256:
+        raise _error(409, "local source identity changed")
+    source = folder / "accepted" / "source.bin"
+    try:
+        if (not _regular(root, source) or _signature(source) != rec.source_signature
+                or reviews.artifact_hash(source) != intent.source_sha256
+                or _signature(source) != rec.source_signature
+                or _read_receipt(root, folder) != rec):
+            raise _error(409, "local source bytes changed")
+    except OSError:
+        raise _error(409, "local source unavailable or changed") from None
+    return rec, source
+
+
 def preview(root, enabled, sha256, request):
     if not enabled:
         raise _error(404, "local intake disabled")
