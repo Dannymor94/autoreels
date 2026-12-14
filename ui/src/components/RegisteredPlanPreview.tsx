@@ -63,10 +63,12 @@ export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onSt
       <video ref={media} src={src} aria-label="Исходник по плану" playsInline preload="metadata"
         style={{width:"100%",maxHeight:280,background:"#111"}}
         onLoadedMetadata={()=>{const v=media.current;if(!v||windows.some(w=>w.source_end>v.duration+0.05)){fail();return;}setReady(true);seek(0);}}
-        onSeeked={()=>{seeking.current=false;resume();}} onPlay={e=>{if(!running.current)e.currentTarget.pause();else onStart();}} onTimeUpdate={tick} onEnded={stop} onError={fail}/>
+        onSeeked={()=>{seeking.current=false;resume();}} onPlay={e=>{if(!running.current)e.currentTarget.pause();}} onTimeUpdate={tick} onEnded={stop} onError={fail}/>
       <p aria-label="Текст текущего окна" style={{minHeight:"1.5em"}}>{word?.word??" "}</p>
       <button type="button" disabled={!ready||error||locked} onClick={()=>{
         if(running.current){stop();return;}
+        // Only explicit start claims playback. A queued play/seeked event
+        // from the previous window must never reclaim it from the MP4.
         onStart();running.current=true;setPlaying(true);seek(position>=duration?0:position);
       }}>{playing?"Пауза":"Воспроизвести план"}</button>
       <input type="range" min={0} max={duration} step={0.01} value={position} aria-label="Позиция плана"

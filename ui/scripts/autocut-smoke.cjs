@@ -106,12 +106,35 @@ async function main(){
       await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Готовый тестовый MP4']");return v&&v.readyState>=1&&v.videoWidth===360&&v.videoHeight===640&&v.duration>10;},{},{timeout:20000});
       // Real media elements, both directions, without advancing the editor revision.
       const output=exp.getByLabel("Готовый тестовый MP4");
-      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
-      await page.waitForFunction(()=>!document.querySelector("video[aria-label='Исходник по плану']").paused);
+      const source=preview.getByLabel("Исходник по плану");
+      // Start away from a window boundary; still exercise real playback,
+      // not merely paused flags from a pending seek.
+      await seekAndCheck(second,second.plan_start+0.2);
+      const startPreview=async()=>{
+        await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
+        await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.paused&&!v.seeking&&v.readyState>=2;});
+      };
+      const assertOwner=async (owner)=>{
+        try{
+          await page.waitForFunction(want=>{
+            const p=document.querySelector("video[aria-label='Исходник по плану']");
+            const o=document.querySelector("video[aria-label='Готовый тестовый MP4']");
+            return p&&o&&(want==="output"?p.paused&&!o.paused:!p.paused&&o.paused);
+          },owner,{timeout:5000});
+          // Check again after queued media events have had time to run.
+          await page.waitForTimeout(250);
+          assert.equal(await source.evaluate(v=>v.paused),owner==="output");
+          assert.equal(await output.evaluate(v=>v.paused),owner!=="output");
+        }catch(e){
+          console.error("Playback arbitration state",owner,await page.locator("video").evaluateAll(vs=>vs.map(v=>({label:v.getAttribute("aria-label"),paused:v.paused,seeking:v.seeking,time:v.currentTime,ready:v.readyState,ended:v.ended}))));
+          throw e;
+        }
+      };
+      await startPreview();
       await output.evaluate(v=>v.play());
-      await page.waitForFunction(()=>document.querySelector("video[aria-label='Исходник по плану']").paused&&!document.querySelector("video[aria-label='Готовый тестовый MP4']").paused);
-      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
-      await page.waitForFunction(()=>!document.querySelector("video[aria-label='Исходник по плану']").paused&&document.querySelector("video[aria-label='Готовый тестовый MP4']").paused);
+      await assertOwner("output");
+      await startPreview();
+      await assertOwner("preview");
       await preview.getByRole("button",{name:"Пауза",exact:true}).click();
       assert.equal((await get("/api/registered-editor")).plan_sha256,edited.plan_sha256);
       console.log("R04-01 PASS: export start pauses preview; mutual playback arbitration");
