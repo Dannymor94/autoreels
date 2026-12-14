@@ -16,3 +16,5 @@ WORK-04 R1 (db2577ef): offline, API contract, existing browser/launcher and real
 
 ## R04-01/02 review fixes
 Coordinator review #167 (7681193541): two P2 findings. Parent editor now owns mutual pause between saved-plan preview and ready MP4; starting export pauses preview synchronously, including pending seek resume. No change to render worker or revision locks. Export acceptance lookup is guarded; genuinely disabled stays GET disabled / PUT 409, missing or corrupt acceptance DB returns explicit 503 before any admission. Existing actual HTTPS browser smoke tests both playback directions and export-start pause; existing private API suite checks missing/corrupt synthetic DB, disabled state and no export preparation. Exact CI required before review closure; no real media or merge.
+
+R04 R1 CI 49250105225/49250105218: offline, catalog/API and synthetic FFmpeg passed. Typecheck failed before browser execution because React 18 RefObject is readonly and its video ref type already includes null. R2 uses MutableRefObject for the preview stop callback and RefObject<HTMLVideoElement> for the DOM ref; no runtime behavior change. Await exact R2 browser verification.

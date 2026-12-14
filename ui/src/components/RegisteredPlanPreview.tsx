@@ -1,8 +1,8 @@
-import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject} from "react";
 import type {ClipPlanView} from "../api/client";
 
 // Source-window preview only, not a final crop/effects/audio render.
-export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onStart}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean;stopRef:RefObject<(()=>void)|null>;onStart:()=>void}){
+export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onStart}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean;stopRef:MutableRefObject<(()=>void)|null>;onStart:()=>void}){
   const media=useRef<HTMLVideoElement>(null),windowIndex=useRef(0),running=useRef(false),seeking=useRef(false);
   const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(false);
   const duration=plan.planned_duration_s;

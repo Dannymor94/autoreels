@@ -5,7 +5,7 @@ const key=["registered-export"];
 const labels:Record<ExportView["status"],string>={disabled:"Выключено",idle:"Готов к запуску",preparation_unconfirmed:"Подготовка не подтверждена",queued:"В очереди",running:"Рендер",cancelling:"Отмена",reconcile:"Требуется сверка",success:"Готово",empty:"Нет результата",failed:"Ошибка",cancelled:"Отменено"};
 const active=(s?:ExportView["status"])=>s==="queued"||s==="running"||s==="cancelling";
 
-export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart}:{editor:RegisteredEditorView;locked:boolean;mediaRef:RefObject<HTMLVideoElement|null>;onPlaybackOrRenderStart:()=>void}){
+export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart}:{editor:RegisteredEditorView;locked:boolean;mediaRef:RefObject<HTMLVideoElement>;onPlaybackOrRenderStart:()=>void}){
   const [starting,setStarting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false);
   const startGuard=useRef(false),actionGuard=useRef(false);
   const qc=useQueryClient();
