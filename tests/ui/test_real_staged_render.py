@@ -987,7 +987,7 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False):
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False, analysis_ledger=None):
     """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
@@ -1085,9 +1085,33 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
     monkeypatch.setattr(cli, "_git_pull", forbidden)
     monkeypatch.setattr(cli, "_archive_video", forbidden)
     monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
-    assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
-        check=False, clips=2, llm="none", scenario=False) == 0
-    snapshot = review_draft.read_draft(root, "v")
+    if analysis_ledger is None:
+        assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
+            check=False, clips=2, llm="none", scenario=False) == 0
+        snapshot = review_draft.read_draft(root, "v")
+    else:
+        from autoreels.orchestr import local_analysis
+        assert admit_first
+        bound = local_analysis.bind(root, enabled=True, source_id=view.source_id,
+                                    source_sha256=source_sha)
+        draft = root / local_analysis.DRAFT
+        assert not draft.exists()
+        queued = local_analysis.submit(analysis_ledger, bound)
+        assert queued.status == "queued" and queued.fence == 0
+        assert local_analysis.submit(analysis_ledger, bound) == queued
+        assert not draft.exists()
+        with pytest.raises(execution.Conflict):
+            local_analysis.result(analysis_ledger, bound)
+        completed = local_analysis.worker_once(analysis_ledger, bound)
+        assert completed.status == "success", completed
+        assert completed.artifact_sha256 == sha(draft)
+        snapshot = local_analysis.result(analysis_ledger, bound)
+        signature = draft.stat().st_mtime_ns
+        assert local_analysis.worker_once(analysis_ledger, bound) == completed
+        assert draft.stat().st_mtime_ns == signature
+        assert not (root / "reviews/v.review.json").exists()
+        assert not (root / "reviews/v_selected.txt").exists()
+        print("UX-B2A PASS: explicit queued analysis, actual supervised offline Autocut, validated draft, no automatic approval or replay")
     assert snapshot.candidates and snapshot.recorded_source_id == "full:" + source_sha
     return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
             snapshot, base_path, decode, forbidden)
@@ -1104,15 +1128,19 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
 
     root = tmp_path / "executor"
     root.mkdir()
-    (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
-     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch, admit_first=True)
+    # One existing execution Ledger for proposal generation and later render.
+    export = tmp_path / "export"
+    export.mkdir()
+    with closing(sqlite3.connect(export / "jobs.sqlite")) as db:
+        analysis_ledger = execution.Ledger(db)
+        (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+         snapshot, base_path, decode, forbidden) = prepare_generated_autocut(
+             root, tmp_path / "seed", monkeypatch, admit_first=True, analysis_ledger=analysis_ledger)
     choice = snapshot.candidates[0]
     selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
     plan = root / "reviews/v.review.json"
     # The explicit existing selection becomes an immutable initial editor
     # revision, never an automatically re-scored choice.
-    export = tmp_path / "export"
-    export.mkdir()
     _stage_config(export, monkeypatch)
     shutil.copyfile(root / "config/r0.yaml", export / "config/r0.yaml")
     (export / "incoming").mkdir()
