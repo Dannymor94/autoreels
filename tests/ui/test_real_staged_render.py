@@ -1277,6 +1277,12 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
     # The preparation workspace is intentionally fresh apart from config.
     (work / "inputs").rmdir()
     (work / "reviews").rmdir()
+    # Optional morphology is not installed in the synthetic CI job.
+    # Explicit fixture setting only; actual --apply checks remain enabled.
+    r0 = work / "config/r0.yaml"
+    r0.write_text(r0.read_text(encoding="utf-8").replace("start_morph: true", "start_morph: false"),
+                  encoding="utf-8")
+    monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
     source = tmp_path / "generated.mp4"
     run("-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3",
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
@@ -1318,7 +1324,7 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "build_pool", forbidden)
     monkeypatch.setattr(cli, "_git_pull", forbidden)
     monkeypatch.setattr(cli, "_archive_video", forbidden)
-    path, tx = local_transcription.prepare(root, work, **args)
+    path, tx, snapshot = local_transcription.prepare_and_propose(root, work, **args)
     assert len(calls) == 1
     assert tx.provider == "faster_whisper" and tx.source_sha256 == imported.source_sha256
     assert [w.word for w in tx.words] == ["Тест.", "Проверка."]
@@ -1327,7 +1333,15 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
     assert manifest.source_hash_scheme == "full" and manifest.source_path == ""
     assert manifest.transcript_params_key == transcript_identity(tx)
     assert cli._resolve_cached_transcript(manifest, work / "cache") == tx
-    assert not manifest.reels and not list((work / "reviews").iterdir())
+    assert not manifest.reels
+    assert snapshot is not None
+    assert snapshot.recorded_source_id == "full:" + imported.source_sha256
+    assert not snapshot.candidates  # 3 seconds cannot meet existing clip duration rules
+    speech = json.loads((work / "transcripts" / (imported.source_id + ".speechmap.json")).read_text())
+    thought = json.loads((work / "transcripts" / (imported.source_id + ".map.json")).read_text())
+    assert speech["source_sha256"] == thought["source_sha256"] == imported.source_sha256
+    assert thought["transcript_key"] == manifest.transcript_params_key
+    assert not (work / "reviews" / (imported.source_id + ".review.json")).exists()
     assert sha(work / "inputs" / manifest.source) == sha(source)
     receipt, original = local_intake.verified_source(root, True,
         source_id=imported.source_id, source_sha256=imported.source_sha256)
@@ -1336,3 +1350,4 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
         local_transcription.prepare(root, work, **args)
     assert len(calls) == 1
     print("UX-B2C PASS: actual imported MP4/audio extraction -> offline ASR interface (inference spy) -> full-hash transcript/Manifest")
+    print("UX-B2D PASS: same-source acoustic map -> offline thought map -> checked Autocut draft; truthful empty result")

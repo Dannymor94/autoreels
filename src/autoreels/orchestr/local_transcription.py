@@ -7,6 +7,7 @@ Legacy CLI defaults remain unchanged. No fabricated transcript or acceptance.
 """
 from pathlib import Path
 import math
+import json
 import os
 import shutil
 
@@ -16,7 +17,7 @@ from autoreels.core.calibration import load_or_auto_calibrate, _probe_frame_size
 from autoreels.core.config import load_render_config, load_r0_config
 from autoreels.core.models import Manifest, Transcript
 from autoreels.core import state
-from . import local_intake, staged_executor
+from . import local_intake, review_draft, staged_executor
 from .pathguard import safe_path
 
 
@@ -101,3 +102,85 @@ def prepare(root: Path, workspace: Path, *, enabled: bool, source_id: str,
         # No model was used for selecting clips here. An empty transcript is
         # valid (silence); the downstream coordinator must report no speech.
         return path, tx
+
+
+def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
+                        source_id: str, source_sha256: str, model_dir: Path,
+                        language: str = "ru") -> tuple[Path, Transcript, review_draft.DraftSnapshot | None]:
+    """Trusted single-run preparation + existing offline CLI proposal stages.
+
+    Caller must own this fresh isolated workspace and supervise the whole
+    execution. No new HTTP route, job store or permission to process owner
+    media. No model selection, implicit provider, rendering or acceptance.
+    A silent source returns None; a checked draft with no candidates is an
+    empty result, not a successful clip. Failed stages leave files in place.
+    """
+    if os.environ.get("ARL_AUTOCUT_TRACE"):
+        raise ValueError("external Autocut trace destination not allowed")
+    path, tx = prepare(root, workspace, enabled=enabled, source_id=source_id,
+                       source_sha256=source_sha256, model_dir=model_dir, language=language)
+    if not tx.words:
+        return path, tx, None
+
+    from autoreels import __main__ as cli
+    with staged_executor.fixture_lock(root):
+        receipt, _ = local_intake.verified_source(root, enabled, source_id=source_id,
+                                                    source_sha256=source_sha256)
+        cache = workspace / "cache"
+        tx_paths = sorted(cache.glob("*.transcript.json"))
+        if len(tx_paths) != 1:
+            raise ValueError("ambiguous analysis transcript")
+
+        def read(p):
+            return review_draft._read(workspace, p, review_draft.MAX_INPUT_BYTES)
+
+        base_raw = read(path)
+        manifest = Manifest.model_validate_json(base_raw)
+        tx_raw = read(tx_paths[0])
+        source = workspace / "inputs" / (source_id + ".mp4")
+        if (manifest.source != source.name or manifest.source_hash_scheme != "full"
+                or manifest.source_sha256 != source_sha256 or manifest.source_path
+                or manifest.transcript_params_key != transcript_identity(tx)
+                or Transcript.model_validate_json(tx_raw) != tx
+                or not safe_path(workspace, source) or state.file_sha256(source) != source_sha256):
+            raise ValueError("prepared analysis inputs changed")
+        configs = sorted((workspace / "config").iterdir())
+        config_bytes = {p.name: read(p) for p in configs}
+        speech = workspace / "transcripts" / (source_id + ".speechmap.json")
+        thought = workspace / "transcripts" / (source_id + ".map.json")
+        draft = workspace / "reviews" / (source_id + "_auto_m56.txt")
+        for p in (speech, thought, draft,
+                  workspace / "reviews" / (source_id + ".review.json")):
+            if not safe_path(workspace, p) or os.path.lexists(p):
+                raise ValueError("analysis output already exists or blocked")
+
+        # Use the acoustic map, not gaps in Whisper timestamps. Existing
+        # CLI implements all proposal mechanics; never turn off check=True.
+        if cli.cmd_speech_map(str(path), root=workspace, inputs_dir=str(workspace / "inputs"),
+                              cache_dir=str(cache)) != 0:
+            raise ValueError("speech map preparation failed")
+        speech_raw = read(speech)
+        if json.loads(speech_raw).get("source_sha256") != source_sha256:
+            raise ValueError("speech map source mismatch")
+        if cli.cmd_map(str(path), root=workspace, cache_dir=str(cache), llm="none") != 0:
+            raise ValueError("thought map preparation failed")
+        map_raw = read(thought)
+        thoughtmap = json.loads(map_raw)
+        if (thoughtmap.get("source_sha256") != source_sha256
+                or thoughtmap.get("transcript_key") != manifest.transcript_params_key):
+            raise ValueError("thought map identity mismatch")
+        if cli.cmd_autocut(source_id, root=workspace, cache_dir=str(cache),
+                           check=True, llm="none", scenario=False,
+                           ac_over=["map_passport=rules"]) != 0:
+            raise ValueError("Autocut preparation failed")
+        snapshot = review_draft.read_draft(workspace, source_id)
+        if (snapshot.recorded_source_id != "full:" + source_sha256
+                or read(path) != base_raw or read(tx_paths[0]) != tx_raw
+                or read(speech) != speech_raw or read(thought) != map_raw
+                or {p.name: read(p) for p in sorted((workspace / "config").iterdir())} != config_bytes
+                or state.file_sha256(source) != source_sha256
+                or local_intake.verified_source(root, enabled, source_id=source_id,
+                                                source_sha256=source_sha256)[0] != receipt
+                or os.path.lexists(workspace / "reviews" / (source_id + ".review.json"))):
+            raise ValueError("analysis inputs or acceptance changed")
+        return path, tx, snapshot
