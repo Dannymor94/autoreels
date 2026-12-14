@@ -290,10 +290,11 @@ class FasterWhisperBackend:
     """Необязательный CPU-fallback (offline). Импорт faster_whisper — ленивый."""
 
     def __init__(self, *, model_size: str = "large-v3", device: str = "cpu",
-                 compute_type: str = "int8"):
+                 compute_type: str = "int8", local_files_only: bool = False):
         self._model_size = model_size
         self._device = device
         self._compute_type = compute_type
+        self._local_files_only = local_files_only
 
     def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcript:
         try:
@@ -303,7 +304,18 @@ class FasterWhisperBackend:
                 "faster-whisper не установлен; поставьте extra: "
                 "pip install -e '.[faster-whisper]' (или используйте дефолтный бэкенд groq)"
             ) from e
-        model = WhisperModel(self._model_size, device=self._device, compute_type=self._compute_type)
+        kwargs = {}
+        if self._local_files_only:
+            directory = Path(self._model_size)
+            # A local tokenizer is required: otherwise faster-whisper may
+            # fetch a tokenizer even when the acoustic model is local.
+            if (not directory.is_absolute() or directory != directory.resolve()
+                    or not directory.is_dir()
+                    or any(not (directory / name).is_file()
+                           for name in ("model.bin", "config.json", "tokenizer.json"))):
+                raise TranscriptionError("локальная модель Whisper не установлена полностью")
+            kwargs["local_files_only"] = True
+        model = WhisperModel(self._model_size, device=self._device, compute_type=self._compute_type, **kwargs)
         segments, info = model.transcribe(str(audio_path), language=language, word_timestamps=True)
         return parse_faster_whisper(segments, info.language)
 

@@ -1,0 +1,103 @@
+"""B2C: trusted offline transcript preparation for the exact imported original.
+
+This is a worker-side stage, not an HTTP endpoint or a live launcher. The
+caller owns a separate fresh private workspace and installed trusted local
+model, plus supervision/authorization. No remote service or provider fallback.
+Legacy CLI defaults remain unchanged. No fabricated transcript or acceptance.
+"""
+from pathlib import Path
+import math
+import os
+import shutil
+
+from autoreels.cloud.extract_audio import extract_audio
+from autoreels.cloud.transcribe import FasterWhisperBackend, transcribe, transcript_identity
+from autoreels.core.calibration import load_or_auto_calibrate, _probe_frame_size_for_auto
+from autoreels.core.config import load_render_config, load_r0_config
+from autoreels.core.models import Manifest, Transcript
+from autoreels.core import state
+from . import local_intake, staged_executor
+from .pathguard import safe_path
+
+
+def prepare(root: Path, workspace: Path, *, enabled: bool, source_id: str,
+            source_sha256: str, model_dir: Path, language: str = "ru") -> tuple[Path, Transcript]:
+    """Extract actual audio, run the existing offline ASR, write its Manifest.
+
+    Fresh sibling workspace with only trusted config/ is required. No reuse
+    of a legacy partial-hash manifest or old transcript; no overwrite/retry
+    on a partial failure. The original remains in the immutable intake slot.
+    This first preparation adapter supports MP4 only; MOV/WebM remain import
+    and preview formats until the existing editor/render seam supports them.
+    """
+    if enabled is not True:
+        raise ValueError("local transcription disabled")
+    if (language not in ("ru", "en") or not workspace.is_absolute()
+            or workspace != workspace.resolve() or workspace.parent != root.parent
+            or workspace == root or not workspace.is_dir()
+            or sorted(p.name for p in workspace.iterdir()) != ["config"]
+            or not safe_path(workspace, workspace / "config")):
+        raise ValueError("fresh trusted local analysis workspace required")
+    if (not model_dir.is_absolute() or model_dir != model_dir.resolve()
+            or not model_dir.is_dir() or any(not (model_dir / name).is_file()
+                    for name in ("model.bin", "config.json", "tokenizer.json"))):
+        raise ValueError("install the complete local Faster Whisper model first")
+    with staged_executor.fixture_lock(root):
+        receipt, original = local_intake.verified_source(root, enabled, source_id=source_id,
+                                                        source_sha256=source_sha256)
+        if Path(receipt.filename).suffix.lower() != ".mp4" or local_intake._format(original) != "mov":
+            raise ValueError("local transcription preparation currently supports MP4")
+        probe, ffmpeg = local_intake._tools()
+        # Fixed source-name identity, no user path. Preserve the full digest.
+        # Fresh config comes from the trusted caller, not from HTTP.
+        render_cfg = load_render_config(workspace / "config/render.yaml")
+        r0_cfg = load_r0_config(workspace / "config/r0.yaml")
+        # Require room for the original copy plus the local audio/cache budget.
+        # The existing audio configuration is trusted; no browser override.
+        if shutil.disk_usage(workspace).free < receipt.binding.intent.source_size + 2 * 1024**3:
+            raise ValueError("insufficient local analysis storage")
+        for folder in ("inputs", "cache", "manifests", "transcripts", "reviews"):
+            (workspace / folder).mkdir(mode=0o700)
+        source = workspace / "inputs" / (source_id + ".mp4")
+        with original.open("rb") as src, source.open("xb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+            dst.flush()
+            os.fsync(dst.fileno())
+        source.chmod(0o400)
+        if (source.stat().st_size != receipt.binding.intent.source_size
+                or state.file_sha256(source) != source_sha256
+                or local_intake.verified_source(root, enabled, source_id=source_id,
+                                                source_sha256=source_sha256)[0] != receipt):
+            raise ValueError("local source changed during staging")
+        setup = load_or_auto_calibrate(workspace / "calibrations", source_sha256, source.name,
+            get_frame_size=lambda: _probe_frame_size_for_auto(source, ffprobe=probe))
+        cache = workspace / "cache"
+        audio = extract_audio(source, render_cfg.audio_extract, cache,
+                              ffmpeg=ffmpeg, source_sha=source_sha256)
+        backend = FasterWhisperBackend(model_size=str(model_dir), device="cpu",
+                                       compute_type="int8", local_files_only=True)
+        tx = transcribe(audio, cache, backend=backend, language=language,
+                        chunking_cfg=r0_cfg.chunking, audio_cfg=render_cfg.audio_extract,
+                        ffmpeg=ffmpeg)
+        if (tx.source_sha256 != source_sha256 or tx.provider != "faster_whisper"
+                or tx.model != str(model_dir)
+                or any(not w.word.strip() or not math.isfinite(w.t0) or not math.isfinite(w.t1)
+                       or not 0 <= w.t0 <= w.t1 <= receipt.duration_s + 0.5 for w in tx.words)
+                or state.file_sha256(source) != source_sha256
+                or local_intake.verified_source(root, enabled, source_id=source_id,
+                                                source_sha256=source_sha256)[0] != receipt):
+            raise ValueError("transcript or source identity invalid")
+        from autoreels import __main__ as cli
+        manifest = Manifest(source=source.name, source_sha256=source_sha256,
+            source_hash_scheme="full", source_path="", source_kind=r0_cfg.source_kind,
+            duration_preset=r0_cfg.duration_preset, setup=setup,
+            run_key=cli._run_key(source_sha256, r0_cfg.duration_preset),
+            transcript_params_key=transcript_identity(tx), reels=[])
+        path = workspace / "manifests" / (source_id + ".json")
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(manifest.model_dump_json())
+            handle.flush()
+            os.fsync(handle.fileno())
+        # No model was used for selecting clips here. An empty transcript is
+        # valid (silence); the downstream coordinator must report no speech.
+        return path, tx

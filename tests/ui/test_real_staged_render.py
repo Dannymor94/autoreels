@@ -1252,3 +1252,87 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     print("UX-B1 PASS: actual local intake -> verified source -> existing generated Autocut -> edit -> decoded MP4")
     print("WORK-02 PASS: real Autocut selection -> source-bound editor -> edit -> exact frozen revision -> decoded MP4")
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
+
+
+def test_b2c_local_transcription_preparation(tmp_path, monkeypatch):
+    """Actual imported MP4 and audio extraction; only ASR inference is a spy.
+
+    CI has no installed Whisper model. Do not claim recognition quality.
+    Check the exact input audio, offline model arguments, transcript identity
+    and existing Manifest/cache contract without any external request.
+    """
+    import asyncio
+    import sys
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from fastapi import Request
+    from autoreels.orchestr import local_intake, local_transcription
+    from autoreels.cloud.transcribe import transcript_identity
+    from autoreels import __main__ as cli
+    root = tmp_path / "intake"
+    root.mkdir()
+    work = tmp_path / "analysis"
+    work.mkdir()
+    _stage_config(work, monkeypatch)
+    # The preparation workspace is intentionally fresh apart from config.
+    (work / "inputs").rmdir()
+    (work / "reviews").rmdir()
+    source = tmp_path / "generated.mp4"
+    run("-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+        "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        "-t", "3", source)
+    raw = source.read_bytes()
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+    request = Request({"type": "http", "method": "PUT",
+        "headers": [(b"content-length", str(len(raw)).encode())]}, receive)
+    imported = asyncio.run(local_intake.admit(root, True, "generated.mp4", str(uuid4()), request))
+    model = tmp_path / "model"
+    model.mkdir()
+    args = dict(enabled=True, source_id=imported.source_id,
+                source_sha256=imported.source_sha256, model_dir=model)
+    with pytest.raises(ValueError, match="complete local"):
+        local_transcription.prepare(root, work, **args)
+    assert sorted(p.name for p in work.iterdir()) == ["config"]
+    for name in ("model.bin", "config.json", "tokenizer.json"):
+        (model / name).write_bytes(b"test-only placeholder")
+    calls = []
+    class Model:
+        def __init__(self, path, **kwargs):
+            assert path == str(model)
+            assert kwargs == dict(device="cpu", compute_type="int8", local_files_only=True)
+        def transcribe(self, audio, **kwargs):
+            assert kwargs == dict(language="ru", word_timestamps=True)
+            assert Path(audio).stem == imported.source_sha256
+            assert Path(audio).stat().st_size > 0
+            run("-v", "error", "-xerror", "-i", audio, "-map", "0:a:0", "-f", "null", "-")
+            calls.append(audio)
+            return [SimpleNamespace(words=[
+                SimpleNamespace(word="Тест.", start=0.1, end=0.8),
+                SimpleNamespace(word="Проверка.", start=1.0, end=1.8)])], SimpleNamespace(language="ru")
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected provider, archive or pull")
+    monkeypatch.setattr(cli, "_make_pool", forbidden)
+    monkeypatch.setattr(cli, "build_pool", forbidden)
+    monkeypatch.setattr(cli, "_git_pull", forbidden)
+    monkeypatch.setattr(cli, "_archive_video", forbidden)
+    path, tx = local_transcription.prepare(root, work, **args)
+    assert len(calls) == 1
+    assert tx.provider == "faster_whisper" and tx.source_sha256 == imported.source_sha256
+    assert [w.word for w in tx.words] == ["Тест.", "Проверка."]
+    manifest = Manifest.model_validate_json(path.read_bytes())
+    assert manifest.source_sha256 == sha(source) == imported.source_sha256
+    assert manifest.source_hash_scheme == "full" and manifest.source_path == ""
+    assert manifest.transcript_params_key == transcript_identity(tx)
+    assert cli._resolve_cached_transcript(manifest, work / "cache") == tx
+    assert not manifest.reels and not list((work / "reviews").iterdir())
+    assert sha(work / "inputs" / manifest.source) == sha(source)
+    receipt, original = local_intake.verified_source(root, True,
+        source_id=imported.source_id, source_sha256=imported.source_sha256)
+    assert sha(original) == receipt.binding.intent.source_sha256
+    with pytest.raises(ValueError, match="fresh trusted"):
+        local_transcription.prepare(root, work, **args)
+    assert len(calls) == 1
+    print("UX-B2C PASS: actual imported MP4/audio extraction -> offline ASR interface (inference spy) -> full-hash transcript/Manifest")
