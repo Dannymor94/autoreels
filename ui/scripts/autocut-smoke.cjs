@@ -9,8 +9,17 @@ const base="https://127.0.0.1:8768";
 async function main(){
   const browser=await chromium.launch({channel:"chrome",headless:true});
   try{
-    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},
-      httpCredentials:{username:"owner",password:"synthetic-only-not-a-real-password"}});
+    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+    // Playwright httpCredentials enables Chromium Fetch interception, which
+    // can materialize large request bodies in the debugger. Use preemptive
+    // Basic auth only in this isolated generated-source test. The server
+    // still checks the exact same auth/Origin/Host and streams all bytes.
+    // No real credentials; no production auth change. Other HTTPS smoke
+    // continues to exercise the actual Basic challenge via httpCredentials.
+    const unauthenticated=await context.request.get(base+"/api/health");
+    assert.equal(unauthenticated.status(),401);
+    assert.match(unauthenticated.headers()["www-authenticate"],/^Basic /);
+    await context.setExtraHTTPHeaders({Authorization:"Basic "+Buffer.from("owner:synthetic-only-not-a-real-password").toString("base64")});
     try{
       const page=await context.newPage();
       let phase="setup";
@@ -56,7 +65,7 @@ async function main(){
         try{
           await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
           await success.or(failure).first().waitFor({timeout:180000});
-          assert.ok(await success.isVisible(),await failure.first().textContent({timeout:1000}).catch(()=>"intake not confirmed"));
+          if(!await success.isVisible())throw Error(await failure.first().textContent({timeout:1000}).catch(()=>"intake not confirmed"));
         }catch(e){
           diagnostics();
           if(!page.isClosed())console.error("intake UI",await picker.innerText({timeout:1000}).catch(()=>"unavailable"));
