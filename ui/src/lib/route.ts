@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 export type DemoExportRef={revision:number;sha:string;uid:string};
 export type Route =
   | { name: "sources" }
+  | { name: "add"; from: "sources"|"editor" }
   | { name: "export"; cut?:DemoExportRef; invalidCut?:true }
   | { name: "jobs" }
   | { name: "editor" }
@@ -28,6 +29,8 @@ export function parseRoute(hash: string): Route {
        !/^[0-9a-f]{64}$/.test(sha)||!/^[0-9a-f]{64}$/.test(uid))return {name:"export",invalidCut:true};
     return {name:"export",cut:{revision:Number(revision),sha,uid}};
   }
+  if(parts[0]==="add"&&!query&&(parts.length===1||(parts.length===2&&parts[1]==="editor")))
+    return {name:"add",from:parts[1]==="editor"?"editor":"sources"};
   if (parts.length === 1 && parts[0] === "jobs") return { name: "jobs" };
   if (parts.length === 1 && parts[0] === "editor") return {name:"editor"};
   if (parts.length === 1 && parts[0] === "settings") return {name:"settings"};
@@ -43,6 +46,7 @@ export function parseRoute(hash: string): Route {
 
 export function formatRoute(r: Route): string {
   if (r.name === "sources") return "#/";
+  if (r.name === "add") return r.from==="editor"?"#/add/editor":"#/add";
   if (r.name === "export") return r.invalidCut?"#/export?invalid=1":r.cut?
     "#/export?"+new URLSearchParams({demo_revision:String(r.cut.revision),demo_sha:r.cut.sha,demo_uid:r.cut.uid}):"#/export";
   if (r.name === "jobs" || r.name === "editor" || r.name === "settings") return "#/"+r.name;

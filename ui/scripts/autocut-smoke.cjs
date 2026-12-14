@@ -12,8 +12,8 @@ async function main(){
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
       const get=path=>page.evaluate(async p=>{const r=await fetch(p);if(!r.ok)throw Error(String(r.status));return r.json();},path);
-      const offer=page.getByRole("region",{name:"Предложение Autocut"});
-      await offer.getByRole("button",{name:"Утвердить клип"}).waitFor();
+      const offer=page.getByRole("region",{name:"Предложенный ролик"});
+      await offer.getByRole("button",{name:"Редактировать ролик"}).waitFor();
       const proposal=await get("/api/autocut-proposal");
       assert.equal(proposal.accepted,false);
       assert.equal((await get("/api/registered-editor")).enabled,false);
@@ -24,8 +24,8 @@ async function main(){
       },proposal);
       assert.equal(reject,409);
       assert.equal((await get("/api/autocut-proposal")).accepted,false);
-      await offer.getByRole("button",{name:"Утвердить клип"}).click();
-      await editor.getByText("Autocut · утверждённый синтетический клип",{exact:true}).waitFor();
+      await offer.getByRole("button",{name:"Редактировать ролик"}).click();
+      await editor.getByText("Тестовый ролик · готов к монтажу",{exact:true}).waitFor();
       const initial=await get("/api/registered-editor");
       assert.equal((await get("/api/autocut-proposal")).accepted,true);
       assert.equal(initial.plan_sha256,proposal.plan_sha256);

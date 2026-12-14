@@ -149,13 +149,14 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     }catch{if(ticket===generation.current)setProposalError(true);}
     finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
   }
-  if(proposal&&!state?.enabled)return <section className="v2-panel" aria-label="Предложение Autocut">
-    <h2>Выберите предложенный клип</h2>
-    <p className="secondary">Сгенерированный тестовый исходник. Редактор и экспорт откроются только после утверждения.</p>
+  if(proposal&&!state?.enabled)return <section className="v2-panel" aria-label="Предложенный ролик">
+    <h2>Предложенный ролик</h2>
+    <p className="secondary">Учебное видео. Откройте предложенный ролик, чтобы изменить монтаж и сохранить MP4.</p>
     <h3>{proposal.title}</h3>
-    <p>{proposal.label} · {sec(proposal.duration_s)} · оценка {proposal.score}</p>
-    <button className="v2-primary" type="button" disabled={busy} onClick={()=>void approveProposal()}>Утвердить клип</button>
-    {(proposalError||failure)&&<p role="alert">Утверждение не подтверждено. Можно повторить тот же выбор. <button disabled={busy} onClick={()=>void load()}>Обновить</button></p>}
+    <p>Длительность: {sec(proposal.duration_s)}</p>
+    <details><summary>Подробнее о предложении</summary><p>{proposal.label} · оценка {proposal.score}</p></details>
+    <button className="v2-primary" type="button" disabled={busy} onClick={()=>void approveProposal()}>Редактировать ролик</button>
+    {(proposalError||failure)&&<p role="alert">Не удалось подтвердить открытие ролика. Повторите тот же выбор. <button disabled={busy} onClick={()=>void load()}>Обновить</button></p>}
   </section>;
   if(!state?.enabled||!state.plan){
     return failure?<section className="v2-panel" role="alert">Рабочий тестовый план недоступен. <button disabled={busy} onClick={()=>void load()}>Повторить</button></section>:null;
@@ -192,7 +193,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   }
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
-    <p className="secondary">{state.project_id.startsWith("autocut-")?"Autocut · утверждённый синтетический клип":"Изолированный синтетический проект. Общая история правок для всех клипов."}</p>
+    <p className="secondary">{state.project_id.startsWith("autocut-")?"Тестовый ролик · готов к монтажу":"Учебное видео. История правок сохраняется для всех роликов."}</p>
     {leaveBlocked&&<div className="v2-panel" role="alert">
       Переход заблокирован: результат сохранения ещё не подтверждён. Дождитесь ответа или повторите ту же операцию. Не закрывайте и не обновляйте вкладку.
       <button type="button" onClick={()=>setLeaveBlocked(false)}>Остаться в редакторе</button>
