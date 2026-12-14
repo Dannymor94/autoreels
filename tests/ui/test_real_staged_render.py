@@ -1,6 +1,7 @@
 """UI-204B: actual FFmpeg on generated fixtures, no owner media or providers."""
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 
