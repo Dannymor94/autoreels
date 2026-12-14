@@ -107,6 +107,11 @@ def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate:
         if any(not plain_subtitle(w.word) for r in manifest.reels for w in r.subtitles):
             raise ValueError("unsupported ASS control characters in registered plan")
         files.append(("registered-runtime-v1", runtime_snapshot(root)[0]))
+        from . import autocut_policy
+        if stem == autocut_policy.STEM:
+            if source_binding is None or source_binding.intent.mode != "auto" or source_binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES:
+                raise ValueError("bounded generated Autocut source required")
+            files.append(("autocut-policy-v1", autocut_policy.fingerprint()))
     snapshot = json.dumps(
         {"version": "fixture-v1", "profile": "h264", "encoder": "libx264",
          "archive_source": False, "pull_first": False, "fallback": False,

@@ -53,6 +53,73 @@
         "title": "AnalysisDefaults",
         "type": "object"
       },
+      "AutocutProposal": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "proposal_sha256": {
+            "title": "Proposal Sha256",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted",
+          "label",
+          "title",
+          "score",
+          "duration_s",
+          "proposal_sha256",
+          "source_sha256",
+          "plan_sha256"
+        ],
+        "title": "AutocutProposal",
+        "type": "object"
+      },
+      "AutocutSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "proposal_sha256": {
+            "title": "Proposal Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "proposal_sha256"
+        ],
+        "title": "AutocutSelection",
+        "type": "object"
+      },
       "BatchMemberView": {
         "properties": {
           "artifact_ready": {
@@ -3123,6 +3190,60 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/autocut-proposal": {
+      "get": {
+        "operationId": "autocut_proposal_view_api_autocut_proposal_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutocutProposal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Autocut Proposal View"
+      },
+      "put": {
+        "operationId": "autocut_proposal_accept_api_autocut_proposal_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutocutSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredEditorView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Autocut Proposal Accept"
+      }
+    },
     "/api/capabilities": {
       "get": {
         "operationId": "capabilities_api_capabilities_get",
@@ -3920,6 +4041,61 @@
           }
         },
         "summary": "Registered Editor Command"
+      }
+    },
+    "/api/registered-editor/source": {
+      "get": {
+        "operationId": "registered_source_preview_api_registered_editor_source_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plan_sha256",
+            "required": true,
+            "schema": {
+              "title": "Plan Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clip_uid",
+            "required": true,
+            "schema": {
+              "title": "Clip Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registered Source Preview"
       }
     },
     "/api/registered-editor/timeline": {

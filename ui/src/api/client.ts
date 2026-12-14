@@ -24,6 +24,8 @@ export type WholeView = components["schemas"]["WholeView"];
 export type WholeCommand = components["schemas"]["WholeCommand"];
 export type DemoEditorView = components["schemas"]["DemoEditorView"];
 export type RegisteredEditorView = components["schemas"]["RegisteredEditorView"];
+export type AutocutProposal = components["schemas"]["AutocutProposal"];
+export type AutocutSelection = components["schemas"]["AutocutSelection"];
 export type TimelineCommand = components["schemas"]["TimelineCommand"];
 export type ExportView = components["schemas"]["ExportView"];
 export type BatchMemberView = components["schemas"]["BatchMemberView"];
@@ -77,6 +79,8 @@ export const api = {
     "/api/synthetic-cut/subtitle-preview?"+new URLSearchParams({base_revision:String(state.revision),base_plan_sha256:state.plan_sha256,clip_uid:state.clip_uid,number:String(number),replacement}),true),
   syntheticWhole: () => get<WholeView>("/api/synthetic-whole",true),
   saveSyntheticWhole: (body:WholeCommand) => put<WholeView>("/api/synthetic-whole",body),
+  autocutProposal: () => get<AutocutProposal>("/api/autocut-proposal",true),
+  acceptAutocutProposal: (body:AutocutSelection) => put<RegisteredEditorView>("/api/autocut-proposal",body),
   registeredBatch: () => get<BatchMemberView[]>("/api/registered-batch",true),
   commandRegisteredBatch: (body:ExportCommand[]) => put<BatchMemberView[]>("/api/registered-batch",body),
   registeredExport: () => get<ExportView>("/api/registered-export",true),

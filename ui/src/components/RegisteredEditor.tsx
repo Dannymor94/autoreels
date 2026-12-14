@@ -1,8 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {formatRoute,navigate,registerEditorLeaveGuard,type Route} from "../lib/route";
-import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView} from "../api/client";
+import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView,type AutocutProposal} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
 import {RegisteredBatch} from "./RegisteredBatch";
+import {RegisteredPlanPreview} from "./RegisteredPlanPreview";
 
 export type RegisteredAvailability="loading"|"enabled"|"disabled"|"error";
 type Command=DemoCommand|TimelineCommand;
@@ -17,7 +18,11 @@ const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 // queries. A clip switch is a read, not a new project or a new revision.
 export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredAvailability)=>void}){
   const [state,setState]=useState<RegisteredEditorView|null>(null);
+  const [proposal,setProposal]=useState<AutocutProposal|null>(null);
+  const [proposalError,setProposalError]=useState(false);
   const current=useRef<RegisteredEditorView|null>(null);
+  const stopPreview=useRef<(()=>void)|null>(null);
+  const exportMedia=useRef<HTMLVideoElement|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
   const [failure,setFailure]=useState<Failure|null>(null);
@@ -58,7 +63,9 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       current.current=next;setState(next);onAvailability("disabled");return true;
     }
     const selected=next.clips?.find(c=>c.clip_uid===next.clip_uid);
-    if(next.project_id!=="registered-editor-v1"||!next.plan||!selected||
+    const autocut=/^autocut-[a-f0-9]{56}$/.test(next.project_id);
+    if((next.project_id!=="registered-editor-v1"&&!autocut)||!next.plan||!selected||
+        (autocut&&(next.clips.length!==1||selected.clip_alias!=="r01"))||
         !Number.isInteger(next.revision)||next.revision<0||next.revision>100||!digest(next.plan_sha256)||
         next.clips.length<1||next.clips.length>16||
         new Set(next.clips.map(c=>c.clip_uid)).size!==next.clips.length||
@@ -71,7 +78,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       throw Error("registered snapshot identity mismatch");
     if(previous?.enabled&&(next.project_id!==previous.project_id||
         JSON.stringify(next.clips)!==JSON.stringify(previous.clips)||
-        next.revision<previous.revision||
+        next.plan.recorded_source_id!==previous.plan?.recorded_source_id||next.revision<previous.revision||
         (next.revision===previous.revision&&next.plan_sha256!==previous.plan_sha256)))
       throw Error("stale registered snapshot");
     const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("plan-v1:"+next.plan_sha256+":"+selected.clip_alias));
@@ -84,7 +91,26 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     if(guard.current||pending.current)return;
     const ticket=++generation.current;guard.current=true;setBusy(true);setFailure(null);
     if(!current.current?.enabled)onAvailability("loading");
-    try{await accept(await api.registeredEditor(uid),uid,ticket);}
+    try{
+      const next=await api.registeredEditor(uid);
+      if(!next.enabled){
+        try{
+          const offered=await api.autocutProposal();
+          if(ticket!==generation.current)return;
+          if(offered.accepted){
+            await accept(await api.registeredEditor(uid),uid,ticket);setProposal(null);
+          }else{
+            setProposal(offered);setProposalError(false);
+            onAvailability("enabled");
+          }
+        }catch(error){
+          if(!(error instanceof ApiResponseError)||error.status!==404)throw error;
+          await accept(next,uid,ticket);
+        }
+      }else{
+        await accept(next,uid,ticket);setProposal(null);
+      }
+    }
     catch{if(ticket===generation.current){setFailure("read");if(!current.current?.enabled)onAvailability("error");}}
     finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
   }
@@ -112,6 +138,25 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
       }else setFailure("unknown");
     }finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
   }
+  async function approveProposal(){
+    if(!proposal||guard.current)return;
+    const ticket=++generation.current;guard.current=true;setBusy(true);setProposalError(false);
+    try{
+      const next=await api.acceptAutocutProposal({label:proposal.label,proposal_sha256:proposal.proposal_sha256});
+      if(next.plan?.recorded_source_id!=="full:"+proposal.source_sha256||
+          (next.revision===0&&next.plan_sha256!==proposal.plan_sha256))throw Error("proposal identity mismatch");
+      if(await accept(next,undefined,ticket))setProposal(null);
+    }catch{if(ticket===generation.current)setProposalError(true);}
+    finally{if(ticket===generation.current){guard.current=false;setBusy(false);}}
+  }
+  if(proposal&&!state?.enabled)return <section className="v2-panel" aria-label="Предложение Autocut">
+    <h2>Выберите предложенный клип</h2>
+    <p className="secondary">Сгенерированный тестовый исходник. Редактор и экспорт откроются только после утверждения.</p>
+    <h3>{proposal.title}</h3>
+    <p>{proposal.label} · {sec(proposal.duration_s)} · оценка {proposal.score}</p>
+    <button className="v2-primary" type="button" disabled={busy} onClick={()=>void approveProposal()}>Утвердить клип</button>
+    {(proposalError||failure)&&<p role="alert">Утверждение не подтверждено. Можно повторить тот же выбор. <button disabled={busy} onClick={()=>void load()}>Обновить</button></p>}
+  </section>;
   if(!state?.enabled||!state.plan){
     return failure?<section className="v2-panel" role="alert">Рабочий тестовый план недоступен. <button disabled={busy} onClick={()=>void load()}>Повторить</button></section>:null;
   }
@@ -147,7 +192,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   }
   return <section className="v2-panel synthetic-editor registered-editor" aria-label="Зарегистрированный редактор">
     <h2>Монтажный план</h2>
-    <p className="secondary">Изолированный синтетический проект. Общая история правок для всех клипов.</p>
+    <p className="secondary">{state.project_id.startsWith("autocut-")?"Autocut · утверждённый синтетический клип":"Изолированный синтетический проект. Общая история правок для всех клипов."}</p>
     {leaveBlocked&&<div className="v2-panel" role="alert">
       Переход заблокирован: результат сохранения ещё не подтверждён. Дождитесь ответа или повторите ту же операцию. Не закрывайте и не обновляйте вкладку.
       <button type="button" onClick={()=>setLeaveBlocked(false)}>Остаться в редакторе</button>
@@ -166,7 +211,11 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
           outline:c.clip_uid===state.clip_uid?"2px solid currentColor":undefined}}>{name(c.clip_alias)}</button>)}
     </div>
     <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)} · {busy?"Обновление…":failure?"Требуется проверка":dirty?"Не сохранено":"Сохранено"}</p>
-    <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>
+    {state.project_id.startsWith("autocut-")&&valid?
+      <RegisteredPlanPreview key={state.revision+":"+state.plan_sha256+":"+state.clip_uid}
+        plan={plan} revision={state.revision} clipUid={state.clip_uid} locked={navigationLocked}
+        stopRef={stopPreview} onStart={()=>exportMedia.current?.pause()}/>:
+      <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>}
     {!valid&&<p role="alert">Несогласованная ревизия. Обновите план.</p>}
     <div className="synthetic-word-list">
       <button style={{minHeight:44}} disabled={editLocked||dirty||!state.can_undo} onClick={()=>timeline("undo")}>Отменить правку</button>
@@ -201,7 +250,8 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     <details><summary>История правок ({state.operations.length})</summary>
       {state.operations.map((entry,i)=><p key={state.revision-i}>#{state.revision-i} · {label(entry)}</p>)}
     </details>
-    <RegisteredExport editor={state} locked={navigationLocked}/>
+    <RegisteredExport editor={state} locked={navigationLocked}
+      mediaRef={exportMedia} onPlaybackOrRenderStart={()=>stopPreview.current?.()}/>
     <RegisteredBatch editor={state} locked={navigationLocked}/>
   </section>;
 }

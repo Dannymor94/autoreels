@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/autocut-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Autocut Proposal View */
+        get: operations["autocut_proposal_view_api_autocut_proposal_get"];
+        /** Autocut Proposal Accept */
+        put: operations["autocut_proposal_accept_api_autocut_proposal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/capabilities": {
         parameters: {
             query?: never;
@@ -221,6 +239,23 @@ export interface paths {
         get: operations["registered_editor_view_api_registered_editor_get"];
         /** Registered Editor Command */
         put: operations["registered_editor_command_api_registered_editor_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/registered-editor/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered Source Preview */
+        get: operations["registered_source_preview_api_registered_editor_source_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -513,6 +548,32 @@ export interface components {
             min_sec: number;
             /** Target Sec */
             target_sec: number;
+        };
+        /** AutocutProposal */
+        AutocutProposal: {
+            /** Accepted */
+            accepted: boolean;
+            /** Duration S */
+            duration_s: number;
+            /** Label */
+            label: string;
+            /** Plan Sha256 */
+            plan_sha256: string;
+            /** Proposal Sha256 */
+            proposal_sha256: string;
+            /** Score */
+            score: number;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Title */
+            title: string;
+        };
+        /** AutocutSelection */
+        AutocutSelection: {
+            /** Label */
+            label: string;
+            /** Proposal Sha256 */
+            proposal_sha256: string;
         };
         /** BatchMemberView */
         BatchMemberView: {
@@ -1413,6 +1474,59 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    autocut_proposal_view_api_autocut_proposal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutocutProposal"];
+                };
+            };
+        };
+    };
+    autocut_proposal_accept_api_autocut_proposal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutocutSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     capabilities_api_capabilities_get: {
         parameters: {
             query?: never;
@@ -1873,6 +1987,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisteredEditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registered_source_preview_api_registered_editor_source_get: {
+        parameters: {
+            query: {
+                revision: number;
+                plan_sha256: string;
+                clip_uid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
