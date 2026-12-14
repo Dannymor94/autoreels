@@ -125,6 +125,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/local-analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Analysis View */
+        get: operations["local_analysis_view_api_local_analysis_get"];
+        /** Local Analysis Start */
+        put: operations["local_analysis_start_api_local_analysis_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/local-intake": {
         parameters: {
             query?: never;
@@ -1063,6 +1081,24 @@ export interface components {
             /** Verdict */
             verdict: string;
         };
+        /** LocalAnalysisStart */
+        LocalAnalysisStart: {
+            /** Source Id */
+            source_id: string;
+            /** Source Sha256 */
+            source_sha256: string;
+        };
+        /** LocalAnalysisView */
+        LocalAnalysisView: {
+            /** Source Id */
+            source_id: string;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Status */
+            status: string;
+            /** Titles */
+            titles: string[];
+        };
         /** LocalIntakeView */
         LocalIntakeView: {
             /** Codec */
@@ -1777,6 +1813,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyntheticJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_analysis_view_api_local_analysis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAnalysisView"];
+                };
+            };
+        };
+    };
+    local_analysis_start_api_local_analysis_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalAnalysisStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAnalysisView"];
                 };
             };
             /** @description Validation Error */

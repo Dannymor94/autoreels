@@ -987,7 +987,7 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False, analysis_ledger=None):
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False, analysis_ledger=None, prepare_only=False):
     """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
@@ -1085,6 +1085,10 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
     monkeypatch.setattr(cli, "_git_pull", forbidden)
     monkeypatch.setattr(cli, "_archive_video", forbidden)
     monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
+    if prepare_only:
+        assert admit_first and analysis_ledger is None
+        return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+                None, base_path, decode, forbidden)
     if analysis_ledger is None:
         assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
             check=False, clips=2, llm="none", scenario=False) == 0

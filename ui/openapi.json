@@ -1798,6 +1798,56 @@
         "title": "LegacyReview",
         "type": "object"
       },
+      "LocalAnalysisStart": {
+        "additionalProperties": false,
+        "properties": {
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_sha256"
+        ],
+        "title": "LocalAnalysisStart",
+        "type": "object"
+      },
+      "LocalAnalysisView": {
+        "properties": {
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_sha256",
+          "status",
+          "titles"
+        ],
+        "title": "LocalAnalysisView",
+        "type": "object"
+      },
       "LocalIntakeView": {
         "properties": {
           "codec": {
@@ -3671,6 +3721,60 @@
           }
         },
         "summary": "Job Command"
+      }
+    },
+    "/api/local-analysis": {
+      "get": {
+        "operationId": "local_analysis_view_api_local_analysis_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAnalysisView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Local Analysis View"
+      },
+      "put": {
+        "operationId": "local_analysis_start_api_local_analysis_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAnalysisStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAnalysisView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Analysis Start"
       }
     },
     "/api/local-intake": {

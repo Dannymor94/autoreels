@@ -9,7 +9,7 @@ from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
-from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake
+from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake, local_analysis_http
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -164,6 +164,22 @@ def health():
 @app.get("/api/capabilities", response_model=CapabilitiesResponse)
 def capabilities():
     return pipeline_gateway.capabilities()
+
+
+@app.get("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
+def local_analysis_view():
+    s = _cfg.settings
+    control = local_analysis_http.require(s.root, s.local_intake,
+                                          getattr(app.state, "local_analysis", None))
+    return local_analysis_http.view(control)
+
+
+@app.put("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
+def local_analysis_start(body: local_analysis_http.LocalAnalysisStart):
+    s = _cfg.settings
+    control = local_analysis_http.require(s.root, s.local_intake,
+                                          getattr(app.state, "local_analysis", None))
+    return local_analysis_http.start(control, body)
 
 
 @app.get("/api/local-intake", response_model=local_intake.LocalIntakeView)
