@@ -255,3 +255,9 @@ def test_local_intake_boundary_and_persistence(private, monkeypatch, tmp_path):
         assert client.get(endpoint,auth=AUTH).json()==data
         assert "media-src 'self' blob:;" in client.get("/api/health",auth=AUTH).headers["content-security-policy"]
         assert not (root/"inputs").exists() # Not registered with legacy fixture executor.
+        original=folder/"accepted"/"source.bin"
+        original.chmod(0o600)
+        with original.open("r+b") as f:
+            f.write(b"BAD!")
+        assert client.get(endpoint,auth=AUTH).status_code==503
+        assert client.get(preview,auth=AUTH).status_code==503

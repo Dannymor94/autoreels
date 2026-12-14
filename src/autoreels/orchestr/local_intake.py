@@ -68,6 +68,7 @@ class Receipt(BaseModel):
     codec: str
     preview_sha256: str
     preview_duration_s: float
+    source_signature: tuple[int, int, int, int, int]
 
 
 def _error(status, detail):
@@ -85,6 +86,11 @@ def _folder(root: Path) -> Path:
 
 def _regular(root, path):
     return safe_path(root, path) and path.is_file() and stat.S_ISREG(path.stat().st_mode)
+
+
+def _signature(path):
+    st = path.stat()
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
 def _valid_name(name):
@@ -143,6 +149,7 @@ def _read_receipt(root, folder):
                 or i.target_id != "local-desktop" or i.target_kind != "desktop" or i.mode != "auto"
                 or not re.fullmatch(r"local-[0-9a-f]{32}", i.stem)
                 or not 0 < i.source_size <= MAX_SOURCE_BYTES or source.stat().st_size != i.source_size
+                or _signature(source) != rec.source_signature
                 or not 0 < preview.stat().st_size <= MAX_PREVIEW_BYTES
                 or not re.fullmatch(r"[a-f0-9]{64}", rec.preview_sha256)
                 or not 0 < rec.duration_s <= MAX_DURATION
@@ -285,9 +292,15 @@ def _sync_readonly(path):
 def _finish(root, stage, name, request_id, count, digest, probe, ffmpeg):
     source, preview, receipt_path = (stage / n for n in FILES)
     _space(stage, 0)
+    if source.stat().st_size != count:
+        raise _error(409, "source copy changed")
+    _sync_readonly(source)
+    signature = _signature(source)
     fmt = _format(source)
     duration, width, height, codec = _probe(probe, source, fmt)
     preview_duration = _make_preview(probe, ffmpeg, source, preview, fmt)
+    if _signature(source) != signature:
+        raise _error(409, "source copy changed during preview")
     preview_sha = reviews.artifact_hash(preview)
     binding = ingest.SourceBinding(intent=ingest.SourceIntent(
         stem="local-"+uuid4().hex, source_sha256=digest, source_size=count,
@@ -295,12 +308,12 @@ def _finish(root, stage, name, request_id, count, digest, probe, ffmpeg):
         adapter_version="local-intake-v1")
     rec = Receipt(request_id=request_id, filename=name, binding=binding,
         duration_s=duration, width=width, height=height, codec=codec,
-        preview_sha256=preview_sha, preview_duration_s=preview_duration)
+        preview_sha256=preview_sha, preview_duration_s=preview_duration, source_signature=signature)
     with receipt_path.open("xb") as f:
         f.write(rec.model_dump_json().encode("utf-8"))
         f.flush()
         os.fsync(f.fileno())
-    for path in (source, preview, receipt_path):
+    for path in (preview, receipt_path):
         _sync_readonly(path)
     ingest.sync_directory(stage)
     accepted = stage.parent / "accepted"
@@ -351,7 +364,8 @@ async def admit(root, enabled, name, request_id, request: Request):
                             raise _error(413, "file length exceeded")
                         if chunk:
                             _space(folder, length-count)
-                            await run_in_threadpool(f.write, chunk)
+                            if await run_in_threadpool(f.write, chunk) != len(chunk):
+                                raise _error(503, "incomplete local disk write")
                             digest.update(chunk)
                             count += len(chunk)
                     if count != length:
