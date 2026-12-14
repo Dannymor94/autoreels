@@ -2,6 +2,8 @@
 const assert=require("node:assert/strict");
 const {execFileSync}=require("node:child_process");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),crypto=require("node:crypto");
+// Record browser process exit/stderr, not request payloads.
+process.env.DEBUG=[process.env.DEBUG,"pw:browser"].filter(Boolean).join(",");
 const {chromium}=require(process.env.ARL_PLAYWRIGHT||"playwright");
 const base="https://127.0.0.1:8768";
 async function main(){
@@ -11,6 +13,14 @@ async function main(){
       httpCredentials:{username:"owner",password:"synthetic-only-not-a-real-password"}});
     try{
       const page=await context.newPage();
+      let phase="setup";
+      const diagnostics=()=>{
+        const files=["/sys/fs/cgroup/memory.events","/sys/fs/cgroup/memory.current","/proc/meminfo"];
+        for(const p of files){try{console.error(p,fs.readFileSync(p,"utf8").split("\n").slice(0,8).join("\n"));}catch{}}
+        console.error("node memory",process.memoryUsage());
+      };
+      page.on("crash",()=>{console.error("browser page crashed in",phase);diagnostics();});
+      browser.on("disconnected",()=>{if(phase==="large intake"){console.error("browser disconnected during large intake");diagnostics();}});
       // Real protected HTTPS: generated local file -> browser blob -> explicit
       // streaming admission -> immutable receipt -> compatible local preview.
       const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-intake-"));
@@ -36,9 +46,23 @@ async function main(){
         await picker.getByText(/Тестовый импорт на этот компьютер/).waitFor();
         await picker.getByLabel("Выбрать видео",{exact:true}).setInputFiles(input);
         await picker.getByText(/^Предпросмотр доступен: 160×96/).waitFor();
-        await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
+        phase="large intake";
+        console.log("UX-A2 selected 1280 MiB; starting actual authenticated upload");
+        page.on("requestfailed",r=>{if(r.method()==="PUT"&&new URL(r.url()).pathname==="/api/local-intake")console.error("intake request failed",r.failure()?.errorText);});
+        page.on("response",r=>{if(r.request().method()==="PUT"&&new URL(r.url()).pathname==="/api/local-intake")console.log("intake response status",r.status());});
         const card=page.getByRole("region",{name:"Добавленное видео"});
-        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor({timeout:180000});
+        const success=card.getByText("Видео добавлено на компьютер",{exact:true});
+        const failure=picker.getByText(/^(Добавление не подтверждено|Не удалось проверить видео|Недостаточно свободного места)/);
+        try{
+          await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
+          await success.or(failure).first().waitFor({timeout:180000});
+          assert.ok(await success.isVisible(),await failure.first().textContent({timeout:1000}).catch(()=>"intake not confirmed"));
+        }catch(e){
+          diagnostics();
+          if(!page.isClosed())console.error("intake UI",await picker.innerText({timeout:1000}).catch(()=>"unavailable"));
+          throw e;
+        }
+        phase="receipt";
         const receipt=await page.evaluate(async()=>{const r=await fetch("/api/local-intake");return r.json();});
         assert.equal(receipt.source_sha256,sha);assert.equal(receipt.size_bytes,size);
         assert.equal(receipt.width,160);assert.match(receipt.preview_sha256,/^[a-f0-9]{64}$/);

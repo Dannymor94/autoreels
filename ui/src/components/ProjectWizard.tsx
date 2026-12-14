@@ -3,7 +3,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {api,ApiResponseError} from "../api/client";
 import {localIntakeKey,useLocalIntake,LocalIntakeCard} from "./LocalIntakeCard";
 
-// Selection-only until the local source admission contract is integrated.
+// Browser preview is optional; the explicit local admission verifies the file.
 // A browser decode result is not a trusted file/codec integrity check.
 type VideoMetadata={width:number;height:number;duration:number};
 type LocalSource={file:File;url:string;metadata:VideoMetadata|null;status:"loading"|"ready"|"timeout"|"unsupported"};
@@ -40,11 +40,13 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   }
   const [source,setSource]=useState<LocalSource|null>(null),[selectionError,setSelectionError]=useState(false);
   useEffect(()=>{
-    if(!file)return;
+    // Release the browser decoder and object URL while transferring the file.
+    // Keep the File itself for admission and recovery; recreate preview on failure.
+    if(!file||busy){setSource(null);return;}
     const url=URL.createObjectURL(file);
     setSource({file,url,metadata:null,status:"loading"});
     return ()=>URL.revokeObjectURL(url);
-  },[file]);
+  },[file,busy]);
   const active=source?.file===file?source:null;
   useEffect(()=>{
     if(!active||active.status!=="loading")return;
@@ -73,12 +75,12 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
     }}/></label>
     {file?<p className="wizard-source-name">Выбрано: {file.name} · {(file.size/1048576).toFixed(2)} МиБ</p>:<p className="secondary">Видео ещё не выбрано.</p>}
     {selectionError&&<p role="alert">Выберите непустой файл MP4, MOV или WebM.</p>}
-    {active&&active.status!=="unsupported"&&<video key={active.url} aria-label="Локальный предпросмотр видео" className="wizard-video"
+    {!busy&&active&&active.status!=="unsupported"&&<video key={active.url} aria-label="Локальный предпросмотр видео" className="wizard-video"
       src={active.url} preload="metadata" playsInline controls onLoadedMetadata={e=>loaded(e.currentTarget,active.url)} onError={()=>failed(active.url)}/>}
-    {file&&(!active||active.status==="loading")&&<p role="status">Открываем предпросмотр…</p>}
-    {active?.status==="ready"&&active.metadata&&<p role="status">Предпросмотр доступен: {active.metadata.width}×{active.metadata.height} · {durationLabel(active.metadata.duration)}</p>}
-    {active?.status==="timeout"&&<p role="status">Предпросмотр загружается дольше обычного. Можно подождать или выбрать другое видео. Это не означает, что файл повреждён.</p>}
-    {active?.status==="unsupported"&&<p role="alert">Браузер не смог открыть предпросмотр. Сам файл не проверен. Можно выбрать другое видео.</p>}
+    {!busy&&file&&(!active||active.status==="loading")&&<p role="status">Открываем предпросмотр…</p>}
+    {!busy&&active?.status==="ready"&&active.metadata&&<p role="status">Предпросмотр доступен: {active.metadata.width}×{active.metadata.height} · {durationLabel(active.metadata.duration)}</p>}
+    {!busy&&active?.status==="timeout"&&<p role="status">Предпросмотр загружается дольше обычного. Можно подождать или выбрать другое видео. Это не означает, что файл повреждён.</p>}
+    {!busy&&active?.status==="unsupported"&&<p role="alert">Браузер не смог открыть предпросмотр. Сам файл не проверен. Можно выбрать другое видео.</p>}
     {enabled&&file&&file.size>(intake.data?.max_bytes??0)&&<p role="alert">Размер файла превышает 4 ГиБ.</p>}
     {enabled&&<><p className="secondary">Создаётся отдельная локальная копия и короткий предпросмотр. Исходный файл не изменяется.</p>
       <button type="button" className="v2-primary" disabled={!file||busy||!!error||file.size>(intake.data?.max_bytes??0)} onClick={()=>void importFile()}>Добавить на компьютер</button>
