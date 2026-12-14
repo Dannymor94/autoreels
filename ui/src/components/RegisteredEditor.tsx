@@ -21,6 +21,8 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
   const [proposal,setProposal]=useState<AutocutProposal|null>(null);
   const [proposalError,setProposalError]=useState(false);
   const current=useRef<RegisteredEditorView|null>(null);
+  const stopPreview=useRef<(()=>void)|null>(null);
+  const exportMedia=useRef<HTMLVideoElement|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
   const [failure,setFailure]=useState<Failure|null>(null);
@@ -211,7 +213,8 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)} · {busy?"Обновление…":failure?"Требуется проверка":dirty?"Не сохранено":"Сохранено"}</p>
     {state.project_id.startsWith("autocut-")&&valid?
       <RegisteredPlanPreview key={state.revision+":"+state.plan_sha256+":"+state.clip_uid}
-        plan={plan} revision={state.revision} clipUid={state.clip_uid} locked={navigationLocked}/>:
+        plan={plan} revision={state.revision} clipUid={state.clip_uid} locked={navigationLocked}
+        stopRef={stopPreview} onStart={()=>exportMedia.current?.pause()}/>:
       <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>}
     {!valid&&<p role="alert">Несогласованная ревизия. Обновите план.</p>}
     <div className="synthetic-word-list">
@@ -247,7 +250,8 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     <details><summary>История правок ({state.operations.length})</summary>
       {state.operations.map((entry,i)=><p key={state.revision-i}>#{state.revision-i} · {label(entry)}</p>)}
     </details>
-    <RegisteredExport editor={state} locked={navigationLocked}/>
+    <RegisteredExport editor={state} locked={navigationLocked}
+      mediaRef={exportMedia} onPlaybackOrRenderStart={()=>stopPreview.current?.()}/>
     <RegisteredBatch editor={state} locked={navigationLocked}/>
   </section>;
 }

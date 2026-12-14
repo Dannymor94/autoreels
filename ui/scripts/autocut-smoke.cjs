@@ -82,10 +82,12 @@ async function main(){
       await seekAndCheck(firstWindow,firstWindow.plan_end-0.35);
       await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
       await page.waitForFunction(w=>{const v=document.querySelector("video[aria-label='Исходник по плану']");return v&&!v.paused&&!v.seeking&&v.currentTime>=w.source_start&&v.currentTime<w.source_start+1;},second,{timeout:10000});
-      await preview.getByRole("button",{name:"Пауза",exact:true}).click();
+      // Leave source playing: starting the export must pause it.
       console.log("WORK-04A/B PASS: explicit exact proposal acceptance, replay, current revision source ranges and window preview");
       const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
       await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).waitFor();
+      await page.waitForFunction(()=>document.querySelector("video[aria-label='Исходник по плану']").paused);
       await page.waitForFunction(async ()=>{
         const r=await fetch("/api/registered-export");
         if(!r.ok)throw Error("export GET "+r.status);
@@ -102,6 +104,17 @@ async function main(){
       assert.equal(artifact.clip_uid,edited.clip_uid);
       assert.match(artifact.artifact_sha256,/^[a-f0-9]{64}$/);
       await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Готовый тестовый MP4']");return v&&v.readyState>=1&&v.videoWidth===360&&v.videoHeight===640&&v.duration>10;},{},{timeout:20000});
+      // Real media elements, both directions, without advancing the editor revision.
+      const output=exp.getByLabel("Готовый тестовый MP4");
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
+      await page.waitForFunction(()=>!document.querySelector("video[aria-label='Исходник по плану']").paused);
+      await output.evaluate(v=>v.play());
+      await page.waitForFunction(()=>document.querySelector("video[aria-label='Исходник по плану']").paused&&!document.querySelector("video[aria-label='Готовый тестовый MP4']").paused);
+      await preview.getByRole("button",{name:"Воспроизвести план",exact:true}).click();
+      await page.waitForFunction(()=>!document.querySelector("video[aria-label='Исходник по плану']").paused&&document.querySelector("video[aria-label='Готовый тестовый MP4']").paused);
+      await preview.getByRole("button",{name:"Пауза",exact:true}).click();
+      assert.equal((await get("/api/registered-editor")).plan_sha256,edited.plan_sha256);
+      console.log("R04-01 PASS: export start pauses preview; mutual playback arbitration");
       const stale=await page.evaluate(async hash=>{const r=await fetch("/api/registered-export/artifact?artifact="+hash,{headers:{Range:"bytes=0-31"}});return r.status;},"0".repeat(64));
       assert.equal(stale,409);
       console.log("WORK-03 PASS: actual Autocut plan edited in HTTPS UI, saved revision rendered as decoded MP4");

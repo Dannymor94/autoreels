@@ -1,8 +1,8 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from "react";
 import type {ClipPlanView} from "../api/client";
 
 // Source-window preview only, not a final crop/effects/audio render.
-export function RegisteredPlanPreview({plan,revision,clipUid,locked}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean}){
+export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onStart}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean;stopRef:RefObject<(()=>void)|null>;onStart:()=>void}){
   const media=useRef<HTMLVideoElement>(null),windowIndex=useRef(0),running=useRef(false),seeking=useRef(false);
   const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(false);
   const duration=plan.planned_duration_s;
@@ -42,6 +42,13 @@ export function RegisteredPlanPreview({plan,revision,clipUid,locked}:{plan:ClipP
       setPosition(Math.min(w.plan_end,w.plan_start+(v.currentTime-w.source_start)/v.playbackRate));
     }
   }
+  // The parent coordinates both players, including a preview awaiting seeked.
+  // Clearing running synchronously prevents an old seek from resuming audio.
+  useLayoutEffect(()=>{
+    const v=media.current;
+    stopRef.current=stop;
+    return ()=>{running.current=false;v?.pause();if(stopRef.current===stop)stopRef.current=null;};
+  },[stopRef]);
   useEffect(()=>{if(locked)stop();},[locked]);
   useEffect(()=>{
     if(!playing)return;
@@ -56,11 +63,11 @@ export function RegisteredPlanPreview({plan,revision,clipUid,locked}:{plan:ClipP
       <video ref={media} src={src} aria-label="Исходник по плану" playsInline preload="metadata"
         style={{width:"100%",maxHeight:280,background:"#111"}}
         onLoadedMetadata={()=>{const v=media.current;if(!v||windows.some(w=>w.source_end>v.duration+0.05)){fail();return;}setReady(true);seek(0);}}
-        onSeeked={()=>{seeking.current=false;resume();}} onTimeUpdate={tick} onEnded={stop} onError={fail}/>
+        onSeeked={()=>{seeking.current=false;resume();}} onPlay={e=>{if(!running.current)e.currentTarget.pause();else onStart();}} onTimeUpdate={tick} onEnded={stop} onError={fail}/>
       <p aria-label="Текст текущего окна" style={{minHeight:"1.5em"}}>{word?.word??" "}</p>
       <button type="button" disabled={!ready||error||locked} onClick={()=>{
         if(running.current){stop();return;}
-        running.current=true;setPlaying(true);seek(position>=duration?0:position);
+        onStart();running.current=true;setPlaying(true);seek(position>=duration?0:position);
       }}>{playing?"Пауза":"Воспроизвести план"}</button>
       <input type="range" min={0} max={duration} step={0.01} value={position} aria-label="Позиция плана"
         disabled={!ready||error||locked} onChange={e=>seek(Number(e.target.value))}/>

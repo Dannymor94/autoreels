@@ -1,11 +1,11 @@
-import {useRef,useState} from "react";
+import {useRef,useState,type RefObject} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {api,type RegisteredEditorView,type ExportCommand,type ExportView} from "../api/client";
 const key=["registered-export"];
 const labels:Record<ExportView["status"],string>={disabled:"Выключено",idle:"Готов к запуску",preparation_unconfirmed:"Подготовка не подтверждена",queued:"В очереди",running:"Рендер",cancelling:"Отмена",reconcile:"Требуется сверка",success:"Готово",empty:"Нет результата",failed:"Ошибка",cancelled:"Отменено"};
 const active=(s?:ExportView["status"])=>s==="queued"||s==="running"||s==="cancelling";
 
-export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;locked:boolean}){
+export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart}:{editor:RegisteredEditorView;locked:boolean;mediaRef:RefObject<HTMLVideoElement|null>;onPlaybackOrRenderStart:()=>void}){
   const [starting,setStarting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false);
   const startGuard=useRef(false),actionGuard=useRef(false);
   const qc=useQueryClient();
@@ -16,7 +16,9 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
   async function send(command:ExportCommand){
     const isStart=command.action==="start",guard=isStart?startGuard:actionGuard;
     if(guard.current)return;
-    guard.current=true;(isStart?setStarting:setBusy)(true);setError(false);
+    guard.current=true;
+    if(isStart)onPlaybackOrRenderStart();
+    (isStart?setStarting:setBusy)(true);setError(false);
     try{await api.commandRegisteredExport(command);}
     catch{setError(true);}
     finally{await qc.invalidateQueries({queryKey:key});guard.current=false;(isStart?setStarting:setBusy)(false);}
@@ -37,7 +39,8 @@ export function RegisteredExport({editor,locked}:{editor:RegisteredEditorView;lo
     {(state.status==="running"||state.status==="cancelling")&&!starting&&<button disabled={busy} onClick={()=>change("reconcile")}>Зафиксировать прерванное исполнение</button>}
     {state.status==="reconcile"&&<p>Результат не подтверждён. Автоматический повтор запрещён.</p>}
     {state.status==="preparation_unconfirmed"&&<p>Слот заблокирован до ручной сверки. Повторный запуск запрещён.</p>}
-    {state.artifact_ready&&state.artifact_sha256&&<><video className="synthetic-preview-video" controls playsInline preload="metadata"
+    {state.artifact_ready&&state.artifact_sha256&&<><video ref={mediaRef} className="synthetic-preview-video" controls playsInline preload="metadata"
+      onPlay={e=>{if(!e.currentTarget.paused)onPlaybackOrRenderStart();}}
       src={"/api/registered-export/artifact?artifact="+state.artifact_sha256} aria-label="Готовый тестовый MP4"/>
       <a href={"/api/registered-export/artifact?artifact="+state.artifact_sha256} download="registered-export.mp4">Скачать MP4</a></>}
     {state.status==="success"&&!state.artifact_ready&&<p role="alert">Сохранённый артефакт недоступен или изменён.</p>}

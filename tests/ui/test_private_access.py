@@ -161,3 +161,38 @@ def test_registered_editor_private_origin(private,monkeypatch):
     assert c.put(path,json=op,auth=AUTH).status_code==403
     assert c.put(path,json=op,auth=AUTH,headers={"Origin":"https://attacker.example"}).status_code==403
     assert c.put(path,json=op,auth=AUTH,headers={"Origin":ORIGIN}).json()["revision"]==1
+
+
+def test_autocut_export_acceptance_storage_unavailable(private,monkeypatch):
+    """Real private API, isolated synthetic DB; no render or source creation."""
+    import sqlite3
+    from contextlib import closing
+    from autoreels.orchestr import ingest, registered_editor, editor_revisions, registered_render
+    root, _, c = private
+    workspace=root.with_name("export")
+    workspace.mkdir()
+    binding=ingest.SourceBinding(intent=ingest.SourceIntent(stem="v",source_sha256="a"*64,
+        source_size=1,target_id=registered_editor.TARGET,target_kind="desktop",mode="auto"),
+        adapter_version="fixture-v1")
+    config=registered_editor.RegisteredEditorConfig(binding=binding,initial_plan_sha256="b"*64,
+        export_workspace=workspace,profile="autocut-v1",proposal_label="M1",proposal_sha256="c"*64)
+    monkeypatch.setattr(settings,"settings",settings.Settings(root=root,private_origin=ORIGIN,
+        owner_digest=SecretStr(hashlib.sha256(PASSWORD.encode()).hexdigest()),registered_editor=config))
+    endpoint="/api/registered-export"
+    body={"action":"start","op_id":"storage-check","editor_revision":0,"plan_sha256":"b"*64,
+          "clip_uid":"d"*64,"job_revision":None}
+    db=root/registered_editor.DB
+    with closing(sqlite3.connect(db)) as conn:
+        editor_revisions.Store(conn)
+    assert c.get(endpoint,auth=AUTH).json()["status"]=="disabled"
+    assert c.put(endpoint,auth=AUTH,headers={"Origin":ORIGIN},json=body).status_code==409
+    db.unlink()
+    for corrupt in (False,True):
+        if corrupt:
+            db.write_bytes(b"not a sqlite database")
+        for response in (c.get(endpoint,auth=AUTH),c.put(endpoint,auth=AUTH,headers={"Origin":ORIGIN},json=body)):
+            assert response.status_code==503
+            assert response.json()=={"detail":"registered export unavailable"}
+        assert not (workspace/registered_render.CONTROL).exists()
+        assert not (workspace/"reviews").exists()
+    print("R04-02 PASS: disabled versus unavailable acceptance storage; no export admission")
