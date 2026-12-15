@@ -33,10 +33,20 @@ async function main(){
         page.waitForResponse(r=>new URL(r.url()).pathname==="/api/local-intake"&&r.request().method()==="PUT"),
         wizard.getByRole("button",{name:"Добавить на компьютер"}).click()
       ]);
-      assert.equal(response.status(),200,await response.text());
-      const item=await response.json();
+      // Navigation after the successful PUT can evict Chromium's cached
+      // response body. The durable receipt is the authoritative recovery path.
+      assert.equal(response.status(),200,"Library upload rejected");
+      const rid=new URL(response.url()).searchParams.get("request_id");
+      assert.ok(rid);
+      await region.getByRole("heading",{name:"Добавленные видео · "+(uploaded.length+1),exact:true}).waitFor();
+      const matches=await get("/api/local-library?"+new URLSearchParams({request_id:rid}));
+      assert.equal(matches.length,1);
+      const item=matches[0];
+      assert.equal(item.filename,"same-name.mp4");
+      assert.equal(item.size_bytes,fs.statSync(file).size);
+      assert.equal(item.source_sha256,require("node:crypto").createHash("sha256").update(fs.readFileSync(file)).digest("hex"));
+      assert.ok(item.source_id&&item.preview_sha256);
       uploaded.push(item);
-      await region.getByRole("heading",{name:"Добавленные видео · "+uploaded.length,exact:true}).waitFor();
       assert.equal((await get("/api/local-library")).length,uploaded.length);
     }
     assert.notEqual(uploaded[0].source_id,uploaded[1].source_id);
@@ -46,7 +56,7 @@ async function main(){
     assert.equal(await region.getByRole("heading",{name:"same-name.mp4",exact:true}).count(),2);
     const items=await get("/api/local-library");
     for(let i=0;i<items.length;i++){
-      const item=items[i],button=region.getByRole("button",{name:"Открыть видео",exact:true}).nth(0);
+      const item=items[i];
       // Select by the persisted list order, not filename; validate the URL's exact identity.
       await region.locator("li").nth(i).getByRole("button",{name:"Открыть видео",exact:true}).click();
       const video=region.getByLabel("Совместимый предпросмотр");
