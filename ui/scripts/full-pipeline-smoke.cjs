@@ -49,19 +49,43 @@ async function main(){
     await page.reload();
     await editor.getByText(/^Ревизия: 1 ·/).waitFor();
     const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
-    await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
-    // Wait for a real terminal state and surface worker/admission failure
-    // immediately rather than obscuring it behind the download locator.
-    await page.waitForFunction(async()=>{
+    // The click does not await asynchronous admission. Observe the actual
+    // request/response before polling; never mistake an in-flight PUT or
+    // transient GET error for a terminal execution state.
+    const [admission]=await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==="/api/registered-export"
+        &&r.request().method()==="PUT",{timeout:30000}),
+      exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click()
+    ]);
+    const admissionRaw=await admission.text();
+    assert.equal(admission.status(),200,"Export admission: "+admissionRaw);
+    const admitted=JSON.parse(admissionRaw);
+    assert.equal(admitted.status,"queued",admissionRaw);
+    assert.equal(admitted.editor_revision,edited.revision);
+    assert.equal(admitted.plan_sha256,edited.plan_sha256);
+    assert.equal(admitted.clip_uid,edited.clip_uid);
+    assert.ok(admitted.op_id);
+    console.log("UX-C2 export admission PASS:",admitted.op_id);
+    const terminal=await page.waitForFunction(async id=>{
       const r=await fetch("/api/registered-export");
-      if(!r.ok)return true;
-      const s=await r.json();
-      return ["success","empty","failed","cancelled","reconcile","preparation_unconfirmed"].includes(s.status);
-    },null,{timeout:90000,polling:500});
-    const output=await get("/api/registered-export");
+      const raw=await r.text();
+      if(!r.ok)return {http:r.status,raw};
+      const s=JSON.parse(raw);
+      if(s.op_id!==id)return {http:r.status,identityMismatch:true,state:s};
+      if(["success","empty","failed","cancelled","reconcile","preparation_unconfirmed"].includes(s.status))
+        return {http:r.status,state:s};
+      return false;
+    },admitted.op_id,{timeout:90000,polling:500});
+    const result=await terminal.jsonValue();
+    await terminal.dispose();
+    assert.equal(result.http,200,JSON.stringify(result));
+    assert.ok(!result.identityMismatch,JSON.stringify(result));
+    const output=result.state;
     assert.equal(output.status,"success",JSON.stringify(output));
+    assert.equal(output.plan_sha256,edited.plan_sha256);
+    assert.equal(output.editor_revision,edited.revision);
+    assert.equal(output.clip_uid,edited.clip_uid);
     await exp.getByRole("link",{name:"Скачать MP4"}).waitFor();
-    assert.equal(output.status,"success");assert.equal(output.plan_sha256,edited.plan_sha256);
     assert.equal(output.artifact_ready,true);
     const range=await ctx.request.get(base+"/api/registered-export/artifact?artifact="+output.artifact_sha256,{headers:{Range:"bytes=0-31"}});
     assert.equal(range.status(),206);assert.equal((await range.body()).length,32);
