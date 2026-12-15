@@ -26,7 +26,7 @@ class RegisteredEditorConfig(BaseModel):
     initial_plan_sha256: revisions.Digest
     export_workspace: Path | None = None
     batch_mode: bool = False
-    profile: Literal["fixture-v1", "autocut-v1"] = "fixture-v1"
+    profile: Literal["fixture-v1", "autocut-v1", "local-pipeline-v1"] = "fixture-v1"
     proposal_label: str | None = None
     proposal_sha256: revisions.Digest | None = None
 
@@ -63,13 +63,15 @@ def inventory():
 
 
 def project_id(config):
-    if config.profile == "autocut-v1":
+    if config.profile in ("autocut-v1", "local-pipeline-v1"):
         from .autocut_editor_bridge import project_identity
         return project_identity(config.binding, config.initial_plan_sha256)
     return PROJECT
 
 
 def stem(config):
+    if config.profile == "local-pipeline-v1":
+        return config.binding.intent.stem
     return autocut_policy.STEM if config.profile == "autocut-v1" else STEM
 
 
@@ -83,6 +85,13 @@ def _path(root, config):
             or config.binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES
             or not config.proposal_label or config.proposal_sha256 is None):
         raise ValueError("invalid bounded Autocut configuration")
+    if config.profile == "local-pipeline-v1":
+        import re
+        if (not re.fullmatch(r"local-[0-9a-f]{32}",config.binding.intent.stem)
+                or config.batch_mode or config.binding.intent.mode!="auto"
+                or config.binding.intent.source_size>64*1024**2
+                or not config.proposal_label or config.proposal_sha256 is None):
+            raise ValueError("invalid bounded local pipeline configuration")
     path=root/DB
     for p in (path,*(path.with_name(path.name+s) for s in ("-journal","-wal","-shm"))):
         if not safe_path(root,p) or (p.exists() and not p.is_file()):

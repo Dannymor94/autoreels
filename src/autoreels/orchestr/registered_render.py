@@ -91,7 +91,7 @@ def _require_source(w,config):
 def _paths(w,config=None):
     stem=registered_editor.STEM if config is None else registered_editor.stem(config)
     control=w/CONTROL
-    db=control/"jobs.sqlite"
+    db=w/"jobs.sqlite" if config is not None and config.profile=="local-pipeline-v1" else control/"jobs.sqlite"
     receipt=control/"receipt.json"
     plan=w/"reviews"/(stem+".review.json")
     output=w/"reels-out"/stem/"_gate"/GATE/"r01.mp4"
@@ -103,6 +103,8 @@ def _paths(w,config=None):
 
 def provision(root,config):
     """Trusted offline bootstrap of one fresh slot, not a request handler."""
+    if config.profile=="local-pipeline-v1":
+        raise ValueError("full pipeline uses the existing analysis Ledger")
     w=_workspace(root,config)
     _require_source(w,config)
     control,db,receipt,plan,output=_paths(w,config)
@@ -207,7 +209,7 @@ def _publish(w,path,receipt):
 
 
 def _duration_limit(config):
-    return autocut_policy.MAX_CLIP_SECONDS if config.profile == "autocut-v1" else 10
+    return autocut_policy.MAX_CLIP_SECONDS if config.profile in ("autocut-v1","local-pipeline-v1") else 10
 
 
 def _validate_artifact(output,expected_duration,ffmpeg,ffprobe,*,max_duration=10):
@@ -347,6 +349,8 @@ def worker_once(root,config,stop=None):
             argv=(sys.executable,"-m","autoreels.orchestr.registered_render_child",str(w))
             if config.profile=="autocut-v1":
                 argv=(*argv,"--autocut-v1")
+            elif config.profile=="local-pipeline-v1":
+                argv=(*argv,"--local-pipeline-v1",registered_editor.stem(config))
             staged_executor.run_supervised_bound(ledger,bound,worker_id="registered-worker",
                 clock_ms=lambda:time.monotonic_ns()//1_000_000,
                 fixture_argv=argv,

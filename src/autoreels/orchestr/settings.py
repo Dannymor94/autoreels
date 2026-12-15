@@ -25,6 +25,8 @@ class Settings(BaseModel):
             raise ValueError("private origin and owner digest must be configured together")
         if self.local_intake and (os.name != "posix" or self.private_origin != f"https://127.0.0.1:{self.port}"):
             raise ValueError("local intake requires explicit POSIX loopback HTTPS")
+        if self.registered_editor is not None and self.registered_editor.profile == "local-pipeline-v1":
+            raise ValueError("full pipeline requires explicit private fixture control")
         if self.registered_editor is not None and self.registered_editor.profile == "autocut-v1" and self.private_origin is None:
             raise ValueError("Autocut pilot requires private HTTPS")
         if self.private_origin is not None:

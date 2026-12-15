@@ -4595,12 +4595,24 @@ def cmd_render(
                   and (gate_name!="ui-registered-export" or reels_filter=="r01"))
         autocut = (_manifest_paths == [root / "reviews" / "v.review.json"]
                    and reels_filter=="r01" and gate_name=="ui-registered-export")
+        import re as _registered_re
+        local_stem = None
+        if (isinstance(_manifest_paths, list) and len(_manifest_paths)==1
+                and reels_filter=="r01" and gate_name=="ui-registered-export"):
+            name = Path(_manifest_paths[0]).name
+            if _registered_re.fullmatch(r"local-[0-9a-f]{32}\.review\.json",name):
+                candidate = name.removesuffix(".review.json")
+                if _manifest_paths == [root/"reviews"/name]:
+                    local_stem = candidate
         if (pull_first or archive_source or fallback or auto_recrop or allow_stale
-                or not (legacy or autocut)):
+                or not (legacy or autocut or local_stem)):
             raise ValueError("registered word projection requires exact isolated render route")
         if autocut:
             from autoreels.orchestr.autocut_policy import require_render_plan
             require_render_plan(root)
+        elif local_stem:
+            from autoreels.orchestrator.autocut_policy import require_local_render_plan
+            require_local_render_plan(root, local_stem)
     if pull_first:
         _git_pull(root, what="манифесты")       # свежие манифесты с Mac (после run)
     render_cfg = load_render_config(root / "config" / "render.yaml")

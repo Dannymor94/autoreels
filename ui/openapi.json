@@ -1819,6 +1819,39 @@
       },
       "LocalAnalysisView": {
         "properties": {
+          "accepted_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Label"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "full_pipeline": {
+            "title": "Full Pipeline",
+            "type": "boolean"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
           "source_id": {
             "title": "Source Id",
             "type": "string"
@@ -1843,7 +1876,11 @@
           "source_id",
           "source_sha256",
           "status",
-          "titles"
+          "titles",
+          "full_pipeline",
+          "labels",
+          "artifact_sha256",
+          "accepted_label"
         ],
         "title": "LocalAnalysisView",
         "type": "object"

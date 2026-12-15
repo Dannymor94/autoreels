@@ -28,7 +28,7 @@ def _write(root, path, raw):
 
 
 def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
-           label: str, inventory, verify):
+           label: str, inventory, verify, target_id: str = "ci-desktop"):
     """Select exactly one successful proposal; replay preserves current edits.
 
     Caller provisions a dedicated fresh synthetic workspace and trusted
@@ -39,6 +39,8 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
             or not editor_root.is_dir() or editor_root.parent != bound.root.parent
             or editor_root in (bound.root, bound.workspace, bound.control, bound.model_dir)):
         raise ValueError("separate trusted editor workspace required")
+    if target_id not in ("ci-desktop", "registered-editor"):
+        raise ValueError("unsupported synthetic editor target")
     with staged_executor.fixture_lock(bound.control):
         job = ledger.get(bound.request.job_id)
         if (job.request != bound.request or job.status != "success"
@@ -49,9 +51,9 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
         receipt, original = local_intake.verified_source(bound.root, True,
             source_id=bound.source_id, source_sha256=bound.source_sha256)
         intent = ingest.SourceIntent(stem=bound.source_id, source_sha256=bound.source_sha256,
-            source_size=receipt.binding.intent.source_size, target_id="ci-desktop",
+            source_size=receipt.binding.intent.source_size, target_id=target_id,
             target_kind="desktop", mode="auto")
-        target = ingest.require_target(intent, inventory, "ci-desktop")
+        target = ingest.require_target(intent, inventory, target_id)
         if (target.platform != "synthetic" or target.adapter_version != "fixture-v1"
                 or intent.source_size > 64 * 1024**2):
             raise ValueError("bounded synthetic editor target required")
@@ -72,8 +74,17 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
                 raise execution.Conflict("accepted selection changed")
             plan_sha = record["plan_sha256"]
         else:
-            if any(editor_root.iterdir()):
-                raise execution.Conflict("editor workspace not fresh; reconcile incomplete acceptance")
+            # The private HTTP fixture pre-provisions the existing Store
+            # before accepting anything. No other workspace content is allowed.
+            existing = set(p.name for p in editor_root.iterdir())
+            if existing:
+                from .registered_editor import DB
+                dbs = store.conn.execute("PRAGMA database_list").fetchall()
+                db = editor_root / DB
+                if (existing != {DB} or not safe_path(editor_root, db) or not db.is_file()
+                        or not any(name == "main" and Path(file) == db for _, name, file in dbs)
+                        or store.conn.execute("SELECT COUNT(*) FROM editor_projects_v1").fetchone()[0]):
+                    raise execution.Conflict("editor workspace not fresh; reconcile incomplete acceptance")
             for folder in ("config", "inputs", "incoming", "manifests", "transcripts", "cache", "reviews"):
                 (editor_root / folder).mkdir(mode=0o700)
             source = bound.workspace / "inputs" / binding.source_name
@@ -85,7 +96,7 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
                 dst.flush()
                 os.fsync(dst.fileno())
             if pipeline_gateway.register_fixture_source(editor_root, intent=intent,
-                    inventory=inventory, workspace_target_id="ci-desktop", verify=verify) != binding:
+                    inventory=inventory, workspace_target_id=target_id, verify=verify) != binding:
                 raise execution.Conflict("editor source registration changed")
             work = bound.workspace
             files = [*sorted((work / "config").iterdir()),
@@ -129,6 +140,6 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
             raise execution.Conflict("analysis artifact changed")
         revision = accepted_editor.import_registered_plan(editor_root, store,
             project_id=autocut_editor_bridge.project_identity(binding, plan_sha),
-            source_binding=binding, inventory=inventory, workspace_target_id="ci-desktop",
+            source_binding=binding, inventory=inventory, workspace_target_id=target_id,
             accepted_plan_sha256=plan_sha)
         return revision, binding, plan_sha

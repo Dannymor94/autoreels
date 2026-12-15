@@ -112,6 +112,11 @@ def bind(root: Path, *, job_id: str, target_id: str, stem: str, clip: str, gate:
             if source_binding is None or source_binding.intent.mode != "auto" or source_binding.intent.source_size > autocut_policy.MAX_SOURCE_BYTES:
                 raise ValueError("bounded generated Autocut source required")
             files.append(("autocut-policy-v1", autocut_policy.fingerprint()))
+        elif re.fullmatch(r"local-[0-9a-f]{32}",stem):
+            if source_binding is None:
+                raise ValueError("bound generated local source required")
+            autocut_policy.require_local_render_plan(root,stem)
+            files.append(("local-pipeline-policy-v1", autocut_policy.local_fingerprint(stem)))
     snapshot = json.dumps(
         {"version": "fixture-v1", "profile": "h264", "encoder": "libx264",
          "archive_source": False, "pull_first": False, "fallback": False,

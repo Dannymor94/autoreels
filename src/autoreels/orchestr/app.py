@@ -313,76 +313,93 @@ def set_source_meta(stem: str, body: SourceMetaIn) -> SourceMetaOut:
     return SourceMetaOut(stem=stem, display_name=stored)
 
 
+def _full_control():
+    s=_cfg.settings
+    control=getattr(app.state,"local_analysis",None)
+    if s.registered_editor is None and type(control) is local_analysis_http.FullControl:
+        return local_analysis_http.require(s.root,s.local_intake,control)
+    return None
+
+
+def _registered_context():
+    s=_cfg.settings
+    control=_full_control()
+    return local_analysis_http.editor_context(control) if control is not None else (s.root,s.registered_editor)
+
+
 @app.get("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
 def registered_batch_view():
-    s = _cfg.settings
-    return registered_batch.view(s.root,s.registered_editor)
+    root,config=_registered_context()
+    return registered_batch.view(root,config)
 
 
 @app.put("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
 def registered_batch_command(body: list[registered_render.ExportCommand]):
-    s = _cfg.settings
-    return registered_batch.command(s.root,s.registered_editor,body)
+    root,config=_registered_context()
+    return registered_batch.command(root,config,body)
 
 
 @app.get("/api/registered-batch/artifact")
 def registered_batch_artifact(artifact: str, op_id: str, request: Request):
-    s = _cfg.settings
-    return registered_batch.artifact(s.root,s.registered_editor,op_id,artifact,request)
+    root,config=_registered_context()
+    return registered_batch.artifact(root,config,op_id,artifact,request)
 
 
 @app.get("/api/registered-export", response_model=registered_render.ExportView)
 def registered_export_view():
-    s = _cfg.settings
-    return registered_render.view(s.root,s.registered_editor)
+    root,config=_registered_context()
+    return registered_render.view(root,config)
 
 
 @app.put("/api/registered-export", response_model=registered_render.ExportView)
 def registered_export_command(body: registered_render.ExportCommand):
-    s = _cfg.settings
-    return registered_render.command(s.root,s.registered_editor,body)
+    root,config=_registered_context()
+    return registered_render.command(root,config,body)
 
 
 @app.get("/api/registered-export/artifact")
 def registered_export_artifact(artifact: str, request: Request):
-    s = _cfg.settings
-    return registered_render.artifact(s.root,s.registered_editor,artifact,request)
+    root,config=_registered_context()
+    return registered_render.artifact(root,config,artifact,request)
 
 
 @app.get("/api/autocut-proposal", response_model=autocut_proposal.AutocutProposal)
 def autocut_proposal_view():
-    s = _cfg.settings
-    return autocut_proposal.view(s.root,s.registered_editor)
+    root,config=_registered_context()
+    return autocut_proposal.view(root,config)
 
 
 @app.put("/api/autocut-proposal", response_model=registered_editor.RegisteredEditorView)
 def autocut_proposal_accept(body: autocut_proposal.AutocutSelection):
+    control=_full_control()
+    if control is not None:
+        return local_analysis_http.accept_full(control,body)
     s = _cfg.settings
     return autocut_proposal.accept(s.root,s.registered_editor,body)
 
 
 @app.get("/api/registered-editor/source")
 def registered_source_preview(revision: int, plan_sha256: str, clip_uid: str, request: Request):
-    s = _cfg.settings
-    return autocut_proposal.source(s.root,s.registered_editor,revision,plan_sha256,clip_uid,request)
+    root,config=_registered_context()
+    return autocut_proposal.source(root,config,revision,plan_sha256,clip_uid,request)
 
 
 @app.get("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
 def registered_editor_view(clip_uid: str | None = Query(None, max_length=64)):
-    s = _cfg.settings
-    return registered_editor.view(s.root, s.registered_editor, clip_uid)
+    root,config=_registered_context()
+    return registered_editor.view(root, config, clip_uid)
 
 
 @app.put("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
 def registered_editor_command(body: synthetic_editor.DemoCommand):
-    s = _cfg.settings
-    return registered_editor.command(s.root, s.registered_editor, body)
+    root,config=_registered_context()
+    return registered_editor.command(root, config, body)
 
 
 @app.put("/api/registered-editor/timeline", response_model=registered_editor.RegisteredEditorView)
 def registered_timeline_command(body: registered_history.TimelineCommand):
-    s = _cfg.settings
-    return registered_editor.timeline_command(s.root,s.registered_editor,body)
+    root,config=_registered_context()
+    return registered_editor.timeline_command(root,config,body)
 
 
 @app.get("/api/synthetic-editor", response_model=synthetic_editor.DemoEditorView)

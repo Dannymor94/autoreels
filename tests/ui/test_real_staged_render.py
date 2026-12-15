@@ -1257,6 +1257,10 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("supervised", [False, True, "editor"])
 def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
+    _exercise_local_pipeline(tmp_path, monkeypatch, supervised)
+
+
+def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=False):
     """Actual imported MP4 and audio extraction; only ASR inference is a spy.
 
     CI has no installed Whisper model. Do not claim recognition quality.
@@ -1423,6 +1427,8 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
         db_path = control / "jobs.sqlite"
         with closing(sqlite3.connect(db_path)) as db:
             ledger = execution.Ledger(db)
+            if prepare_only:
+                return bound,db_path,source,stubs
             queued = local_pipeline.submit(ledger, bound)
             assert queued.status == "queued" and queued.fence == 0
             assert local_pipeline.submit(ledger, bound) == queued

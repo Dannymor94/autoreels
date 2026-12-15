@@ -1090,6 +1090,14 @@ export interface components {
         };
         /** LocalAnalysisView */
         LocalAnalysisView: {
+            /** Accepted Label */
+            accepted_label: string | null;
+            /** Artifact Sha256 */
+            artifact_sha256: string | null;
+            /** Full Pipeline */
+            full_pipeline: boolean;
+            /** Labels */
+            labels: string[];
             /** Source Id */
             source_id: string;
             /** Source Sha256 */
