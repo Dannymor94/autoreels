@@ -38,4 +38,5 @@ jobs:
             tests/test_select_validate.py \
             tests/test_config.py \
             tests/test_models.py \
-            tests/test_models_m116.py
+            tests/test_models_m116.py \
+            tests/test_media_input.py

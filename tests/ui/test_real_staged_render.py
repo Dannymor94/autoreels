@@ -1558,3 +1558,87 @@ def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=
     assert len(calls) == (0 if supervised else 1)
     print("UX-B2C PASS: actual imported MP4/audio extraction -> offline ASR interface (inference spy) -> full-hash transcript/Manifest")
     print("UX-B2D PASS: same-source acoustic map -> offline thought map -> checked Autocut draft; truthful empty result")
+
+
+def test_d3a_persistent_local_library(tmp_path, monkeypatch):
+    """Two actual generated uploads; no fake recognition or execution grant."""
+    import asyncio
+    from uuid import uuid4
+    from fastapi import HTTPException, Request
+    from autoreels.orchestr import local_library, local_intake
+    root = tmp_path / "library"
+    root.mkdir()
+    def upload(path, rid):
+        with path.open("rb") as handle:
+            async def receive():
+                block = handle.read(1024 * 1024)
+                return {"type":"http.request","body":block,"more_body":bool(block)}
+            request = Request({"type":"http","method":"PUT",
+                "headers":[(b"content-length",str(path.stat().st_size).encode())]}, receive)
+            return asyncio.run(local_library.admit(root, True, "same-name.mp4", rid, request))
+    inputs = []
+    for i, freq in enumerate((440, 660)):
+        path = tmp_path / f"generated-{i}.mp4"
+        run("-v","error","-nostdin","-f","lavfi","-i","testsrc2=s=160x120:r=24:d=2",
+            "-f","lavfi","-i",f"sine=frequency={freq}:sample_rate=48000:duration=2",
+            "-c:v","libx264","-threads","2","-preset","ultrafast","-pix_fmt","yuv420p",
+            "-c:a","aac","-shortest",path)
+        inputs.append(path)
+    assert local_library.projects(root, True) == ()
+    assert not (root / local_library.DIRECTORY).exists()
+    with pytest.raises(HTTPException) as e:
+        local_library.projects(root, False)
+    assert e.value.status_code == 404
+    first = upload(inputs[0], str(uuid4()))
+    # Preserve a marker in the first work directory; this is a storage
+    # isolation assertion, not a claim that analysis or export ran.
+    first.editor.mkdir()
+    marker = first.editor / "preserve.txt"
+    marker.write_text("first project stays", encoding="utf-8")
+    second = upload(inputs[1], str(uuid4()))
+    assert first.directory != second.directory
+    assert first.view.source_id != second.view.source_id
+    assert first.view.source_sha256 != second.view.source_sha256
+    assert first.view.filename == second.view.filename
+    assert marker.read_text() == "first project stays"
+    # Stateless reconstruction, as after restarting the application.
+    restored = {p.view.source_id:p for p in local_library.projects(root, True)}
+    assert restored == {first.view.source_id:first,second.view.source_id:second}
+    for project, original in zip((first,second),inputs):
+        p, source = local_library.verified_source(root, True,
+            source_id=project.view.source_id,source_sha256=project.view.source_sha256)
+        assert p == project and sha(source) == sha(original)
+        assert project.analysis.parent == project.control.parent == project.editor.parent == project.directory
+    # Ordinary metadata inspection must not reread the large originals.
+    def forbidden(*args, **kwargs):
+        raise AssertionError("metadata must not hash media")
+    with monkeypatch.context() as mp:
+        mp.setattr(local_intake.reviews,"artifact_hash",forbidden)
+        assert len(local_library.projects(root, True)) == 2
+        assert local_library.lookup(root, True, source_id=first.view.source_id,
+            source_sha256=first.view.source_sha256) == first
+    with pytest.raises(HTTPException) as e:
+        upload(inputs[1], first.request_id)
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:
+        local_library.lookup(root,True,source_id=first.view.source_id,source_sha256=second.view.source_sha256)
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:
+        upload(inputs[0], "../escape")
+    assert e.value.status_code == 422
+    # A failed/incomplete upload never removes existing accepted projects.
+    pending = root / local_library.DIRECTORY / str(uuid4())
+    pending.mkdir()
+    assert len(local_library.projects(root, True)) == 2
+    assert marker.read_text() == "first project stays"
+    p, source = local_library.verified_source(root, True,
+        source_id=first.view.source_id,source_sha256=first.view.source_sha256)
+    assert sha(source) == sha(inputs[0])
+    # Capacity remains bounded; no silently evicted source or reservation.
+    with monkeypatch.context() as mp:
+        mp.setattr(local_library,"MAX_PROJECTS",3)
+        with pytest.raises(HTTPException) as e:
+            upload(inputs[1], str(uuid4()))
+        assert e.value.status_code == 409
+        assert len(local_library.projects(root,True)) == 2
+    print("UX-D3A PASS: two actual generated imports, isolated workspaces, receipt reopen, exact source binding and no overwrite")
