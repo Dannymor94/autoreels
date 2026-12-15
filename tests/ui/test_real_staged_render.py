@@ -1667,7 +1667,7 @@ def test_d3a_persistent_local_library(tmp_path, monkeypatch):
 
     # D3C-B: only explicitly provisioned synthetic projects gain a control.
     # Reuse the two actual admitted sources and existing storage adapters.
-    from autoreels.orchestrator import (local_library_control, local_pipeline,
+    from autoreels.orchestr import (local_library_control, local_pipeline,
         local_analysis_http, registered_editor, registered_render,
         editor_revisions, ingest, pipeline_gateway)
     from autoreels.core.media_input import restricted_input
