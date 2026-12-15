@@ -18,7 +18,7 @@ if [[ "$mode" == --prepare ]]; then
   # Explicit dependency download only; no model downloads or global installations.
   # Run exclusively in a dedicated clean checkout, not the existing working repository.
   if [[ -e .venv || -L .venv || -e ui/node_modules || -L ui/node_modules || -e ui/dist || -L ui/dist ]]; then
-    echo "STOP: prepare requires a fresh dedicated checkout without existing build or venv."
+    echo "STOP: existing or interrupted build retained. Use a new dedicated checkout; nothing is deleted."
     exit 1
   fi
   python_bin="$(command -v python3 || true)"
@@ -27,8 +27,20 @@ if [[ "$mode" == --prepare ]]; then
   for tool in ffmpeg ffprobe fc-match openssl say node npm; do
     command -v "$tool" >/dev/null || { echo "STOP: missing $tool"; exit 1; }
   done
+  "$python_bin" -I -c 'import shutil,sys; sys.exit(0 if shutil.disk_usage(".").free >= 12*1024**3 else "STOP: at least 12 GiB free in the dedicated checkout required")'
+  if ! ffmpeg -hide_banner -filters 2>/dev/null | awk '$2=="ass" {found=1} END {exit !found}'; then
+    echo "STOP: FFmpeg libass filter required."
+    exit 1
+  fi
+  for weight in regular bold; do
+    if ! fc-match -f '%{family}\n' "DejaVu Sans:weight=$weight" | grep -Eq '(^|,)[[:space:]]*DejaVu Sans[[:space:]]*(,|$)'; then
+      echo "STOP: DejaVu Sans ($weight) missing."
+      exit 1
+    fi
+  done
   "$python_bin" -I -m venv .venv
   .venv/bin/python -I -m pip --isolated install -e '.[dev,nlp,align,faster-whisper]' -r ui/requirements.txt
+  .venv/bin/python -I -m pip --isolated check
   (cd ui && npm ci && npm run build)
   mode=--check
 fi
