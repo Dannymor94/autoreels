@@ -1616,7 +1616,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     autocut_proposal_view_api_autocut_proposal_get: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1632,11 +1635,23 @@ export interface operations {
                     "application/json": components["schemas"]["AutocutProposal"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     autocut_proposal_accept_api_autocut_proposal_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1870,7 +1885,10 @@ export interface operations {
     };
     local_analysis_view_api_local_analysis_get: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1886,11 +1904,23 @@ export interface operations {
                     "application/json": components["schemas"]["LocalAnalysisView"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     local_analysis_start_api_local_analysis_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2193,7 +2223,10 @@ export interface operations {
     };
     registered_batch_view_api_registered_batch_get: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2209,11 +2242,23 @@ export interface operations {
                     "application/json": components["schemas"]["BatchMemberView"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     registered_batch_command_api_registered_batch_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2249,6 +2294,8 @@ export interface operations {
             query: {
                 artifact: string;
                 op_id: string;
+                source_id?: string | null;
+                source_sha256?: string | null;
             };
             header?: never;
             path?: never;
@@ -2280,6 +2327,8 @@ export interface operations {
         parameters: {
             query?: {
                 clip_uid?: string | null;
+                source_id?: string | null;
+                source_sha256?: string | null;
             };
             header?: never;
             path?: never;
@@ -2309,7 +2358,10 @@ export interface operations {
     };
     registered_editor_command_api_registered_editor_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2346,6 +2398,8 @@ export interface operations {
                 revision: number;
                 plan_sha256: string;
                 clip_uid: string;
+                source_id?: string | null;
+                source_sha256?: string | null;
             };
             header?: never;
             path?: never;
@@ -2375,7 +2429,10 @@ export interface operations {
     };
     registered_timeline_command_api_registered_editor_timeline_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2408,7 +2465,10 @@ export interface operations {
     };
     registered_export_view_api_registered_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2424,11 +2484,23 @@ export interface operations {
                     "application/json": components["schemas"]["ExportView"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     registered_export_command_api_registered_export_put: {
         parameters: {
-            query?: never;
+            query?: {
+                source_id?: string | null;
+                source_sha256?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2463,6 +2535,8 @@ export interface operations {
         parameters: {
             query: {
                 artifact: string;
+                source_id?: string | null;
+                source_sha256?: string | null;
             };
             header?: never;
             path?: never;

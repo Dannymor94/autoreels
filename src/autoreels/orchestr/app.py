@@ -2,14 +2,14 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
-from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake, local_analysis_http, local_library
+from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake, local_analysis_http, local_library, local_library_control
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -166,24 +166,43 @@ def capabilities():
     return pipeline_gateway.capabilities()
 
 
-@app.get("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
-def local_analysis_view():
+def _library_scope(request: Request, source_id: str | None = None,
+                   source_sha256: str | None = None):
+    """Resolve each request independently; never use the last selected video."""
+    s = _cfg.settings
+    # Reject duplicate or partial selectors, including an empty value.
+    if any(len(request.query_params.getlist(k)) > 1 for k in ("source_id", "source_sha256")):
+        raise HTTPException(422, "ambiguous source identity")
+    if source_id is None and source_sha256 is None:
+        if s.local_library and request.method == "PUT":
+            raise HTTPException(404, "explicit library source required")
+        return None
+    if not source_id or not source_sha256:
+        raise HTTPException(422, "complete source identity required")
+    if not s.local_library or s.local_library_model_dir is None:
+        raise HTTPException(404, "library processing disabled")
+    return local_library_control.recover(s.root, True, source_id=source_id,
+        source_sha256=source_sha256, model_dir=s.local_library_model_dir)
+
+
+def _analysis_context(scope):
     s = _cfg.settings
     if s.local_library:
-        raise HTTPException(404, "library analysis not provisioned")
-    control = local_analysis_http.require(s.root, s.local_intake,
-                                          getattr(app.state, "local_analysis", None))
-    return local_analysis_http.view(control)
+        if scope is None:
+            raise HTTPException(404, "explicit library source required")
+        return scope
+    return local_analysis_http.require(s.root, s.local_intake,
+                                       getattr(app.state, "local_analysis", None))
+
+
+@app.get("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
+def local_analysis_view(scope=Depends(_library_scope)):
+    return local_analysis_http.view(_analysis_context(scope))
 
 
 @app.put("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
-def local_analysis_start(body: local_analysis_http.LocalAnalysisStart):
-    s = _cfg.settings
-    if s.local_library:
-        raise HTTPException(404, "library analysis not provisioned")
-    control = local_analysis_http.require(s.root, s.local_intake,
-                                          getattr(app.state, "local_analysis", None))
-    return local_analysis_http.start(control, body)
+def local_analysis_start(body: local_analysis_http.LocalAnalysisStart, scope=Depends(_library_scope)):
+    return local_analysis_http.start(_analysis_context(scope), body)
 
 
 @app.get("/api/local-intake", response_model=local_intake.LocalIntakeView)
@@ -343,65 +362,67 @@ def set_source_meta(stem: str, body: SourceMetaIn) -> SourceMetaOut:
     return SourceMetaOut(stem=stem, display_name=stored)
 
 
-def _full_control():
+def _full_control(scope=None):
     s=_cfg.settings
+    if s.local_library:
+        return scope
     control=getattr(app.state,"local_analysis",None)
-    if not s.local_library and s.registered_editor is None and type(control) is local_analysis_http.FullControl:
+    if s.registered_editor is None and type(control) is local_analysis_http.FullControl:
         return local_analysis_http.require(s.root,s.local_intake,control)
     return None
 
 
-def _registered_context():
+def _registered_context(scope=None):
     s=_cfg.settings
-    control=_full_control()
+    control=_full_control(scope)
     return local_analysis_http.editor_context(control) if control is not None else (s.root,s.registered_editor)
 
 
 @app.get("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
-def registered_batch_view():
-    root,config=_registered_context()
+def registered_batch_view(scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_batch.view(root,config)
 
 
 @app.put("/api/registered-batch", response_model=list[registered_batch.BatchMemberView])
-def registered_batch_command(body: list[registered_render.ExportCommand]):
-    root,config=_registered_context()
+def registered_batch_command(body: list[registered_render.ExportCommand], scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_batch.command(root,config,body)
 
 
 @app.get("/api/registered-batch/artifact")
-def registered_batch_artifact(artifact: str, op_id: str, request: Request):
-    root,config=_registered_context()
+def registered_batch_artifact(artifact: str, op_id: str, request: Request, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_batch.artifact(root,config,op_id,artifact,request)
 
 
 @app.get("/api/registered-export", response_model=registered_render.ExportView)
-def registered_export_view():
-    root,config=_registered_context()
+def registered_export_view(scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_render.view(root,config)
 
 
 @app.put("/api/registered-export", response_model=registered_render.ExportView)
-def registered_export_command(body: registered_render.ExportCommand):
-    root,config=_registered_context()
+def registered_export_command(body: registered_render.ExportCommand, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_render.command(root,config,body)
 
 
 @app.get("/api/registered-export/artifact")
-def registered_export_artifact(artifact: str, request: Request):
-    root,config=_registered_context()
+def registered_export_artifact(artifact: str, request: Request, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_render.artifact(root,config,artifact,request)
 
 
 @app.get("/api/autocut-proposal", response_model=autocut_proposal.AutocutProposal)
-def autocut_proposal_view():
-    root,config=_registered_context()
+def autocut_proposal_view(scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return autocut_proposal.view(root,config)
 
 
 @app.put("/api/autocut-proposal", response_model=registered_editor.RegisteredEditorView)
-def autocut_proposal_accept(body: autocut_proposal.AutocutSelection):
-    control=_full_control()
+def autocut_proposal_accept(body: autocut_proposal.AutocutSelection, scope=Depends(_library_scope)):
+    control=_full_control(scope)
     if control is not None:
         return local_analysis_http.accept_full(control,body)
     s = _cfg.settings
@@ -409,26 +430,26 @@ def autocut_proposal_accept(body: autocut_proposal.AutocutSelection):
 
 
 @app.get("/api/registered-editor/source")
-def registered_source_preview(revision: int, plan_sha256: str, clip_uid: str, request: Request):
-    root,config=_registered_context()
+def registered_source_preview(revision: int, plan_sha256: str, clip_uid: str, request: Request, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return autocut_proposal.source(root,config,revision,plan_sha256,clip_uid,request)
 
 
 @app.get("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
-def registered_editor_view(clip_uid: str | None = Query(None, max_length=64)):
-    root,config=_registered_context()
+def registered_editor_view(clip_uid: str | None = Query(None, max_length=64), scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_editor.view(root, config, clip_uid)
 
 
 @app.put("/api/registered-editor", response_model=registered_editor.RegisteredEditorView)
-def registered_editor_command(body: synthetic_editor.DemoCommand):
-    root,config=_registered_context()
+def registered_editor_command(body: synthetic_editor.DemoCommand, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_editor.command(root, config, body)
 
 
 @app.put("/api/registered-editor/timeline", response_model=registered_editor.RegisteredEditorView)
-def registered_timeline_command(body: registered_history.TimelineCommand):
-    root,config=_registered_context()
+def registered_timeline_command(body: registered_history.TimelineCommand, scope=Depends(_library_scope)):
+    root,config=_registered_context(scope)
     return registered_editor.timeline_command(root,config,body)
 
 

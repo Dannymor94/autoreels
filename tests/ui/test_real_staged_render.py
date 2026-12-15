@@ -1751,3 +1751,53 @@ def test_d3a_persistent_local_library(tmp_path, monkeypatch):
     assert local_analysis_http.view(two).status=="ready"
     # No worker was started, no ASR or output is asserted by this check.
     print("UX-D3C-B PASS: two explicitly sealed source controls, separate Ledger/Store, exact recovery and cross-project rejection")
+
+    # D3C-C1: actual authenticated ASGI routing, no worker or real media.
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+    from autoreels.orchestr import settings
+    from autoreels.orchestr.app import app
+    origin="https://127.0.0.1:8768"
+    password="synthetic-library-routing-test"
+    async def loopback(scope,receive,send):
+        if scope["type"]=="http":
+            scope=dict(scope,client=("127.0.0.1",12345))
+        await app(scope,receive,send)
+    def selector(control):
+        return dict(source_id=control.bound.source_id,source_sha256=control.bound.source_sha256)
+    with monkeypatch.context() as mp:
+        mp.setattr(settings,"settings",settings.Settings(root=root,port=8768,local_intake=True,
+            local_library=True,local_library_model_dir=model,private_origin=origin,
+            owner_digest=SecretStr(hashlib.sha256(password.encode()).hexdigest())))
+        with TestClient(loopback,base_url=origin) as client:
+            assert client.get("/api/local-analysis",params=selector(one)).status_code==401
+            client.auth=("owner",password)
+            assert client.get("/api/local-analysis").status_code==404
+            assert client.get("/api/local-analysis",params={"source_id":one.bound.source_id}).status_code==422
+            mixed=dict(source_id=one.bound.source_id,source_sha256=two.bound.source_sha256)
+            assert client.get("/api/local-analysis",params=mixed).status_code==409
+            duplicate=[*selector(one).items(),("source_id",two.bound.source_id)]
+            assert client.get("/api/local-analysis",params=duplicate).status_code==422
+            for control,status in ((one,"queued"),(two,"ready")):
+                query=selector(control)
+                response=client.get("/api/local-analysis",params=query)
+                assert response.status_code==200,response.text
+                assert response.json()["source_id"]==control.bound.source_id
+                assert response.json()["status"]==status
+                for route in ("/api/registered-editor","/api/registered-export"):
+                    response=client.get(route,params=query)
+                    assert response.status_code==200,response.text
+                    assert response.json()["enabled"] is False
+            headers={"Origin":origin}
+            assert client.put("/api/local-analysis",params=selector(two),json=selector(two)).status_code==403
+            assert client.put("/api/local-analysis",json=selector(two),headers=headers).status_code==404
+            assert client.put("/api/local-analysis",params=selector(two),json=selector(one),headers=headers).status_code==409
+            assert client.get("/api/local-analysis",params=selector(two)).json()["status"]=="ready"
+            response=client.put("/api/local-analysis",params=selector(two),json=selector(two),headers=headers)
+            assert response.status_code==200,response.text
+            assert response.json()["status"]=="queued"
+            assert client.get("/api/local-analysis",params=selector(one)).json()["status"]=="queued"
+            for route in ("/api/registered-editor","/api/registered-export","/api/autocut-proposal"):
+                assert client.get(route,params=mixed).status_code==409
+    print("UX-D3C-C1 PASS: authenticated source-scoped analysis admission and editor/export routing, no cross-project fallback")
+
