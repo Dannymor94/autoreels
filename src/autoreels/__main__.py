@@ -4611,7 +4611,7 @@ def cmd_render(
             from autoreels.orchestr.autocut_policy import require_render_plan
             require_render_plan(root)
         elif local_stem:
-            from autoreels.orchestrator.autocut_policy import require_local_render_plan
+            from autoreels.orchestr.autocut_policy import require_local_render_plan
             require_local_render_plan(root, local_stem)
     if pull_first:
         _git_pull(root, what="манифесты")       # свежие манифесты с Mac (после run)

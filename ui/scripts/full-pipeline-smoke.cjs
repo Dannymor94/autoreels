@@ -50,8 +50,17 @@ async function main(){
     await editor.getByText(/^Ревизия: 1 ·/).waitFor();
     const exp=editor.getByRole("region",{name:"Тестовый экспорт"});
     await exp.getByRole("button",{name:"Запустить рендер ревизии 1",exact:true}).click();
-    await exp.getByRole("link",{name:"Скачать MP4"}).waitFor({timeout:90000});
+    // Wait for a real terminal state and surface worker/admission failure
+    // immediately rather than obscuring it behind the download locator.
+    await page.waitForFunction(async()=>{
+      const r=await fetch("/api/registered-export");
+      if(!r.ok)return true;
+      const s=await r.json();
+      return ["success","empty","failed","cancelled","reconcile","preparation_unconfirmed"].includes(s.status);
+    },null,{timeout:90000,polling:500});
     const output=await get("/api/registered-export");
+    assert.equal(output.status,"success",JSON.stringify(output));
+    await exp.getByRole("link",{name:"Скачать MP4"}).waitFor();
     assert.equal(output.status,"success");assert.equal(output.plan_sha256,edited.plan_sha256);
     assert.equal(output.artifact_ready,true);
     const range=await ctx.request.get(base+"/api/registered-export/artifact?artifact="+output.artifact_sha256,{headers:{Range:"bytes=0-31"}});
