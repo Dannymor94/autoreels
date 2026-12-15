@@ -1,5 +1,7 @@
 """Fixed internal synthetic render child. No client argv or network operations."""
 import sys
+from contextlib import nullcontext
+from autoreels.core.media_input import restrict_bound_source
 from pathlib import Path
 from autoreels import __main__ as cli
 from .registered_editor import STEM
@@ -31,11 +33,13 @@ def main():
     cli._archive_video=forbidden
     from .registered_runtime import snapshot
     _,ffmpeg,_=snapshot(root)
-    outputs=cli.cmd_render(root=root,ffmpeg=ffmpeg,
-        _manifest_paths=[root/"reviews"/(stem+".review.json")],
-        reels_filter=clip,gate_name=gate,profile="h264",encoder="libx264",
-        pull_first=False,archive_source=False,fallback=False,allow_stale=False,
-        auto_recrop=False,_raise_on_failure=True,_registered_window_projection=True)
+    scope=restrict_bound_source(root/"inputs"/(stem+".mp4")) if local else nullcontext()
+    with scope:
+        outputs=cli.cmd_render(root=root,ffmpeg=ffmpeg,
+            _manifest_paths=[root/"reviews"/(stem+".review.json")],
+            reels_filter=clip,gate_name=gate,profile="h264",encoder="libx264",
+            pull_first=False,archive_source=False,fallback=False,allow_stale=False,
+            auto_recrop=False,_raise_on_failure=True,_registered_window_projection=True)
     if list(outputs)!=[root/"reels-out"/stem/"_gate"/gate/(clip+".mp4")]:
         raise RuntimeError("unexpected synthetic output")
 

@@ -6,6 +6,8 @@ An interrupted apply leaves its files for inspection; never overwrite/retry.
 This does not enable the fixed short registered HTTP renderer.
 """
 import hashlib
+from contextlib import nullcontext
+import re
 import json
 from dataclasses import asdict
 import os
@@ -70,9 +72,12 @@ def prepare_selection_plan(root: Path, *, binding: ingest.SourceBinding, invento
             os.fsync(out.fileno())
         ingest.sync_directory(chosen.parent)
         from autoreels import __main__ as cli
-        if cli._blocks_do_apply(str(chosen), root=root, cache_dir=str(cache),
-                                labeler="owner", install=False, render=False) != 0:
-            raise ValueError("Autocut selection application failed")
+        from autoreels.core.media_input import restrict_bound_source
+        scope = restrict_bound_source(source) if re.fullmatch(r"local-[0-9a-f]{32}", intent.stem) else nullcontext()
+        with scope:
+            if cli._blocks_do_apply(str(chosen), root=root, cache_dir=str(cache),
+                                    labeler="owner", install=False, render=False) != 0:
+                raise ValueError("Autocut selection application failed")
         if (review_draft.prepare_selection(root, selection.snapshot, selection.labels) != selection
                 or review_draft._digest(review_draft._read(root, chosen, review_draft.MAX_DRAFT_BYTES)) != selection.sha256
                 or pipeline_gateway._staged_file_identity(root, source) != (source_sha, signature)):

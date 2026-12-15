@@ -227,8 +227,9 @@ def accept_full(control, body):
                     for p in (path,*(path.with_name(path.name+s) for s in ("-journal","-wal","-shm"))))):
                 raise ValueError("local editor Store not provisioned")
             _,ffmpeg=local_intake._tools()
+            from autoreels.core.media_input import restricted_input
             def verify(source):
-                subprocess.run([ffmpeg,"-v","error","-xerror","-nostdin","-i",str(source),
+                subprocess.run([ffmpeg,"-v","error","-xerror","-nostdin",*restricted_input(source,"mov"),
                     "-map","0:v:0","-map","0:a:0","-f","null","-"],
                     check=True,capture_output=True,timeout=60)
             with closing(sqlite3.connect(path.as_uri()+"?mode=rw",uri=True,timeout=5)) as db:

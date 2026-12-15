@@ -442,8 +442,8 @@ def _probe_frame_size_for_auto(video: str | Path, *, ffprobe: str = "ffprobe",
     Это единое пространство координат калибратора и рендера: ffmpeg по умолчанию autorotate,
     и калибровка, и crop-фильтр видят кадр в этой ориентации. НЕ кодированное (иначе для
     телефонных видео с rotation ш/в перепутаны). Точка подмены в тестах."""
-    from autoreels.core.media_input import input_args
-    source_args = input_args(video, restricted_mp4=True) if restricted_mp4 else [str(video)]
+    from autoreels.core.media_input import probe_input_args
+    source_args = probe_input_args(video, restricted_mp4=restricted_mp4)
     proc = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0",
          "-show_streams", "-of", "json", *source_args],

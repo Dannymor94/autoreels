@@ -32,6 +32,7 @@ from typing import Callable, NamedTuple, Sequence
 from pydantic import ValidationError
 
 from autoreels.core import state
+from autoreels.core.media_input import input_args, probe_input_args, require_bound_source
 from autoreels.core.config import (
     AudioProcessing, Music, Palette, RenderConfig, SubtitlesConfig, Zoom, validate_profile,
 )
@@ -529,7 +530,7 @@ def build_cut_cmd(
         return [
             str(ffmpeg), "-y", "-loglevel", "error",
             "-ss", _ts(start),
-            "-i", str(source),
+            *input_args(source),
             "-stream_loop", "-1", "-i", str(music_path),
             "-t", _ts(duration),
             "-filter_complex", filter_complex,
@@ -546,7 +547,7 @@ def build_cut_cmd(
         return [
             str(ffmpeg), "-y", "-loglevel", "error",
             "-ss", _ts(start - pr),
-            "-i", str(source),
+            *input_args(source),
             "-t", _ts(duration),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "[a]",
@@ -571,7 +572,7 @@ def build_cut_cmd(
         # вертикальность рилса даёт кроп внутри отображаемого кадра.
         "-ss", _ts(start - pr),
         *(["-t", _ts_dur(pr + duration)] if pr > 0 else []),  # input-side limit
-        "-i", str(source),
+        *input_args(source),
         "-t", _ts(duration),
         *(["-vf", vf_full] if vf_full else []),
         *(["-af", af_full] if af_full else []),
@@ -648,7 +649,7 @@ def _probe_rate_fields(source, ffprobe: str) -> tuple[float, float, str]:
     out = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0",
          "-show_entries", "stream=avg_frame_rate,r_frame_rate",
-         "-of", "default=noprint_wrappers=1", str(source)],
+         "-of", "default=noprint_wrappers=1", *probe_input_args(source)],
         capture_output=True, text=True, check=False,
     ).stdout.strip()
     vals: dict[str, float] = {}
@@ -685,7 +686,7 @@ def _vfr_cadence_fps(source, ffprobe: str) -> float:
     standard rate within _VFR_SNAP. 0.0 when it cannot be read."""
     out = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+{_VFR_PROBE_SEC}",
-         "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(source)],
+         "-show_entries", "packet=pts_time", "-of", "csv=p=0", *probe_input_args(source)],
         capture_output=True, text=True, check=False,
     ).stdout
     pts = []
@@ -1535,12 +1536,12 @@ def build_concat_cmd(
         # Decoder warm-up: seek pre_roll seconds before window start; _concat_segments_graph
         # strips the pre-roll via trim=start={pr} (relative, because input-side seek resets PTS).
         pr = min(pre_roll, st) if pre_roll > 0 else 0.0
-        cmd += ["-ss", _ts(st - pr), "-t", _ts_dur(pr + dur + pad), "-i", str(source)]
+        cmd += ["-ss", _ts(st - pr), "-t", _ts_dur(pr + dur + pad), *input_args(source)]
     if music_path:
         cmd += ["-stream_loop", "-1", "-i", str(music_path)]
     if extra_inputs:
         for _ei_src, _ei_st, _ei_dur in extra_inputs:
-            cmd += ["-accurate_seek", "-ss", _ts(_ei_st), "-t", _ts_dur(_ei_dur), "-i", str(_ei_src)]
+            cmd += ["-accurate_seek", "-ss", _ts(_ei_st), "-t", _ts_dur(_ei_dur), *input_args(_ei_src)]
     cmd += [
         "-filter_complex", filter_complex,
         "-map", "[v]", "-map", "[a]",
@@ -1612,7 +1613,7 @@ def _source_gain(source: Path, ffmpeg_bin: str, ap: AudioProcessing) -> float:
     source per process). Raises RenderError when ffmpeg prints no measurement — never a silent default."""
     key = str(source)
     if key not in _SOURCE_GAIN:
-        r = subprocess.run([ffmpeg_bin, "-hide_banner", "-nostats", "-i", str(source), "-vn", "-af",
+        r = subprocess.run([ffmpeg_bin, "-hide_banner", "-nostats", *input_args(source), "-vn", "-af",
                             f"loudnorm=I={_num(ap.target_lufs)}:TP={_num(ap.true_peak)}:LRA={_num(ap.loudness_range)}"
                             f":print_format=json", "-f", "null", "-"], capture_output=True, text=True, check=False)
         m = _parse_loudnorm_json(r.stderr)
@@ -2173,11 +2174,11 @@ def _build_synth_tail_cmd(
         # Input 0: real content + enough for bridge frames
         "-ss", _ts(seg_start - pr),
         "-t", _ts_dur(pr + cut_dur + bridge_dur + 1.0),
-        "-i", str(source),
+        *input_args(source),
         # Input 1: room tone audio source
         "-ss", _ts(room_start),
         "-t", _ts_dur(tail_sec + 1.0),
-        "-i", str(source),
+        *input_args(source),
         "-filter_complex", fc,
         "-map", "[v]", "-map", "[a]",
         "-c:v", codec, *quality_args, "-bf", "0",
@@ -2235,8 +2236,8 @@ def _build_synth_tail_clip(
     fc = f"{vchain};{achain}"
     cmd = [
         str(ffmpeg_bin), "-y", "-loglevel", "error",
-        "-accurate_seek", "-ss", _ts(bridge_start), "-t", _ts_dur(bridge_dur + 1.0), "-i", str(source),
-        "-accurate_seek", "-ss", _ts(room_start), "-t", _ts_dur(tail_sec + 1.0), "-i", str(source),
+        "-accurate_seek", "-ss", _ts(bridge_start), "-t", _ts_dur(bridge_dur + 1.0), *input_args(source),
+        "-accurate_seek", "-ss", _ts(room_start), "-t", _ts_dur(tail_sec + 1.0), *input_args(source),
         "-filter_complex", fc,
         "-map", "[v]", "-map", "[a]",
         "-t", _ts_dur(tail_sec),
@@ -3140,6 +3141,7 @@ def _render_segments(
                 or (zoom_cfg is not None and zoom_cfg.enabled)):
             raise RenderError("variable speed, seam dip or graphic layer requires explicit hard-cut settings without automatic effects")
     source = resolve_source(manifest, inputs_dir).resolve()
+    require_bound_source(source)
 
     ffmpeg_bin = shutil.which(ffmpeg)
     if ffmpeg_bin is None:
@@ -4249,7 +4251,7 @@ def _cover_time(segs, has_cold_open: bool) -> float:
 
 def _cover_cmd(ffmpeg: str, source: Path, t: float, vf: str, out: Path) -> list[str]:
     """M89: one frame of the source at `t`, through the reel's crop/scale/colour (and the plate) → JPEG."""
-    return [ffmpeg, "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(source), "-frames:v", "1", "-an",
+    return [ffmpeg, "-v", "error", "-y", "-ss", f"{t:.3f}", *input_args(source), "-frames:v", "1", "-an",
             "-vf", vf, "-q:v", "2", str(out)]
 
 
@@ -4267,7 +4269,7 @@ def _cover_face_time(segs, reel, setup, source: Path, ffmpeg: str, *, n: int = 7
     def grab(t):
         import numpy as np
         try:
-            raw = _sp.run([ffmpeg, "-v", "error", "-ss", f"{t:.3f}", "-i", str(source), "-frames:v", "1", "-an",
+            raw = _sp.run([ffmpeg, "-v", "error", "-ss", f"{t:.3f}", *input_args(source), "-frames:v", "1", "-an",
                            "-vf", vf, "-f", "rawvideo", "pipe:1"], capture_output=True, check=True).stdout
         except (OSError, _sp.CalledProcessError):
             return None

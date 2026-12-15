@@ -48,8 +48,9 @@ if full:
                 source_size=state.size_bytes,target_id=registered_editor.TARGET,target_kind="desktop",mode="auto")
             incoming=export/"incoming"/(bound.source_id+".mp4")
             shutil.copyfile(source,incoming)
+            from autoreels.core.media_input import restricted_input
             def verify(path):
-                subprocess.run(["ffmpeg","-v","error","-xerror","-nostdin","-i",str(path),
+                subprocess.run(["ffmpeg","-v","error","-xerror","-nostdin",*restricted_input(path,"mov"),
                     "-map","0:v:0","-map","0:a:0","-f","null","-"],check=True,capture_output=True,timeout=60)
             pipeline_gateway.register_fixture_source(export,intent=intent,
                 inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,verify=verify)

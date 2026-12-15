@@ -30,7 +30,7 @@ def require_local_render_plan(root, stem):
 
 
 def local_fingerprint(stem):
-    return hashlib.sha256(("local-pipeline-v1:"+stem+":"+fingerprint()+":64MiB").encode("ascii")).hexdigest()
+    return hashlib.sha256(("local-pipeline-v1:"+stem+":"+fingerprint()+":64MiB:restricted-input-v1").encode("ascii")).hexdigest()
 
 
 def _require_plan(root, stem, source_limit):

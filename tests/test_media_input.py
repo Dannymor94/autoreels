@@ -20,3 +20,30 @@ def test_explicit_restricted_local_input(tmp_path):
         input_args(alias, restricted_mp4=True)
     with pytest.raises(ValueError):
         restricted_input(p, "concat")
+
+def test_bound_source_scope_preserves_legacy_and_restores(tmp_path):
+    from autoreels.core.media_input import restrict_bound_source, probe_input_args, require_bound_source
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"fixture")
+    other = tmp_path / "output.mp4"
+    other.write_bytes(b"output")
+    alias = tmp_path / "alias.mp4"
+    alias.symlink_to(source)
+    assert input_args(source) == ["-i", str(source)]
+    with pytest.raises(RuntimeError):
+        with restrict_bound_source(source):
+            assert input_args(source) == restricted_input(source, "mov")
+            assert probe_input_args(source) == restricted_input(source, "mov")
+            assert input_args(other) == ["-i", str(other)]
+            assert probe_input_args(other) == [str(other)]
+            require_bound_source(source)
+            with pytest.raises(ValueError):
+                require_bound_source(other)
+            with pytest.raises(ValueError):
+                input_args(alias)
+            with pytest.raises(ValueError):
+                with restrict_bound_source(other):
+                    pass
+            raise RuntimeError("restore scope on failure")
+    assert input_args(source) == ["-i", str(source)]
+    assert probe_input_args(source) == [str(source)]
