@@ -3,7 +3,23 @@ from types import SimpleNamespace
 import pytest
 from autoreels.orchestr import owner_analysis as a, owner_context as c
 from autoreels.orchestr import owner_source_preflight as p, owner_resource_policy as policy
-from test_owner_context import setup
+def setup(tmp_path, monkeypatch):
+    root = tmp_path / "library"
+    directory = root / "project"
+    intake = directory / "intake"
+    intake.mkdir(parents=True)
+    project = SimpleNamespace(directory=directory,intake=intake,
+        analysis=directory/"analysis",control=directory/"control",editor=directory/"editor")
+    template = tmp_path / "config"
+    template.mkdir()
+    for name in ("render.yaml","r0.yaml"):
+        (template/name).write_text("{}\n")
+    monkeypatch.setattr(c.local_library,"lookup",lambda *a,**kw: project)
+    monkeypatch.setattr(p,"inspect_source",lambda *a,**kw:
+        p.CheckedSource("a","b",30.,policy.Budget(1024,2048)))
+    return root,template,project
+
+
 
 
 @pytest.fixture
