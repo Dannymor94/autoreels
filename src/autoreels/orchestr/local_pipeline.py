@@ -13,10 +13,13 @@ import sys
 from autoreels.core import state
 from autoreels.core.models import Manifest, Transcript
 from autoreels.cloud.transcribe import transcript_identity
+from autoreels.local.align import LOCAL_MMS_WEIGHTS, transcript_identity as alignment_identity
+from autoreels.local.prosody import load_prosody
+from autoreels.cloud.plan import load_alignment
 from . import execution, local_analysis, local_intake, local_transcription, review_draft, staged_executor
 from .pathguard import safe_path
 
-PROFILE = "local-offline-analysis-v1"
+PROFILE = "local-offline-analysis-v2"
 TIMEOUT_SECONDS = 3600
 
 
@@ -66,8 +69,8 @@ def _identity(root, workspace, control, model_dir, source_id, source_sha256, lan
     config_hashes = {p.name: review_draft._digest(
         review_draft._read(workspace, p, review_draft.MAX_INPUT_BYTES)) for p in files}
     models = sorted(model_dir.iterdir())
-    if (not 3 <= len(models) <= 32 or
-            not {"model.bin", "config.json", "tokenizer.json"} <= {p.name for p in models} or
+    if (not 4 <= len(models) <= 32 or
+            not {"model.bin", "config.json", "tokenizer.json", LOCAL_MMS_WEIGHTS} <= {p.name for p in models} or
             any(not safe_path(model_dir, p) or not p.is_file() for p in models) or
             sum(p.stat().st_size for p in models) > 16 * 1024**3):
         raise ValueError("complete local model required")
@@ -143,6 +146,21 @@ def _validated(bound):
             raise ValueError("silent analysis has unexpected draft")
         return None, None
     speech = read(work / "transcripts" / (stem + ".speechmap.json"))
+    alignment_path = work / "transcripts" / (stem + ".align.json")
+    prosody_path = work / "transcripts" / (stem + ".prosody.json")
+    alignment = read(alignment_path)
+    prosody = read(prosody_path)
+    al = load_alignment(alignment_path, bound.source_sha256)
+    if (al is None or al.get("source_sha256") != bound.source_sha256
+            or al.get("transcript") != alignment_identity(tx.words)
+            or al.get("failed_chunks")
+            or load_prosody(prosody_path, bound.source_sha256, al) is None
+            or json.loads(prosody).get("source_sha256") != bound.source_sha256):
+        raise ValueError("analysis alignment or prosody mismatch")
+    needed = [w for w in tx.words if any(c.isalpha() for c in w.word) and not any(c.isdigit() for c in w.word)]
+    keys = {round(w["t0"] * 1000) for w in al["words"] if w.get("start") is not None}
+    if needed and sum(round(w.t0 * 1000) in keys for w in needed) / len(needed) < 0.9:
+        raise ValueError("analysis alignment coverage below 90%")
     thought = read(work / "transcripts" / (stem + ".map.json"))
     if (json.loads(speech).get("source_sha256") != bound.source_sha256
             or json.loads(thought).get("source_sha256") != bound.source_sha256
@@ -154,7 +172,7 @@ def _validated(bound):
     if not snapshot.candidates:
         return None, snapshot
     digest = local_analysis._digest([bound.request.model_dump_json(),
-        *[review_draft._digest(raw) for raw in (base, tx_raw, speech, thought)],
+        *[review_draft._digest(raw) for raw in (base, tx_raw, speech, alignment, prosody, thought)],
         snapshot.draft_sha256])
     return digest, snapshot
 

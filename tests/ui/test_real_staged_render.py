@@ -1324,6 +1324,50 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
     assert sorted(p.name for p in work.iterdir()) == ["config"]
     for name in ("model.bin", "config.json", "tokenizer.json"):
         (model / name).write_bytes(b"test-only placeholder")
+    # Both neural inference engines are test doubles, never production
+    # evidence. Run real alignment chunk planning and audio reads around the
+    # fixture's known word timestamps. Real Praat prosody is exercised.
+    with pytest.raises(ValueError, match="MMS_FA"):
+        local_transcription.prepare_and_propose(root, work, **args)
+    assert sorted(p.name for p in work.iterdir()) == ["config"]
+    (model / "mms-fa.pt").write_bytes(b"test-only placeholder")
+    words_for_align = words if editor_case else [
+        {"word":"Тест.","t0":0.1,"t1":0.8},
+        {"word":"Проверка.","t0":1.0,"t1":1.8}]
+    stubs = tmp_path / "test-asr"
+    stubs.mkdir()
+    (stubs / "alignment_words.json").write_text(json.dumps(words_for_align), encoding="utf-8")
+    (stubs / "fixture_mms.py").write_text(
+        "from pathlib import Path\n"
+        "import json\n"
+        "from autoreels.local.align import plan_chunks,romanize,SR\n"
+        "class FixtureMMS:\n"
+        "    def __init__(self,*,local_model_dir):\n"
+        "        assert (local_model_dir/'mms-fa.pt').is_file()\n"
+        "        self.words=json.loads(Path(__file__).with_name('alignment_words.json').read_text())\n"
+        "        self.chunks=iter(plan_chunks([(w['t0'],w['t1']) for w in self.words],[True]*len(self.words)))\n"
+        "    def align(self,audio,seq):\n"
+        "        ch=next(self.chunks)\n"
+        "        expected=['*']\n"
+        "        spans=[[]]\n"
+        "        for i in ch.idx:\n"
+        "            w=self.words[i]\n"
+        "            expected.extend([romanize(w['word']),'*'])\n"
+        "            a,b=round((w['t0']-ch.start)*SR),round((w['t1']-ch.start)*SR)\n"
+        "            assert 0<=a<b<=len(audio)\n"
+        "            spans.extend([[(a,b,0.95)],[]])\n"
+        "        assert seq==expected\n"
+        "        return len(audio),spans\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(stubs))
+    from autoreels.local import align
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fixture_mms", stubs / "fixture_mms.py")
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+    monkeypatch.setattr(align, "MMSBackend", fake.FixtureMMS)
+    (stubs / "sitecustomize.py").write_text(
+        "from autoreels.local import align\nfrom fixture_mms import FixtureMMS\nalign.MMSBackend=FixtureMMS\n",
+        encoding="utf-8")
     calls = []
     class Model:
         def __init__(self, path, **kwargs):
@@ -1349,8 +1393,6 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
         # Child uses a test-only import directory with a small inference spy.
         # Actual process supervisor, FFmpeg and CLI maps/Autocut are unchanged.
         from autoreels.orchestr import local_pipeline, review_draft
-        stubs = tmp_path / "test-asr"
-        stubs.mkdir()
         (stubs / "faster_whisper.py").write_text(
             "from pathlib import Path\n"
             "from types import SimpleNamespace as N\n"
@@ -1495,6 +1537,11 @@ def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
     thought = json.loads((work / "transcripts" / (imported.source_id + ".map.json")).read_text())
     assert speech["source_sha256"] == thought["source_sha256"] == imported.source_sha256
     assert thought["transcript_key"] == manifest.transcript_params_key
+    al = json.loads((work / "transcripts" / (imported.source_id + ".align.json")).read_text())
+    pros = json.loads((work / "transcripts" / (imported.source_id + ".prosody.json")).read_text())
+    assert al["source_sha256"] == pros["source_sha256"] == imported.source_sha256
+    assert len(al["words"]) == len(tx.words) and not al["failed_chunks"]
+    assert pros["align_transcript"] == al["transcript"]
     assert not (work / "reviews" / (imported.source_id + ".review.json")).exists()
     assert sha(work / "inputs" / manifest.source) == sha(source)
     receipt, original = local_intake.verified_source(root, True,

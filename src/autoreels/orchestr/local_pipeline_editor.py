@@ -91,6 +91,8 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
             files = [*sorted((work / "config").iterdir()),
                      work / "manifests" / (stem + ".json"),
                      work / "transcripts" / (stem + ".speechmap.json"),
+                     work / "transcripts" / (stem + ".align.json"),
+                     work / "transcripts" / (stem + ".prosody.json"),
                      work / "transcripts" / (stem + ".map.json"),
                      *sorted((work / "cache").glob("*.transcript.json")),
                      work / "reviews" / (stem + "_auto_m56.txt")]
@@ -112,6 +114,11 @@ def accept(ledger, bound, store, editor_root: Path, *, artifact_sha256: str,
             record = dict(identity, plan_sha256=plan_sha)
             _write(editor_root, approval, json.dumps(record, sort_keys=True,
                 separators=(",", ":"), ensure_ascii=True).encode("ascii"))
+        for suffix in (".speechmap.json", ".align.json", ".prosody.json"):
+            name = stem + suffix
+            if (review_draft._read(editor_root, editor_root / "transcripts" / name, review_draft.MAX_INPUT_BYTES)
+                    != review_draft._read(bound.workspace, bound.workspace / "transcripts" / name, review_draft.MAX_INPUT_BYTES)):
+                raise execution.Conflict("editor acoustic evidence changed")
         # The existing Store owns the only mutable editor revision head.
         # Exact replay imports the same immutable accepted bytes and returns
         # the current revision rather than resetting it.

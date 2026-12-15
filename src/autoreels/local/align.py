@@ -32,6 +32,7 @@ import numpy as np
 
 ALIGN_VERSION = 1
 SR = 16000
+LOCAL_MMS_WEIGHTS = "mms-fa.pt"
 
 _TR = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z",
        "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
@@ -128,7 +129,7 @@ def untranscribed_speech(stars: Iterable[tuple[float, float]], energy: Sequence[
 class MMSBackend:
     """torchaudio MMS_FA. Downloads the model (~1.2 GB) on first use."""
 
-    def __init__(self):
+    def __init__(self, *, local_model_dir: Path | None = None):
         try:
             import torch
             import torchaudio
@@ -137,7 +138,32 @@ class MMSBackend:
                                ".venv/bin/pip install torch==2.8.0 torchaudio==2.8.0") from e
         self._torch = torch
         b = torchaudio.pipelines.MMS_FA
-        self.model = b.get_model(with_star=True).eval()
+        kwargs = {}
+        if local_model_dir is not None:
+            directory = Path(local_model_dir)
+            checkpoint = directory / LOCAL_MMS_WEIGHTS
+            if (not directory.is_absolute() or directory != directory.resolve()
+                    or not checkpoint.is_file() or checkpoint.is_symlink()
+                    or not checkpoint.stat().st_size):
+                raise RuntimeError("local MMS_FA checkpoint required")
+            # TorchAudio 2.8 forwards dl_kwargs to torch.hub. The explicit
+            # existing cache file is used; refuse any implicit download if
+            # it disappears. Trusted isolated worker, not a sandbox.
+            if not str(torch.__version__).split("+")[0] == "2.8.0" or not str(torchaudio.__version__).split("+")[0] == "2.8.0":
+                raise RuntimeError("local MMS_FA requires torch/torchaudio 2.8.0")
+            kwargs["dl_kwargs"] = dict(model_dir=str(directory), file_name=LOCAL_MMS_WEIGHTS,
+                                       weights_only=True, map_location="cpu")
+            # get_model is called synchronously in this isolated worker.
+            download = torch.hub.download_url_to_file
+            def forbidden_download(*args, **kwargs):
+                raise RuntimeError("MMS_FA automatic download disabled")
+            torch.hub.download_url_to_file = forbidden_download
+            try:
+                self.model = b.get_model(with_star=True, **kwargs).eval()
+            finally:
+                torch.hub.download_url_to_file = download
+        else:
+            self.model = b.get_model(with_star=True).eval()
         self.tokenizer = b.get_tokenizer()
         self.aligner = b.get_aligner()
 

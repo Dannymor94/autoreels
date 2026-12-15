@@ -19,6 +19,7 @@ from autoreels.core.models import Manifest, Transcript
 from autoreels.core import state
 from . import local_intake, review_draft, staged_executor
 from .pathguard import safe_path
+from autoreels.local.align import LOCAL_MMS_WEIGHTS
 
 
 def prepare(root: Path, workspace: Path, *, enabled: bool, source_id: str,
@@ -117,6 +118,11 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
     """
     if os.environ.get("ARL_AUTOCUT_TRACE"):
         raise ValueError("external Autocut trace destination not allowed")
+    # Keep alignment mandatory for the full proposal pipeline. Fail before
+    # staging if the explicitly installed local checkpoint is unavailable.
+    checkpoint = model_dir / LOCAL_MMS_WEIGHTS
+    if not safe_path(model_dir, checkpoint) or not checkpoint.is_file() or not checkpoint.stat().st_size:
+        raise ValueError("complete local MMS_FA checkpoint required")
     path, tx = prepare(root, workspace, enabled=enabled, source_id=source_id,
                        source_sha256=source_sha256, model_dir=model_dir, language=language)
     if not tx.words:
@@ -147,9 +153,11 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         configs = sorted((workspace / "config").iterdir())
         config_bytes = {p.name: read(p) for p in configs}
         speech = workspace / "transcripts" / (source_id + ".speechmap.json")
+        alignment = workspace / "transcripts" / (source_id + ".align.json")
+        prosody = workspace / "transcripts" / (source_id + ".prosody.json")
         thought = workspace / "transcripts" / (source_id + ".map.json")
         draft = workspace / "reviews" / (source_id + "_auto_m56.txt")
-        for p in (speech, thought, draft,
+        for p in (speech, alignment, prosody, thought, draft,
                   workspace / "reviews" / (source_id + ".review.json")):
             if not safe_path(workspace, p) or os.path.lexists(p):
                 raise ValueError("analysis output already exists or blocked")
@@ -162,6 +170,39 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         speech_raw = read(speech)
         if json.loads(speech_raw).get("source_sha256") != source_sha256:
             raise ValueError("speech map source mismatch")
+        # Reuse the same forced-alignment algorithm and transcript filtering
+        # as arl align, with an explicit local-only MMS backend instead of
+        # that legacy command's first-run model download.
+        from autoreels.local import align
+        from autoreels.cloud.edit import strip_credit_words
+        from autoreels.core.config import load_r0_config
+        from autoreels.local.prosody import load_prosody
+        from autoreels.cloud.plan import load_alignment
+        cfg = load_r0_config(workspace / "config/r0.yaml")
+        kept = {round(w.t0 * 1000) for w in strip_credit_words(tx.words, cfg.credit_word_patterns)} if cfg.credit_word_patterns else {round(w.t0 * 1000) for w in tx.words}
+        use = [round(w.t0 * 1000) in kept for w in tx.words]
+        smap = json.loads(speech_raw)
+        _, ffmpeg = local_intake._tools()
+        payload = align.align_transcript(tx.words, use, align.ffmpeg_reader(source, ffmpeg),
+            smap.get("intervals") or [], align.MMSBackend(local_model_dir=model_dir),
+            total_sec=float(smap.get("duration_sec") or 0) or None)
+        align.write_alignment(alignment, payload, source_sha256)
+        if payload.get("failed_chunks"):
+            raise ValueError("forced alignment failed")
+        alignment_raw = read(alignment)
+        verified_align = load_alignment(alignment, source_sha256)
+        if (verified_align is None or verified_align.get("transcript") != align.transcript_identity(tx.words)
+                or verified_align.get("source_sha256") != source_sha256):
+            raise ValueError("forced alignment identity mismatch")
+        needed = [w for w in tx.words if any(c.isalpha() for c in w.word) and not any(c.isdigit() for c in w.word)]
+        keys = {round(w["t0"] * 1000) for w in verified_align["words"] if w.get("start") is not None}
+        if needed and sum(round(w.t0 * 1000) in keys for w in needed) / len(needed) < 0.9:
+            raise ValueError("forced alignment coverage below existing 90% gate")
+        if cli.cmd_prosody(str(path), root=workspace, inputs_dir=str(workspace / "inputs")) != 0:
+            raise ValueError("prosody preparation failed")
+        prosody_raw = read(prosody)
+        if load_prosody(prosody, source_sha256, verified_align) is None:
+            raise ValueError("prosody identity mismatch")
         if cli.cmd_map(str(path), root=workspace, cache_dir=str(cache), llm="none") != 0:
             raise ValueError("thought map preparation failed")
         map_raw = read(thought)
@@ -177,6 +218,7 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         if (snapshot.recorded_source_id != "full:" + source_sha256
                 or read(path) != base_raw or read(tx_paths[0]) != tx_raw
                 or read(speech) != speech_raw or read(thought) != map_raw
+                or read(alignment) != alignment_raw or read(prosody) != prosody_raw
                 or {p.name: read(p) for p in sorted((workspace / "config").iterdir())} != config_bytes
                 or state.file_sha256(source) != source_sha256
                 or local_intake.verified_source(root, enabled, source_id=source_id,
