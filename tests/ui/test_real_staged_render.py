@@ -1664,3 +1664,90 @@ def test_d3a_persistent_local_library(tmp_path, monkeypatch):
         assert e.value.status_code == 409
         assert len(local_library.projects(root,True)) == 2
     print("UX-D3A PASS: two actual generated imports, isolated workspaces, receipt reopen, exact source binding and no overwrite")
+
+    # D3C-B: only explicitly provisioned synthetic projects gain a control.
+    # Reuse the two actual admitted sources and existing storage adapters.
+    from autoreels.orchestrator import (local_library_control, local_pipeline,
+        local_analysis_http, registered_editor, registered_render,
+        editor_revisions, ingest, pipeline_gateway)
+    from autoreels.core.media_input import restricted_input
+    model = tmp_path / "library-model"
+    model.mkdir()
+    for name in ("model.bin", "config.json", "tokenizer.json", "mms-fa.pt"):
+        (model / name).write_bytes(b"synthetic placeholder only")
+    for project in (first,second):
+        with pytest.raises(HTTPException) as e:
+            local_library_control.recover(root,True,source_id=project.view.source_id,
+                source_sha256=project.view.source_sha256,model_dir=model)
+        assert e.value.status_code == 404
+    # The marker above proves first-workspace retention. Remove only that
+    # test-owned marker before provisioning the fresh editor Store.
+    marker.unlink()
+    controls = []
+    for project in (first,second):
+        project.analysis.mkdir()
+        _stage_config(project.analysis,monkeypatch)
+        (project.analysis/"inputs").rmdir()
+        (project.analysis/"reviews").rmdir()
+        project.control.mkdir()
+        _stage_config(project.control,monkeypatch)
+        (project.control/"incoming").mkdir()
+        _, original = local_library.verified_source(root,True,source_id=project.view.source_id,
+            source_sha256=project.view.source_sha256)
+        intent = ingest.SourceIntent(stem=project.view.source_id,
+            source_sha256=project.view.source_sha256,source_size=project.view.size_bytes,
+            target_id=registered_editor.TARGET,target_kind="desktop",mode="auto")
+        shutil.copyfile(original,project.control/"incoming"/(intent.stem+".mp4"))
+        def decode(path):
+            run("-v","error","-nostdin","-xerror",*restricted_input(path,"mov"),
+                "-map","0:v:0","-map","0:a:0","-f","null","-")
+        pipeline_gateway.register_fixture_source(project.control,intent=intent,
+            inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,verify=decode)
+        (project.control/registered_render.CONTROL/"worker").mkdir(parents=True)
+        project.editor.mkdir(exist_ok=True)
+        with closing(sqlite3.connect(project.editor/registered_editor.DB)) as db:
+            editor_revisions.Store(db)
+        with closing(sqlite3.connect(project.control/"jobs.sqlite")) as db:
+            execution.Ledger(db)
+        bound=local_pipeline.bind(project.intake,project.analysis,project.control,enabled=True,
+            source_id=project.view.source_id,source_sha256=project.view.source_sha256,model_dir=model)
+        control=local_library_control.seal(root,True,bound=bound)
+        assert local_library_control.seal(root,True,bound=bound)==control
+        controls.append(control)
+    one,two=controls
+    assert one.ledger_path!=two.ledger_path and one.editor_root!=two.editor_root
+    assert local_analysis_http.view(one).status=="ready"
+    assert local_analysis_http.view(two).status=="ready"
+    body=local_analysis_http.LocalAnalysisStart(source_id=one.bound.source_id,source_sha256=one.bound.source_sha256)
+    assert local_analysis_http.start(one,body).status=="queued"
+    assert local_analysis_http.view(two).status=="ready"
+    with pytest.raises(HTTPException) as e:
+        local_analysis_http.start(two,body)
+    assert e.value.status_code==409
+    # Fresh process state is not necessary for reconstructing the exact
+    # controls. Ordinary recovery never rehashes the original or model.
+    with monkeypatch.context() as mp:
+        mp.setattr(local_pipeline,"_file_digest",forbidden)
+        mp.setattr(local_intake.reviews,"artifact_hash",forbidden)
+        for expected,status in ((one,"queued"),(two,"ready")):
+            recovered=local_library_control.recover(root,True,source_id=expected.bound.source_id,
+                source_sha256=expected.bound.source_sha256,model_dir=model)
+            assert recovered==expected
+            assert local_analysis_http.view(recovered).status==status
+    # A receipt copied from another project must not route to its Ledger.
+    path=second.control/local_library_control.RECEIPT
+    saved=path.read_bytes()
+    path.chmod(0o600)
+    try:
+        path.write_bytes((first.control/local_library_control.RECEIPT).read_bytes())
+        with pytest.raises(HTTPException) as e:
+            local_library_control.recover(root,True,source_id=two.bound.source_id,
+                source_sha256=two.bound.source_sha256,model_dir=model)
+        assert e.value.status_code==409
+    finally:
+        path.write_bytes(saved)
+        path.chmod(0o400)
+    assert local_analysis_http.view(one).status=="queued"
+    assert local_analysis_http.view(two).status=="ready"
+    # No worker was started, no ASR or output is asserted by this check.
+    print("UX-D3C-B PASS: two explicitly sealed source controls, separate Ledger/Store, exact recovery and cross-project rejection")
