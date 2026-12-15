@@ -1,7 +1,32 @@
 // C2: generated full-pipeline source, actual HTTPS click, selection, edit, export.
 const assert=require("node:assert/strict");
+const {performance}=require("node:perf_hooks");
 const {chromium}=require(process.env.ARL_PLAYWRIGHT||"playwright");
 const base="https://127.0.0.1:8768";
+async function waitExport(request, admitted, timeoutMs=90000){
+  const deadline=performance.now()+timeoutMs;
+  const terminal=new Set(["success","empty","failed","cancelled","reconcile","preparation_unconfirmed"]);
+  let last=admitted;
+  while(performance.now()<deadline){
+    const response=await request.get(base+"/api/registered-export",{
+      timeout:Math.max(1,Math.ceil(deadline-performance.now()))
+    });
+    try{
+      const raw=await response.text();
+      assert.equal(response.status(),200,"Export status: "+raw);
+      last=JSON.parse(raw);
+      assert.equal(last.op_id,admitted.op_id,"Export operation changed: "+raw);
+      assert.equal(last.editor_revision,admitted.editor_revision);
+      assert.equal(last.plan_sha256,admitted.plan_sha256);
+      assert.equal(last.clip_uid,admitted.clip_uid);
+      if(terminal.has(last.status))return last;
+      assert.ok(["queued","running","cancelling"].includes(last.status),"Unexpected export state: "+raw);
+    }finally{await response.dispose();}
+    const remaining=deadline-performance.now();
+    if(remaining>0)await new Promise(resolve=>setTimeout(resolve,Math.min(500,remaining)));
+  }
+  throw Error("Export did not reach a terminal state: "+JSON.stringify(last));
+}
 async function main(){
   const browser=await chromium.launch({channel:"chrome",headless:true});
   try{
@@ -66,21 +91,7 @@ async function main(){
     assert.equal(admitted.clip_uid,edited.clip_uid);
     assert.ok(admitted.op_id);
     console.log("UX-C2 export admission PASS:",admitted.op_id);
-    const terminal=await page.waitForFunction(async id=>{
-      const r=await fetch("/api/registered-export");
-      const raw=await r.text();
-      if(!r.ok)return {http:r.status,raw};
-      const s=JSON.parse(raw);
-      if(s.op_id!==id)return {http:r.status,identityMismatch:true,state:s};
-      if(["success","empty","failed","cancelled","reconcile","preparation_unconfirmed"].includes(s.status))
-        return {http:r.status,state:s};
-      return false;
-    },admitted.op_id,{timeout:90000,polling:500});
-    const result=await terminal.jsonValue();
-    await terminal.dispose();
-    assert.equal(result.http,200,JSON.stringify(result));
-    assert.ok(!result.identityMismatch,JSON.stringify(result));
-    const output=result.state;
+    const output=await waitExport(ctx.request,admitted);
     assert.equal(output.status,"success",JSON.stringify(output));
     assert.equal(output.plan_sha256,edited.plan_sha256);
     assert.equal(output.editor_revision,edited.revision);
