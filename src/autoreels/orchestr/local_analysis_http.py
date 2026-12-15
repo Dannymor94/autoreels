@@ -113,7 +113,10 @@ def _view(control, ledger):
     titles, labels = [], []
     selected = None
     if job is not None and job.status == "success":
-        draft = _adapter(control).result(ledger, bound)
+        # Status reads inspect the validated artifact, not gigabytes of
+        # model weights and original bytes. accept_full still calls result.
+        draft = (local_pipeline.result_for_view(ledger, bound) if full
+                 else local_analysis.result(ledger, bound))
         titles = [candidate.title or candidate.label for candidate in draft.candidates]
         labels = [candidate.label for candidate in draft.candidates] if full else []
         if full:

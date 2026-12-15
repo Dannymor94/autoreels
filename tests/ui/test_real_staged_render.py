@@ -1448,6 +1448,28 @@ def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=
                 from autoreels.core.models import Transcript
                 snapshot = local_pipeline.result(ledger, bound)
                 assert snapshot.candidates
+                # Status does not hash original/model/staged media. Actual
+                # acceptance continues through the full verifier.
+                def forbidden_hash(*args, **kwargs):
+                    raise AssertionError("full input verification invoked")
+                with monkeypatch.context() as mp:
+                    mp.setattr(local_pipeline, "_file_digest", forbidden_hash)
+                    mp.setattr(local_intake.reviews, "artifact_hash", forbidden_hash)
+                    assert local_pipeline.result_for_view(ledger, bound) == snapshot
+                    with pytest.raises(AssertionError, match="full input verification invoked"):
+                        local_pipeline.result(ledger, bound)
+                # Change a bounded output record without changing its source
+                # identity. A prior Ledger success must not bless new bytes.
+                speech_path = work / "transcripts" / (bound.source_id + ".speechmap.json")
+                raw_speech = speech_path.read_bytes()
+                try:
+                    speech_path.write_bytes(raw_speech + b" ")
+                    with pytest.raises(execution.Conflict, match="output records changed"):
+                        local_pipeline.result_for_view(ledger, bound)
+                finally:
+                    speech_path.write_bytes(raw_speech)
+                assert local_pipeline.result_for_view(ledger, bound) == snapshot
+                print("UX-D3C-A PASS: exact bounded artifact metadata without full media/model hashing; changed record rejected")
                 editor = tmp_path / "editor"
                 editor.mkdir()
                 export = tmp_path / "export"

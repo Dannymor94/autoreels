@@ -118,10 +118,23 @@ def submit(ledger, bound):
         return ledger.submit(bound.request)
 
 
-def _validated(bound):
-    """Return exact validated artifact identity plus draft, or truthful empty."""
-    _verify(bound)
+def _validated(bound, *, verify_inputs=True):
+    """Validate output records. Full input verification is the default.
+
+    The metadata-only path is solely for displaying an already validated
+    Ledger result, never for accepting, executing or consuming media.
+    """
+    if verify_inputs:
+        _verify(bound)
+    source_view = local_intake.view(bound.root, True)
+    if ((source_view.source_id, source_view.source_sha256) != (bound.source_id, bound.source_sha256)
+            or source_view.size_bytes is None):
+        raise execution.Conflict("analysis source receipt changed")
     work, stem = bound.workspace, bound.source_id
+    staged = work / "inputs" / (stem + ".mp4")
+    if (not safe_path(work, staged) or not staged.is_file()
+            or staged.stat().st_size != source_view.size_bytes):
+        raise execution.Conflict("analysis source copy unavailable")
     def read(path):
         return review_draft._read(work, path, review_draft.MAX_INPUT_BYTES)
     base = read(work / "manifests" / (stem + ".json"))
@@ -137,7 +150,7 @@ def _validated(bound):
             or tx.source_sha256 != bound.source_sha256
             or tx.provider != "faster_whisper" or tx.model != str(bound.model_dir)
             or manifest.transcript_params_key != transcript_identity(tx)
-            or _file_digest(work, work / "inputs" / manifest.source) != bound.source_sha256
+            or (verify_inputs and _file_digest(work, staged) != bound.source_sha256)
             or os.path.lexists(work / "reviews" / (stem + ".review.json"))):
         raise ValueError("analysis output identity mismatch")
     draft_path = work / "reviews" / (stem + "_auto_m56.txt")
@@ -184,6 +197,24 @@ def result(ledger, bound):
     digest, snapshot = _validated(bound)
     if digest is None or digest != job.artifact_sha256:
         raise execution.Conflict("full analysis result changed")
+    return snapshot
+
+
+def result_for_view(ledger, bound):
+    """Read the exact previously accepted artifact, without hashing weights/media.
+
+    This is metadata inspection, not proof that the original, model or
+    staged video still has its verified bytes. The local receipt signature,
+    staged path/size, bounded output record identities and Ledger digest
+    must match. Every consuming action still calls result()/submit() and
+    performs full verification; no new authority follows from this view.
+    """
+    job = ledger.get(bound.request.job_id)
+    if job.request != bound.request or job.status != "success":
+        raise execution.Conflict("full analysis result not ready")
+    digest, snapshot = _validated(bound, verify_inputs=False)
+    if digest is None or digest != job.artifact_sha256:
+        raise execution.Conflict("full analysis output records changed")
     return snapshot
 
 
