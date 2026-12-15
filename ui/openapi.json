@@ -539,14 +539,14 @@
             "type": "boolean"
           },
           "font_size": {
-            "maximum": 180.0,
-            "minimum": 72.0,
+            "maximum": 180,
+            "minimum": 72,
             "title": "Font Size",
             "type": "integer"
           },
           "position_v": {
-            "maximum": 960.0,
-            "minimum": 96.0,
+            "maximum": 960,
+            "minimum": 96,
             "title": "Position V",
             "type": "integer"
           },
@@ -2945,7 +2945,7 @@
           "position_s": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -3913,6 +3913,111 @@
           }
         },
         "summary": "Local Intake Preview"
+      }
+    },
+    "/api/local-library": {
+      "get": {
+        "operationId": "local_library_view_api_local_library_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocalIntakeView"
+                  },
+                  "title": "Response Local Library View Api Local Library Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Library View"
+      }
+    },
+    "/api/local-library/preview": {
+      "get": {
+        "operationId": "local_library_preview_api_local_library_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_sha256",
+            "required": true,
+            "schema": {
+              "title": "Source Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Library Preview"
       }
     },
     "/api/media/{stem}/{clip}": {

@@ -9,7 +9,7 @@ from starlette.responses import FileResponse
 
 from .media import media_response, resolve_media_path
 from . import catalog, clipinfo, manifests, module_settings, pipeline_gateway, pipeline_settings, plan_view, queue, render_targets, reviews, sourcemeta, synthetic_cut, synthetic_editor, synthetic_whole
-from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake, local_analysis_http
+from . import registered_editor, registered_render, registered_batch, registered_history, autocut_proposal, local_intake, local_analysis_http, local_library
 from . import settings as _cfg  # read _cfg.settings at call time (tests swap it)
 from .security import AccessBoundary
 from .pathguard import safe_path
@@ -169,6 +169,8 @@ def capabilities():
 @app.get("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
 def local_analysis_view():
     s = _cfg.settings
+    if s.local_library:
+        raise HTTPException(404, "library analysis not provisioned")
     control = local_analysis_http.require(s.root, s.local_intake,
                                           getattr(app.state, "local_analysis", None))
     return local_analysis_http.view(control)
@@ -177,6 +179,8 @@ def local_analysis_view():
 @app.put("/api/local-analysis", response_model=local_analysis_http.LocalAnalysisView)
 def local_analysis_start(body: local_analysis_http.LocalAnalysisStart):
     s = _cfg.settings
+    if s.local_library:
+        raise HTTPException(404, "library analysis not provisioned")
     control = local_analysis_http.require(s.root, s.local_intake,
                                           getattr(app.state, "local_analysis", None))
     return local_analysis_http.start(control, body)
@@ -185,19 +189,45 @@ def local_analysis_start(body: local_analysis_http.LocalAnalysisStart):
 @app.get("/api/local-intake", response_model=local_intake.LocalIntakeView)
 def local_intake_view():
     s = _cfg.settings
+    if s.local_library:
+        local_intake._tools()
+        return local_intake._empty(True)
     return local_intake.view(s.root, s.local_intake)
 
 
 @app.put("/api/local-intake", response_model=local_intake.LocalIntakeView)
 async def local_intake_admit(name: str, request_id: str, request: Request):
     s = _cfg.settings
+    if s.local_library:
+        return (await local_library.admit(s.root, True, name, request_id, request)).view
     return await local_intake.admit(s.root, s.local_intake, name, request_id, request)
 
 
 @app.get("/api/local-intake/preview")
 def local_intake_preview(sha256: str, request: Request):
     s = _cfg.settings
+    if s.local_library:
+        raise HTTPException(404, "library preview requires source identity")
     return local_intake.preview(s.root, s.local_intake, sha256, request)
+
+
+@app.get("/api/local-library", response_model=list[local_intake.LocalIntakeView])
+def local_library_view(request_id: str | None = None):
+    s = _cfg.settings
+    if not s.local_library:
+        raise HTTPException(404, "local library disabled")
+    if request_id is not None and not local_intake._request_id(request_id):
+        raise HTTPException(422, "invalid request identity")
+    return [p.view for p in local_library.projects(s.root, True)
+            if request_id is None or p.request_id == request_id]
+
+
+@app.get("/api/local-library/preview")
+def local_library_preview(source_id: str, source_sha256: str, sha256: str, request: Request):
+    s = _cfg.settings
+    project = local_library.lookup(s.root, s.local_library, source_id=source_id,
+                                   source_sha256=source_sha256)
+    return local_intake.preview(project.intake, True, sha256, request)
 
 
 @app.get("/api/jobs", response_model=queue.JobInventory)
@@ -316,7 +346,7 @@ def set_source_meta(stem: str, body: SourceMetaIn) -> SourceMetaOut:
 def _full_control():
     s=_cfg.settings
     control=getattr(app.state,"local_analysis",None)
-    if s.registered_editor is None and type(control) is local_analysis_http.FullControl:
+    if not s.local_library and s.registered_editor is None and type(control) is local_analysis_http.FullControl:
         return local_analysis_http.require(s.root,s.local_intake,control)
     return None
 

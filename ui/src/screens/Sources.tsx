@@ -9,11 +9,14 @@ import { SIZES,useSize } from "../lib/size";
 import { navigate } from "../lib/route";
 import { persist } from "../lib/persist";
 import {useLocalIntake,LocalIntakeCard} from "../components/LocalIntakeCard";
+import {useLocalLibrary,LocalLibrary} from "../components/LocalLibrary";
 
 export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
   const q=useQuery({queryKey:["projects"],queryFn:api.projects,retry:false});
   const demo=useQuery({queryKey:["synthetic-cut"],queryFn:()=>api.syntheticCut(),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
   const intake=useLocalIntake();
+  const library=useLocalLibrary(intake.data?.enabled===true&&!intake.isError);
+  const libraryMode=Array.isArray(library.data);
   const [size,setSize]=useSize();
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [compact,setCompact]=useState(()=>persist.compactProjects());
@@ -28,7 +31,9 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
     <div className="workspace-heading"><div><h1>Мои видео</h1><p className="secondary">Откройте готовые ролики или выберите другое видео.</p></div>
       <button type="button" className="v2-primary" onClick={()=>navigate({name:"add",from:"sources"})}><UiIcon name="plus"/>Добавить видео</button>
     </div>
-    {intake.data?.enabled&&!intake.isError&&<LocalIntakeCard state={intake.data}/>}
+    {libraryMode&&<LocalLibrary items={library.data!}/>}
+    {intake.data?.enabled&&library.isError&&<section className="v2-panel" role="alert">Не удалось загрузить библиотеку. <button onClick={()=>void library.refetch()}>Повторить</button></section>}
+    {!libraryMode&&intake.data?.enabled&&!intake.isError&&<LocalIntakeCard state={intake.data}/>}
     {q.isLoading&&<section className="v2-panel" role="status">Загрузка видео…</section>}
     {q.isError&&<section className="v2-panel" role="alert"><h2 className="v2-alert">Ошибка: не удалось загрузить видео</h2><p className="secondary">Проверьте подключение к локальному серверу.</p><div><button className="v2-button" onClick={()=>void q.refetch()}>Повторить загрузку</button></div></section>}
     {q.isSuccess&&<>
@@ -45,7 +50,7 @@ export function Sources({onSelect}:{onSelect:(stem:string)=>void}){
         <button type="button" className="v2-button" aria-pressed={compact} onClick={()=>{const next=!compact;setCompact(next);persist.setCompactProjects(next);}}>{compact?"Карточки":"Компактный список"}</button>
         </div>
       </div>
-      {!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите «Добавить видео». Пока доступен просмотр на устройстве; обработка своих файлов ещё не подключена.</p></section>}
+      {!libraryMode&&!items.length&&<section className="v2-panel"><h2>{L.noSources}</h2><p className="secondary">Выберите «Добавить видео». Пока доступен просмотр на устройстве; обработка своих файлов ещё не подключена.</p></section>}
       {!!items.length&&!visible.length&&<section className="v2-panel"><h2>Ничего не найдено</h2><div><button className="v2-button" onClick={()=>{setSearch("");setStatus("all");}}>Сбросить фильтры</button></div></section>}
       <ul className={"project-list"+(compact?" project-list-compact":"")}>{visible.map(s=><SourceRow key={s.stem} source={s} thumbH={compact?48:SIZES[size].thumbH} onOpen={()=>onSelect(s.stem)}/>)}</ul>
     </>}

@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from "react";
 import {useQueryClient} from "@tanstack/react-query";
 import {api,ApiResponseError} from "../api/client";
 import {localIntakeKey,useLocalIntake,LocalIntakeCard} from "./LocalIntakeCard";
+import {localLibraryKey,useLocalLibrary} from "./LocalLibrary";
+import {navigate} from "../lib/route";
 
 // Browser preview is optional; the explicit local admission verifies the file.
 // A browser decode result is not a trusted file/codec integrity check.
@@ -17,17 +19,36 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   const intake=useLocalIntake(),qc=useQueryClient();
   const controller=useRef<AbortController|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
-  const enabled=intake.data?.enabled===true&&!intake.isError;
-  const saved=enabled&&!!intake.data?.source_id;
+  const intakeEnabled=intake.data?.enabled===true&&!intake.isError;
+  const library=useLocalLibrary(intakeEnabled);
+  const libraryMode=Array.isArray(library.data);
+  const enabled=intakeEnabled&&library.isSuccess&&!library.isError;
+  const saved=enabled&&!libraryMode&&!!intake.data?.source_id;
+  const requestId=useRef<string|null>(null);
+  function finishLibrary(){
+    void qc.invalidateQueries({queryKey:localLibraryKey});
+    setFile(null);setSource(null);
+    navigate({name:"sources"},true);
+  }
+  async function recover(){
+    if(!libraryMode||!requestId.current){const r=await intake.refetch();if(r.isSuccess&&r.data.enabled)setError(null);return;}
+    try{
+      const matches=await api.localLibrary(requestId.current);
+      if(matches?.length===1&&matches[0].source_id){finishLibrary();return;}
+      if(matches?.length===0)setError(null);
+    }catch{setError("Не удалось подтвердить состояние импорта. Повторите проверку.");}
+  }
   useEffect(()=>()=>controller.current?.abort(),[]);
   async function importFile(){
     if(!file||!enabled||saved||controller.current||error||file.size>(intake.data?.max_bytes??0))return;
     const c=new AbortController();controller.current=c;setBusy(true);
     try{
-      const result=await api.admitLocalFile(file,crypto.randomUUID(),c.signal);
+      const id=libraryMode?(requestId.current??=crypto.randomUUID()):crypto.randomUUID();
+      const result=await api.admitLocalFile(file,id,c.signal);
       if(!result.enabled||!result.source_id||result.filename!==file.name||result.size_bytes!==file.size||!result.source_sha256||!result.preview_sha256)throw Error("import receipt mismatch");
       if(!c.signal.aborted){
-        qc.setQueryData(localIntakeKey,result);setFile(null);setSource(null);
+        if(libraryMode)finishLibrary();
+        else{qc.setQueryData(localIntakeKey,result);setFile(null);setSource(null);}
       }
     }catch(e){
       if(!c.signal.aborted)setError(e instanceof ApiResponseError&&e.status===422?
@@ -65,13 +86,14 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
   return <section className="v2-panel" aria-label="Добавление видео">
     <div className="wizard-heading"><h2>Добавить видео</h2><button className="v2-button" type="button" disabled={busy} onClick={onClose}>Закрыть</button></div>
     {saved&&intake.data?<LocalIntakeCard state={intake.data}/>:<>
+    {intakeEnabled&&!library.isSuccess&&<p role="status">Проверяем доступность локального импорта… {library.isError&&<button onClick={()=>void library.refetch()}>Повторить</button>}</p>}
     {enabled?<p role="status">Тестовый импорт на этот компьютер. Выбирайте только синтетические видео. В облако файл не передаётся.</p>:
       <p role="status">Пока доступен только просмотр файла. Обработка собственных видео ещё не подключена.</p>}
-    <label className="wizard-file wizard-file-picker"><span className="v2-button">{file?"Заменить видео":"Выбрать видео"}</span><input aria-label="Выбрать видео" type="file" disabled={busy} accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
+    <label className="wizard-file wizard-file-picker"><span className="v2-button">{file?"Заменить видео":"Выбрать видео"}</span><input aria-label="Выбрать видео" type="file" disabled={busy||(libraryMode&&!!error)} accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={e=>{
       const chosen=e.currentTarget.files?.[0];if(!chosen)return;
       e.currentTarget.value="";
       const valid=validFile(chosen);
-      setSelectionError(!valid);setSource(null);setFile(valid?chosen:null);
+      requestId.current=null;setSelectionError(!valid);setSource(null);setFile(valid?chosen:null);
     }}/></label>
     {file?<p className="wizard-source-name">Выбрано: {file.name} · {(file.size/1048576).toFixed(2)} МиБ</p>:<p className="secondary">Видео ещё не выбрано.</p>}
     {selectionError&&<p role="alert">Выберите непустой файл MP4, MOV или WebM.</p>}
@@ -85,7 +107,7 @@ export function ProjectWizard({onClose}:{onClose:()=>void}){
     {enabled&&<><p className="secondary">Создаётся отдельная локальная копия и короткий предпросмотр. Исходный файл не изменяется.</p>
       <button type="button" className="v2-primary" disabled={!file||busy||!!error||file.size>(intake.data?.max_bytes??0)} onClick={()=>void importFile()}>Добавить на компьютер</button>
       {busy&&<p role="status">Копируем и проверяем видео…</p>}
-      {error&&<p role="alert">{error} <button type="button" onClick={()=>void intake.refetch().then(result=>{if(result.isSuccess&&result.data.enabled)setError(null);})}>Проверить состояние</button></p>}
+      {error&&<p role="alert">{error} <button type="button" onClick={()=>void recover()}>Проверить состояние</button></p>}
     </>}
     {!enabled&&<p className="secondary">Файл остаётся на устройстве. После закрытия выбор не сохраняется.</p>}
     </>}

@@ -14,8 +14,9 @@ root = Path(os.environ["ARL_PRIVATE_TEST_ROOT"]).resolve()
 autocut = sys.argv[1:] == ["--autocut"]
 analysis = sys.argv[1:] == ["--analysis"]
 full = sys.argv[1:] == ["--full-pipeline"]
-port = 8768 if autocut or analysis or full else 8766
-if autocut or analysis or full:
+library = sys.argv[1:] == ["--library"]
+port = 8768 if autocut or analysis or full or library else 8766
+if autocut or analysis or full or library:
     root.mkdir(mode=0o700)
 else:
     source = root / "reels-out" / "DEMO"
@@ -25,7 +26,10 @@ else:
 from registered_pilot_bootstrap import prepare_registered_pilot, prepare_autocut_pilot
 from registered_pilot_server import PilotServer
 from autoreels.orchestr import registered_batch, registered_render
-if full:
+if library:
+    config = None
+    executor = None
+elif full:
     import sqlite3
     import shutil
     import subprocess
@@ -103,7 +107,7 @@ else:
     executor = registered_render if autocut else registered_batch
 settings.settings = settings.Settings(
     registered_editor=config,
-    root=root, port=port, local_intake=autocut or analysis or full, private_origin=f"https://127.0.0.1:{port}",
+    root=root, port=port, local_intake=autocut or analysis or full or library, local_library=library, private_origin=f"https://127.0.0.1:{port}",
     owner_digest=SecretStr(hashlib.sha256(b"synthetic-only-not-a-real-password").hexdigest()),
 )
 dist = Path(__file__).resolve().parents[2] / "ui" / "dist"
@@ -111,14 +115,17 @@ app.mount("/", StaticFiles(directory=dist, html=True), name="static")
 # Explicit CI-owned worker, independent of the browser request lifecycle.
 import threading
 stop=threading.Event()
-worker=threading.Thread(target=executor.full_worker_loop if full else executor.worker_loop,
-    args=(control,stop) if analysis or full else (root,config,stop),daemon=False)
-worker.start()
+worker=None
+if not library:
+    worker=threading.Thread(target=executor.full_worker_loop if full else executor.worker_loop,
+        args=(control,stop) if analysis or full else (root,config,stop),daemon=False)
+    worker.start()
 try:
     PilotServer(uvicorn.Config(app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
                 ssl_certfile=os.environ["ARL_PRIVATE_TEST_CERT"], ssl_keyfile=os.environ["ARL_PRIVATE_TEST_KEY"]), stop).run()
 finally:
     stop.set()
-    worker.join()
-    if not analysis and not full:
+    if worker is not None:
+        worker.join()
+    if not analysis and not full and not library:
         executor.worker_once(root,config,stop)

@@ -66,6 +66,10 @@ function comparisonUrl(stem: string, clip: string, left: string, right: string) 
 
 export const api = {
   localIntake: () => get<LocalIntakeView>("/api/local-intake",true),
+  localLibrary: async (requestId?:string):Promise<LocalIntakeView[]|null> => {
+    try{return await get<LocalIntakeView[]>("/api/local-library"+(requestId===undefined?"":"?"+new URLSearchParams({request_id:requestId})),true);}
+    catch(e){if(e instanceof ApiResponseError&&e.status===404&&requestId===undefined)return null;throw e;}
+  },
   localAnalysis: () => get<LocalAnalysisView>("/api/local-analysis",true),
   startLocalAnalysis: (body:LocalAnalysisStart) => put<LocalAnalysisView>("/api/local-analysis",body),
   admitLocalFile: async (file:File, requestId:string, signal:AbortSignal):Promise<LocalIntakeView> => {
