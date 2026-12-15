@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {formatRoute,navigate,registerEditorLeaveGuard,type Route} from "../lib/route";
-import {api,ApiResponseError,type DemoCommand,type TimelineCommand,type RegisteredEditorView,type AutocutProposal} from "../api/client";
+import {sourceOperations,ApiResponseError,type SourceScope,type DemoCommand,type TimelineCommand,type RegisteredEditorView,type AutocutProposal} from "../api/client";
 import {RegisteredExport} from "./RegisteredExport";
 import {RegisteredBatch} from "./RegisteredBatch";
 import {RegisteredPlanPreview} from "./RegisteredPlanPreview";
@@ -16,7 +16,8 @@ const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 
 // One owner, one request at a time; the export panels have independent status
 // queries. A clip switch is a read, not a new project or a new revision.
-export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredAvailability)=>void}){
+export function RegisteredEditor({onAvailability,scope}:{onAvailability:(s:RegisteredAvailability)=>void;scope?:SourceScope}){
+  const operations=sourceOperations(scope);
   const [state,setState]=useState<RegisteredEditorView|null>(null);
   const [proposal,setProposal]=useState<AutocutProposal|null>(null);
   const [proposalError,setProposalError]=useState(false);
@@ -65,6 +66,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     const selected=next.clips?.find(c=>c.clip_uid===next.clip_uid);
     const autocut=/^autocut-[a-f0-9]{56}$/.test(next.project_id);
     if((next.project_id!=="registered-editor-v1"&&!autocut)||!next.plan||!selected||
+        (scope&&(!autocut||next.plan.recorded_source_id!=="full:"+scope.source_sha256))||
         (autocut&&(next.clips.length!==1||selected.clip_alias!=="r01"))||
         !Number.isInteger(next.revision)||next.revision<0||next.revision>100||!digest(next.plan_sha256)||
         next.clips.length<1||next.clips.length>16||
@@ -92,13 +94,15 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     const ticket=++generation.current;guard.current=true;setBusy(true);setFailure(null);
     if(!current.current?.enabled)onAvailability("loading");
     try{
-      const next=await api.registeredEditor(uid);
-      if(!next.enabled){
+      const next=await operations.registeredEditor(uid);
+      if(!next.enabled&&scope){
+        await accept(next,uid,ticket);setProposal(null);
+      }else if(!next.enabled){
         try{
-          const offered=await api.autocutProposal();
+          const offered=await operations.autocutProposal();
           if(ticket!==generation.current)return;
           if(offered.accepted){
-            await accept(await api.registeredEditor(uid),uid,ticket);setProposal(null);
+            await accept(await operations.registeredEditor(uid),uid,ticket);setProposal(null);
           }else{
             setProposal(offered);setProposalError(false);
             onAvailability("enabled");
@@ -124,7 +128,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     const retrying=pending.current===command;
     const ticket=++generation.current;guard.current=true;pending.current=command;setBusy(true);setFailure(null);
     try{
-      const next=await ("window_index" in command?api.editTimeline(command):api.editRegistered(command));
+      const next=await ("window_index" in command?operations.editTimeline(command):operations.editRegistered(command));
       if(await accept(next,command.clip_uid,ticket)){
         pending.current=null;setDraft(null);setLeaveBlocked(false);setLeaveTarget(null);
         if(afterSave)finishLeave(afterSave);
@@ -142,7 +146,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     if(!proposal||guard.current)return;
     const ticket=++generation.current;guard.current=true;setBusy(true);setProposalError(false);
     try{
-      const next=await api.acceptAutocutProposal({label:proposal.label,proposal_sha256:proposal.proposal_sha256});
+      const next=await operations.acceptAutocutProposal({label:proposal.label,proposal_sha256:proposal.proposal_sha256});
       if(next.plan?.recorded_source_id!=="full:"+proposal.source_sha256||
           (next.revision===0&&next.plan_sha256!==proposal.plan_sha256))throw Error("proposal identity mismatch");
       if(await accept(next,undefined,ticket))setProposal(null);
@@ -213,7 +217,7 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     </div>
     <p>Ревизия: {state.revision} · {sec(plan.planned_duration_s)} · {busy?"Обновление…":failure?"Требуется проверка":dirty?"Не сохранено":"Сохранено"}</p>
     {state.project_id.startsWith("autocut-")&&valid?
-      <RegisteredPlanPreview key={state.revision+":"+state.plan_sha256+":"+state.clip_uid}
+      <RegisteredPlanPreview scope={scope} key={state.revision+":"+state.plan_sha256+":"+state.clip_uid}
         plan={plan} revision={state.revision} clipUid={state.clip_uid} locked={navigationLocked}
         stopRef={stopPreview} onStart={()=>exportMedia.current?.pause()}/>:
       <p className="secondary">Предпросмотр текущего плана пока недоступен.</p>}
@@ -251,8 +255,8 @@ export function RegisteredEditor({onAvailability}:{onAvailability:(s:RegisteredA
     <details><summary>История правок ({state.operations.length})</summary>
       {state.operations.map((entry,i)=><p key={state.revision-i}>#{state.revision-i} · {label(entry)}</p>)}
     </details>
-    <RegisteredExport editor={state} locked={navigationLocked}
+    <RegisteredExport scope={scope} editor={state} locked={navigationLocked}
       mediaRef={exportMedia} onPlaybackOrRenderStart={()=>stopPreview.current?.()}/>
-    <RegisteredBatch editor={state} locked={navigationLocked}/>
+    {!scope&&<RegisteredBatch editor={state} locked={navigationLocked}/> }
   </section>;
 }

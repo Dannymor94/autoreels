@@ -7,7 +7,7 @@ import { Overview } from "./screens/Overview";
 import { Source } from "./screens/Source";
 import { ExportSetup } from "./screens/ExportSetup";
 import { Jobs } from "./screens/Jobs";
-import { DemoWorkspace } from "./screens/DemoWorkspace";
+import { DemoWorkspace,ScopedEditorWorkspace } from "./screens/DemoWorkspace";
 import { ProjectWizard } from "./components/ProjectWizard";
 import { persist } from "./lib/persist";
 import { formatRoute, navigate, useRoute } from "./lib/route";
@@ -25,7 +25,7 @@ if (!location.hash || location.hash === "#") {
 function Router() {
   const route = useRoute();
   // The file picker is a transient view, never a resumable project.
-  useEffect(()=>{if(route.name!=="add")persist.setLastRoute(formatRoute(route));},[route]);
+  useEffect(()=>{if(route.name!=="add")persist.setLastRoute(route.name==="editor"&&route.scope?"#/":formatRoute(route));},[route]);
 
   return (
     <div className="app-shell">
@@ -36,7 +36,7 @@ function Router() {
       {route.name === "jobs" && <Jobs />}
       {route.name === "add" && <main className="workspace wizard-workspace"><ProjectWizard key={route.from} onClose={()=>navigate({name:route.from},true)}/></main>}
       {route.name === "settings" && <ExportSetup route={{name:"export"}} settings />}
-      {route.name === "editor" && <DemoWorkspace />}
+      {route.name === "editor" && (route.scope?<ScopedEditorWorkspace key={formatRoute(route)} scope={route.scope}/>:<DemoWorkspace />)}
       {route.name === "sources" && <Sources onSelect={(stem) => navigate({ name: "overview", stem })} />}
       {route.name === "overview" && (
         <Overview

@@ -74,6 +74,24 @@ async function main(){
     assert.equal((await ctx.request.get(base+"/api/local-analysis")).status(),404);
     assert.equal((await get("/api/registered-editor")).enabled,false);
     console.log("UX-D3B PASS: two actual HTTPS browser uploads, same name, separate cards, exact preview and reload");
+    // No controls are provisioned in this storage-only profile. Exact
+    // editor deep links must use scoped requests and never fall back to
+    // another or unscoped synthetic editor.
+    for(const item of items){
+      const expected="/api/registered-editor";
+      const query=new URLSearchParams({source_id:item.source_id,source_sha256:item.source_sha256});
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>new URL(r.url()).pathname===expected&&new URL(r.url()).searchParams.get("source_id")===item.source_id),
+        page.goto(base+"/#/editor/"+item.source_id+"/"+item.source_sha256)
+      ]);
+      assert.equal(new URL(response.url()).search, "?"+query);
+      assert.equal(response.status(),404);
+      await page.getByText("Рабочий тестовый план недоступен.",{exact:false}).waitFor();
+      assert.equal(await page.getByRole("region",{name:"Зарегистрированный редактор"}).count(),0);
+    }
+    await page.goto(base+"/#/editor/"+items[0].source_id+"/"+items[1].source_sha256);
+    await page.getByText("Видео с этой идентичностью недоступно.",{exact:true}).waitFor();
+    console.log("UX-D3C-C2-ROUTE PASS: two source-bound editor deep links, no unscoped fallback or cross-source match");
   }finally{await browser.close();fs.rmSync(tmp,{recursive:true,force:true});}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

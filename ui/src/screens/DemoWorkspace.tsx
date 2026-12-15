@@ -1,6 +1,7 @@
 import {useQuery} from "@tanstack/react-query";
 import {useState} from "react";
-import {api} from "../api/client";
+import {api,type SourceScope} from "../api/client";
+import {useLocalLibrary} from "../components/LocalLibrary";
 import {SyntheticEditor} from "../components/SyntheticEditor";
 import {RegisteredEditor,type RegisteredAvailability} from "../components/RegisteredEditor";
 import {SyntheticCutPreview} from "../components/SyntheticCutPreview";
@@ -31,5 +32,24 @@ export function DemoWorkspace(){
       <p className="secondary">Другой тестовый план, не субтитры текущей нарезки. Закрытие сбрасывает несохранённую правку текста.</p>
       {textOpen&&<SyntheticEditor/>}
     </details>}
+  </main>;
+}
+
+/** No unscoped demo fallback when the requested library editor is unavailable. */
+export function ScopedEditorWorkspace({scope}:{scope:SourceScope}){
+  const library=useLocalLibrary(true);
+  const item=library.data?.find(p=>p.source_id===scope.source_id&&p.source_sha256===scope.source_sha256);
+  const [registered,setRegistered]=useState<RegisteredAvailability>("loading");
+  return <main className="workspace demo-workspace">
+    <div className="workspace-heading"><div><h1>Редактор</h1>{item&&<p className="secondary">{item.filename} · тестовый проект</p>}</div>
+      <button className="v2-button" onClick={()=>navigate({name:"sources"})}>К моим видео</button></div>
+    {library.isPending&&<p role="status">Загрузка проекта…</p>}
+    {library.isError&&<p role="alert">Не удалось открыть библиотеку. <button onClick={()=>void library.refetch()}>Повторить</button></p>}
+    {library.isSuccess&&!item&&<p role="alert">Видео с этой идентичностью недоступно.</p>}
+    {item&&!library.isError&&<>
+      {registered==="loading"&&<p role="status">Загрузка редактора…</p>}
+      {registered==="disabled"&&<p role="status">Сначала выберите ролик в библиотеке.</p>}
+      <RegisteredEditor scope={scope} onAvailability={setRegistered}/>
+    </>}
   </main>;
 }

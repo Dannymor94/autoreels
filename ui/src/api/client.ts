@@ -140,3 +140,32 @@ export const api = {
     return `/api/media/${encodeURIComponent(stem)}/${encodeURIComponent(clip)}${query ? "?" + query : ""}`;
   },
 };
+
+/** Exact project scope, captured by the mounted view; never a global active video. */
+export type SourceScope=Readonly<{source_id:string;source_sha256:string}>;
+export function scopedUrl(path:string,scope?:SourceScope):string{
+  if(!scope)return path;
+  if(!/^local-[0-9a-f]{32}$/.test(scope.source_id)||!/^[0-9a-f]{64}$/.test(scope.source_sha256))
+    throw Error("invalid library source scope");
+  return path+(path.includes("?")?"&":"?")+new URLSearchParams(scope);
+}
+export function scopedKey(key:readonly string[],scope?:SourceScope):readonly string[]{
+  return scope?[...key,"library",scope.source_id,scope.source_sha256]:key;
+}
+/** Legacy callers continue using api; scoped screens cannot accidentally fall back. */
+export function sourceOperations(scope?:SourceScope){
+  if(!scope)return api;
+  return {
+    localAnalysis:()=>get<LocalAnalysisView>(scopedUrl("/api/local-analysis",scope),true),
+    startLocalAnalysis:(body:LocalAnalysisStart)=>put<LocalAnalysisView>(scopedUrl("/api/local-analysis",scope),body),
+    autocutProposal:()=>get<AutocutProposal>(scopedUrl("/api/autocut-proposal",scope),true),
+    acceptAutocutProposal:(body:AutocutSelection)=>put<RegisteredEditorView>(scopedUrl("/api/autocut-proposal",scope),body),
+    registeredEditor:(uid?:string)=>get<RegisteredEditorView>(scopedUrl("/api/registered-editor"+(uid===undefined?"":"?"+new URLSearchParams({clip_uid:uid})),scope),true),
+    editTimeline:(body:TimelineCommand)=>put<RegisteredEditorView>(scopedUrl("/api/registered-editor/timeline",scope),body),
+    editRegistered:(body:DemoCommand)=>put<RegisteredEditorView>(scopedUrl("/api/registered-editor",scope),body),
+    registeredExport:()=>get<ExportView>(scopedUrl("/api/registered-export",scope),true),
+    commandRegisteredExport:(body:ExportCommand)=>put<ExportView>(scopedUrl("/api/registered-export",scope),body),
+    registeredBatch:()=>get<BatchMemberView[]>(scopedUrl("/api/registered-batch",scope),true),
+    commandRegisteredBatch:(body:ExportCommand[])=>put<BatchMemberView[]>(scopedUrl("/api/registered-batch",scope),body),
+  };
+}
