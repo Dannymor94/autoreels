@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type {SourceScope} from "../api/client";
 
 /**
  * Three levels, each with its own address so the browser Back button works:
@@ -9,9 +10,10 @@ import { useEffect, useRef, useState } from "react";
 export type DemoExportRef={revision:number;sha:string;uid:string};
 export type Route =
   | { name: "sources" }
+  | { name: "add"; from: "sources"|"editor" }
   | { name: "export"; cut?:DemoExportRef; invalidCut?:true }
   | { name: "jobs" }
-  | { name: "editor" }
+  | { name: "editor"; scope?:SourceScope }
   | { name: "settings" }
   | { name: "overview"; stem: string }
   | { name: "review"; stem: string; clip: string; variant: string };
@@ -28,8 +30,15 @@ export function parseRoute(hash: string): Route {
        !/^[0-9a-f]{64}$/.test(sha)||!/^[0-9a-f]{64}$/.test(uid))return {name:"export",invalidCut:true};
     return {name:"export",cut:{revision:Number(revision),sha,uid}};
   }
+  if(parts[0]==="add"&&!query&&(parts.length===1||(parts.length===2&&parts[1]==="editor")))
+    return {name:"add",from:parts[1]==="editor"?"editor":"sources"};
   if (parts.length === 1 && parts[0] === "jobs") return { name: "jobs" };
-  if (parts.length === 1 && parts[0] === "editor") return {name:"editor"};
+  if(parts[0]==="editor"){
+    if(!query&&parts.length===1)return {name:"editor"};
+    if(!query&&parts.length===3&&/^local-[0-9a-f]{32}$/.test(parts[1])&&/^[0-9a-f]{64}$/.test(parts[2]))
+      return {name:"editor",scope:{source_id:parts[1],source_sha256:parts[2]}};
+    return {name:"sources"};
+  }
   if (parts.length === 1 && parts[0] === "settings") return {name:"settings"};
   if (parts[0] === "s" && parts[1]) {
     if (parts[2]) {
@@ -43,8 +52,10 @@ export function parseRoute(hash: string): Route {
 
 export function formatRoute(r: Route): string {
   if (r.name === "sources") return "#/";
+  if (r.name === "add") return r.from==="editor"?"#/add/editor":"#/add";
   if (r.name === "export") return r.invalidCut?"#/export?invalid=1":r.cut?
     "#/export?"+new URLSearchParams({demo_revision:String(r.cut.revision),demo_sha:r.cut.sha,demo_uid:r.cut.uid}):"#/export";
+  if(r.name==="editor"&&r.scope)return "#/editor/"+encodeURIComponent(r.scope.source_id)+"/"+encodeURIComponent(r.scope.source_sha256);
   if (r.name === "jobs" || r.name === "editor" || r.name === "settings") return "#/"+r.name;
   const base = `#/s/${encodeURIComponent(r.stem)}`;
   if (r.name === "overview") return base;
@@ -60,13 +71,15 @@ export function registerEditorLeaveGuard(guard:LeaveGuard){
   editorLeaveGuard=guard;
   return ()=>{if(editorLeaveGuard===guard)editorLeaveGuard=null;};
 }
-function allowRoute(next:Route){
-  return next.name==="editor"||!editorLeaveGuard||editorLeaveGuard(next);
+function allowRoute(next:Route,previous:Route){
+  // Switching to another editor source is leaving the current draft.
+  return (next.name==="editor"&&previous.name==="editor"&&formatRoute(next)===formatRoute(previous))||
+    !editorLeaveGuard||editorLeaveGuard(next);
 }
 
 /** replace=true changes the address without adding a Back-button step (used for J/K/V). */
 export function navigate(r: Route, replace = false): void {
-  if(!allowRoute(r))return;
+  if(!allowRoute(r,parseRoute(location.hash)))return;
   const hash = formatRoute(r);
   if (replace) history.replaceState(null, "", hash);
   else location.hash = hash;
@@ -79,7 +92,7 @@ export function useRoute(): Route {
   useEffect(() => {
     const on = () => {
       const next=parseRoute(location.hash);
-      if(current.current.name==="editor"&&!allowRoute(next)){
+      if(current.current.name==="editor"&&!allowRoute(next,current.current)){
         history.replaceState(null,"",formatRoute(current.current));
         return;
       }

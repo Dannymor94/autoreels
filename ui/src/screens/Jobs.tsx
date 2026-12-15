@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type JobCommand, type SyntheticJob } from "../api/client";
+import {navigate} from "../lib/route";
 
 const statusNames = {queued:"В очереди",running:"Выполняется",success:"Успешно",empty:"Нет подходящих клипов",failed:"Ошибка",cancelled:"Отменено"} as const;
 const stages = {queued:"Ожидание",prepare:"Подготовка",plan:"План монтажа",simulate_render:"Имитация рендера",done:"Завершено",cancelled:"Остановлено"} as const;
@@ -57,7 +58,7 @@ export function Jobs() {
   const counts={all:jobs.length,active:jobs.filter(active).length,done:jobs.filter(finished).length,failed:jobs.filter(failed).length};
   const visible=jobs.filter(j=>filter==="all"||(filter==="active"?active(j):filter==="done"?finished(j):failed(j)));
   return <main className="workspace jobs-screen">
-    <div className="workspace-heading"><div><h1>Задания</h1><p className="secondary">Тестовая очередь — без обработки видео</p></div></div>
+    <div className="workspace-heading"><div><h1>Тестовая очередь</h1><p className="secondary">Диагностика — без обработки видео</p></div><button className="v2-button" onClick={()=>navigate({name:"settings"})}>К настройкам</button></div>
     {q.isLoading && <p role="status">Загрузка заданий…</p>}
     {q.isError && <p role="alert">Не удалось загрузить очередь. <button onClick={()=>void q.refetch()}>Повторить</button></p>}
     {q.data && !q.data.enabled && <p>Тестовая очередь отключена. Реальный запуск пока не подключён.</p>}

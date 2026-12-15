@@ -1,6 +1,7 @@
 """UI-204B: actual FFmpeg on generated fixtures, no owner media or providers."""
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 
@@ -987,7 +988,7 @@ def test_whole_source_saved_revision_actual_export(tmp_path,monkeypatch):
     print(f"UI-504G PASS: 20s -> {target.duration:.3f}s; two confirmed removals, retained tones and immutable saved revision")
 
 
-def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"):
+def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop", admit_first=False, analysis_ledger=None, prepare_only=False):
     """Generate an isolated fixture using existing offline Autocut; no real media."""
     import math
     from autoreels.orchestr import ingest, pipeline_gateway, render_targets, review_draft
@@ -1006,14 +1007,53 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
     duration = math.ceil(max(w["t1"] for w in tx["words"])) + 2
     assert 60 < duration < 600
     incoming = root / "incoming/v.mp4"
+    generated = root / "generated.mp4" if admit_first else incoming
     run("-v", "error", "-nostdin",
         "-f", "lavfi", "-i", f"testsrc2=size=320x240:rate=30:duration={duration}",
         "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
         "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
         "-b:v", "300k", "-maxrate", "400k", "-bufsize", "800k",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-t", duration,
-        incoming)
-    source_sha = sha(incoming)
+        generated)
+    source_sha = sha(generated)
+    if admit_first:
+        # This is the actual intake implementation, not a forged receipt.
+        # Only the trusted generated-source test harness can use fixture-v1
+        # below. No general local/real-media execution authorization is added.
+        import asyncio
+        from uuid import uuid4
+        from fastapi import HTTPException, Request
+        from autoreels.orchestr import local_intake
+        size = generated.stat().st_size
+        with generated.open("rb") as handle:
+            async def receive():
+                block = handle.read(1024 * 1024)
+                return {"type": "http.request", "body": block, "more_body": bool(block)}
+            request = Request({"type": "http", "method": "PUT",
+                "headers": [(b"content-length", str(size).encode("ascii"))]}, receive)
+            view = asyncio.run(local_intake.admit(root, True, "generated.mp4",
+                                                 str(uuid4()), request))
+        assert view.source_id and view.source_sha256 == source_sha and view.size_bytes == size
+        assert local_intake.view(root, True) == view
+        for enabled, sid, digest, status in (
+                (False, view.source_id, source_sha, 404),
+                (True, "wrong-id", source_sha, 409),
+                (True, view.source_id, "0"*64, 409)):
+            with pytest.raises(HTTPException) as exc:
+                local_intake.verified_source(root, enabled, source_id=sid, source_sha256=digest)
+            assert exc.value.status_code == status
+        receipt, admitted = local_intake.verified_source(root, True,
+            source_id=view.source_id, source_sha256=source_sha)
+        assert receipt.binding.intent.source_size == size
+        assert receipt.binding.adapter_version == "local-intake-v1"
+        assert sha(admitted) == source_sha
+        # The existing narrow synthetic Autocut fixture expects stem v.
+        # Map only this generated fixture to that alias, not arbitrary imports.
+        with admitted.open("rb") as src, incoming.open("xb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        assert incoming.stat().st_size == size and sha(incoming) == source_sha
+        assert local_intake.verified_source(root, True,
+            source_id=view.source_id, source_sha256=source_sha) == (receipt, admitted)
     target = render_targets.RenderTarget(target_id=target_id, kind="desktop",
         platform="synthetic", availability="ready", authorized=True,
         adapter_version="fixture-v1", capabilities=["render"])
@@ -1046,9 +1086,37 @@ def prepare_generated_autocut(root, seed, monkeypatch, *, target_id="ci-desktop"
     monkeypatch.setattr(cli, "_git_pull", forbidden)
     monkeypatch.setattr(cli, "_archive_video", forbidden)
     monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
-    assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
-        check=False, clips=2, llm="none", scenario=False) == 0
-    snapshot = review_draft.read_draft(root, "v")
+    if prepare_only:
+        assert admit_first and analysis_ledger is None
+        return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+                None, base_path, decode, forbidden)
+    if analysis_ledger is None:
+        assert cli.cmd_autocut("v", root=root, cache_dir=str(root / "cache"),
+            check=False, clips=2, llm="none", scenario=False) == 0
+        snapshot = review_draft.read_draft(root, "v")
+    else:
+        from autoreels.orchestr import local_analysis
+        assert admit_first
+        bound = local_analysis.bind(root, enabled=True, source_id=view.source_id,
+                                    source_sha256=source_sha)
+        draft = root / local_analysis.DRAFT
+        assert not draft.exists()
+        queued = local_analysis.submit(analysis_ledger, bound)
+        assert queued.status == "queued" and queued.fence == 0
+        assert local_analysis.submit(analysis_ledger, bound) == queued
+        assert not draft.exists()
+        with pytest.raises(execution.Conflict):
+            local_analysis.result(analysis_ledger, bound)
+        completed = local_analysis.worker_once(analysis_ledger, bound)
+        assert completed.status == "success", completed
+        assert completed.artifact_sha256 == sha(draft)
+        snapshot = local_analysis.result(analysis_ledger, bound)
+        signature = draft.stat().st_mtime_ns
+        assert local_analysis.worker_once(analysis_ledger, bound) == completed
+        assert draft.stat().st_mtime_ns == signature
+        assert not (root / "reviews/v.review.json").exists()
+        assert not (root / "reviews/v_selected.txt").exists()
+        print("UX-B2A PASS: explicit queued analysis, actual supervised offline Autocut, validated draft, no automatic approval or replay")
     assert snapshot.candidates and snapshot.recorded_source_id == "full:" + source_sha
     return (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
             snapshot, base_path, decode, forbidden)
@@ -1065,15 +1133,19 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
 
     root = tmp_path / "executor"
     root.mkdir()
-    (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
-     snapshot, base_path, decode, forbidden) = prepare_generated_autocut(root, tmp_path / "seed", monkeypatch)
+    # One existing execution Ledger for proposal generation and later render.
+    export = tmp_path / "export"
+    export.mkdir()
+    with closing(sqlite3.connect(export / "jobs.sqlite")) as db:
+        analysis_ledger = execution.Ledger(db)
+        (cli, ffprobe, source_sha, source, incoming, intent, inventory, binding,
+         snapshot, base_path, decode, forbidden) = prepare_generated_autocut(
+             root, tmp_path / "seed", monkeypatch, admit_first=True, analysis_ledger=analysis_ledger)
     choice = snapshot.candidates[0]
     selection = review_draft.prepare_selection(root, snapshot, (choice.label,))
     plan = root / "reviews/v.review.json"
     # The explicit existing selection becomes an immutable initial editor
     # revision, never an automatically re-scored choice.
-    export = tmp_path / "export"
-    export.mkdir()
     _stage_config(export, monkeypatch)
     shutil.copyfile(root / "config/r0.yaml", export / "config/r0.yaml")
     (export / "incoming").mkdir()
@@ -1170,5 +1242,562 @@ def test_int04b_registered_autocut_to_actual_mp4(tmp_path, monkeypatch):
     assert sha(plan) == plan_sha and sha(base_path) == snapshot.base_sha256
     assert not (root / "inputs-archive").exists() and not (export / "inputs-archive").exists()
     assert sha(export / "reviews/v.review.json") == edited.plan_sha256
+    # Recheck the accepted original after rendering: the source of the
+    # fixture was the actual immutable intake, not an unrelated demo.
+    from autoreels.orchestr import local_intake
+    view = local_intake.view(root, True)
+    receipt, admitted = local_intake.verified_source(root, True,
+        source_id=view.source_id, source_sha256=source_sha)
+    assert receipt.binding.intent.source_sha256 == source_sha
+    assert sha(admitted) == sha(root / "generated.mp4") == source_sha
+    print("UX-B1 PASS: actual local intake -> verified source -> existing generated Autocut -> edit -> decoded MP4")
     print("WORK-02 PASS: real Autocut selection -> source-bound editor -> edit -> exact frozen revision -> decoded MP4")
     print("INT-04B PASS: registered full source -> Autocut -> owner selection -> exact Manifest -> ledger -> decoded H264/AAC")
+
+
+@pytest.mark.parametrize("supervised", [False, True, "editor"])
+def test_b2c_local_transcription_preparation(tmp_path, monkeypatch, supervised):
+    _exercise_local_pipeline(tmp_path, monkeypatch, supervised)
+
+
+def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=False):
+    """Actual imported MP4 and audio extraction; only ASR inference is a spy.
+
+    CI has no installed Whisper model. Do not claim recognition quality.
+    Check the exact input audio, offline model arguments, transcript identity
+    and existing Manifest/cache contract without any external request.
+    """
+    import asyncio
+    import sys
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from fastapi import Request
+    from autoreels.orchestr import local_intake, local_transcription
+    from autoreels.cloud.transcribe import transcript_identity
+    from autoreels import __main__ as cli
+    root = tmp_path / "intake"
+    root.mkdir()
+    work = tmp_path / "analysis"
+    work.mkdir()
+    _stage_config(work, monkeypatch)
+    # The preparation workspace is intentionally fresh apart from config.
+    (work / "inputs").rmdir()
+    (work / "reviews").rmdir()
+    # Optional morphology is not installed in the synthetic CI job.
+    # Explicit fixture setting only; actual --apply checks remain enabled.
+    r0 = work / "config/r0.yaml"
+    r0.write_text(r0.read_text(encoding="utf-8").replace("start_morph: true", "start_morph: false"),
+                  encoding="utf-8")
+    monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
+    source = tmp_path / "generated.mp4"
+    editor_case = supervised == "editor"
+    duration = 3
+    if editor_case:
+        # Long deterministic synthetic text, never an actual recording or
+        # fabricated production transcript. Use existing montage fixture
+        # word timestamps, with fixture-only selection parameters.
+        from tests.test_montage import _source
+        seed = tmp_path / "seed"
+        seed.mkdir()
+        _source(seed)
+        seed_tx, = (seed / "cache").glob("*.transcript.json")
+        words = json.loads(seed_tx.read_text())["words"]
+        duration = int(max(w["t1"] for w in words)) + 3
+        cfg = yaml.safe_load(r0.read_text())
+        cfg["autocut"].update(min_sec=12, target_sec=30, max_sec=45,
+                              start_pause_min=0.0, clips=3, clips_every_min=0,
+                              seed_punch=3, fill_seed_punch=2)
+        r0.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    run("-v", "error", "-nostdin", "-f", "lavfi", "-i", f"testsrc2=s=320x240:r=24:d={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
+        "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-b:v", "300k",
+        "-maxrate", "400k", "-bufsize", "800k", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        "-t", str(duration), source)
+    raw = source.read_bytes()
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+    request = Request({"type": "http", "method": "PUT",
+        "headers": [(b"content-length", str(len(raw)).encode())]}, receive)
+    imported = asyncio.run(local_intake.admit(root, True, "generated.mp4", str(uuid4()), request))
+    model = tmp_path / "model"
+    model.mkdir()
+    args = dict(enabled=True, source_id=imported.source_id,
+                source_sha256=imported.source_sha256, model_dir=model)
+    with pytest.raises(ValueError, match="complete local"):
+        local_transcription.prepare(root, work, **args)
+    assert sorted(p.name for p in work.iterdir()) == ["config"]
+    for name in ("model.bin", "config.json", "tokenizer.json"):
+        (model / name).write_bytes(b"test-only placeholder")
+    # Both neural inference engines are test doubles, never production
+    # evidence. Run real alignment chunk planning and audio reads around the
+    # fixture's known word timestamps. Real Praat prosody is exercised.
+    with pytest.raises(ValueError, match="MMS_FA"):
+        local_transcription.prepare_and_propose(root, work, **args)
+    assert sorted(p.name for p in work.iterdir()) == ["config"]
+    (model / "mms-fa.pt").write_bytes(b"test-only placeholder")
+    words_for_align = words if editor_case else [
+        {"word":"Тест.","t0":0.1,"t1":0.8},
+        {"word":"Проверка.","t0":1.0,"t1":1.8}]
+    stubs = tmp_path / "test-asr"
+    stubs.mkdir()
+    (stubs / "alignment_words.json").write_text(json.dumps(words_for_align), encoding="utf-8")
+    (stubs / "fixture_mms.py").write_text(
+        "from pathlib import Path\n"
+        "import json\n"
+        "from autoreels.local.align import plan_chunks,romanize,SR\n"
+        "class FixtureMMS:\n"
+        "    def __init__(self,*,local_model_dir):\n"
+        "        assert (local_model_dir/'mms-fa.pt').is_file()\n"
+        "        self.words=json.loads(Path(__file__).with_name('alignment_words.json').read_text())\n"
+        "        self.chunks=iter(plan_chunks([(w['t0'],w['t1']) for w in self.words],[True]*len(self.words)))\n"
+        "    def align(self,audio,seq):\n"
+        "        ch=next(self.chunks)\n"
+        "        expected=['*']\n"
+        "        spans=[[]]\n"
+        "        for i in ch.idx:\n"
+        "            w=self.words[i]\n"
+        "            expected.extend([romanize(w['word']),'*'])\n"
+        "            a,b=round((w['t0']-ch.start)*SR),round((w['t1']-ch.start)*SR)\n"
+        "            assert 0<=a<b<=len(audio)\n"
+        "            spans.extend([[(a,b,0.95)],[]])\n"
+        "        assert seq==expected\n"
+        "        return len(audio),spans\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(stubs))
+    from autoreels.local import align
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fixture_mms", stubs / "fixture_mms.py")
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+    monkeypatch.setattr(align, "MMSBackend", fake.FixtureMMS)
+    (stubs / "sitecustomize.py").write_text(
+        "from autoreels.local import align\nfrom fixture_mms import FixtureMMS\nalign.MMSBackend=FixtureMMS\n",
+        encoding="utf-8")
+    calls = []
+    class Model:
+        def __init__(self, path, **kwargs):
+            assert path == str(model)
+            assert kwargs == dict(device="cpu", compute_type="int8", local_files_only=True)
+        def transcribe(self, audio, **kwargs):
+            assert kwargs == dict(language="ru", word_timestamps=True)
+            assert Path(audio).stem == imported.source_sha256
+            assert Path(audio).stat().st_size > 0
+            run("-v", "error", "-xerror", "-i", audio, "-map", "0:a:0", "-f", "null", "-")
+            calls.append(audio)
+            return [SimpleNamespace(words=[
+                SimpleNamespace(word="Тест.", start=0.1, end=0.8),
+                SimpleNamespace(word="Проверка.", start=1.0, end=1.8)])], SimpleNamespace(language="ru")
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected provider, archive or pull")
+    monkeypatch.setattr(cli, "_make_pool", forbidden)
+    monkeypatch.setattr(cli, "build_pool", forbidden)
+    monkeypatch.setattr(cli, "_git_pull", forbidden)
+    monkeypatch.setattr(cli, "_archive_video", forbidden)
+    if supervised:
+        # Child uses a test-only import directory with a small inference spy.
+        # Actual process supervisor, FFmpeg and CLI maps/Autocut are unchanged.
+        from autoreels.orchestr import local_pipeline, review_draft
+        (stubs / "faster_whisper.py").write_text(
+            "from pathlib import Path\n"
+            "from types import SimpleNamespace as N\n"
+            "import subprocess\n"
+            "class WhisperModel:\n"
+            "    def __init__(self, path, **kwargs):\n"
+            "        assert kwargs == dict(device='cpu', compute_type='int8', local_files_only=True)\n"
+            "    def transcribe(self, audio, **kwargs):\n"
+            "        assert kwargs == dict(language='ru', word_timestamps=True)\n"
+            "        assert Path(audio).stat().st_size > 0\n"
+            "        subprocess.run(['ffmpeg','-v','error','-xerror','-i',audio,'-map','0:a:0','-f','null','-'],check=True)\n"
+            "        return [N(words=[N(word='Тест.',start=0.1,end=0.8),N(word='Проверка.',start=1.0,end=1.8)])],N(language='ru')\n",
+            encoding="utf-8")
+        if editor_case:
+            # Inject the existing word fixture into the test-only child.
+            # Actual speech map, thought map, Autocut and apply remain real.
+            (stubs / "words.json").write_text(json.dumps(words), encoding="utf-8")
+            stub = stubs / "faster_whisper.py"
+            stub.write_text(stub.read_text().replace(
+                "return [N(words=[N(word='Тест.',start=0.1,end=0.8),N(word='Проверка.',start=1.0,end=1.8)])],N(language='ru')",
+                "import json; return [N(words=[N(word=w['word'],start=w['t0'],end=w['t1']) for w in json.loads(Path(__file__).with_name('words.json').read_text())])],N(language='ru')"),
+                encoding="utf-8")
+        old_path = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", str(stubs) + (os.pathsep + old_path if old_path else ""))
+        control = tmp_path / "control"
+        control.mkdir()
+        bound = local_pipeline.bind(root, work, control, **args)
+        db_path = control / "jobs.sqlite"
+        with closing(sqlite3.connect(db_path)) as db:
+            ledger = execution.Ledger(db)
+            if prepare_only:
+                return bound,db_path,source,stubs
+            queued = local_pipeline.submit(ledger, bound)
+            assert queued.status == "queued" and queued.fence == 0
+            assert local_pipeline.submit(ledger, bound) == queued
+            assert sorted(p.name for p in work.iterdir()) == ["config"]
+        # Restart/open existing Ledger before launch; no second scheduler.
+        with closing(sqlite3.connect(db_path)) as db:
+            ledger = execution.Ledger(db, initialize=False)
+            job = local_pipeline.worker_once(ledger, bound)
+            assert job.status == ("success" if editor_case else "empty"), job
+            assert job.fence == 1
+            assert (job.artifact_sha256 is not None) == editor_case
+            assert local_pipeline.worker_once(ledger, bound) == job
+            assert local_pipeline.submit(ledger, bound) == job
+            if editor_case:
+                from autoreels.orchestr import (local_pipeline_editor, editor_revisions,
+                    render_targets, accepted_editor, registered_history, pipeline_gateway)
+                from autoreels.core.models import Transcript
+                snapshot = local_pipeline.result(ledger, bound)
+                assert snapshot.candidates
+                # Status does not hash original/model/staged media. Actual
+                # acceptance continues through the full verifier.
+                def forbidden_hash(*args, **kwargs):
+                    raise AssertionError("full input verification invoked")
+                with monkeypatch.context() as mp:
+                    mp.setattr(local_pipeline, "_file_digest", forbidden_hash)
+                    mp.setattr(local_intake.reviews, "artifact_hash", forbidden_hash)
+                    assert local_pipeline.result_for_view(ledger, bound) == snapshot
+                    with pytest.raises(AssertionError, match="full input verification invoked"):
+                        local_pipeline.result(ledger, bound)
+                # Change a bounded output record without changing its source
+                # identity. A prior Ledger success must not bless new bytes.
+                speech_path = work / "transcripts" / (bound.source_id + ".speechmap.json")
+                raw_speech = speech_path.read_bytes()
+                try:
+                    speech_path.write_bytes(raw_speech + b" ")
+                    with pytest.raises(execution.Conflict, match="output records changed"):
+                        local_pipeline.result_for_view(ledger, bound)
+                finally:
+                    speech_path.write_bytes(raw_speech)
+                assert local_pipeline.result_for_view(ledger, bound) == snapshot
+                print("UX-D3C-A PASS: exact bounded artifact metadata without full media/model hashing; changed record rejected")
+                editor = tmp_path / "editor"
+                editor.mkdir()
+                export = tmp_path / "export"
+                export.mkdir()
+                _stage_config(export, monkeypatch)
+                target = render_targets.RenderTarget(target_id="ci-desktop", kind="desktop",
+                    platform="synthetic", availability="ready", authorized=True,
+                    adapter_version="fixture-v1", capabilities=["render"])
+                inventory = render_targets.RenderInventory(schema_version=1, modes=[],
+                    targets=[target], execution_enabled=True)
+                def decode(path):
+                    run("-v", "error", "-xerror", "-nostdin", "-i", path,
+                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+                label = snapshot.candidates[0].label
+                with closing(sqlite3.connect(control / "editor.sqlite")) as edb:
+                    store = editor_revisions.Store(edb)
+                    kwargs = dict(label=label, inventory=inventory, verify=decode)
+                    with pytest.raises(execution.Conflict):
+                        local_pipeline_editor.accept(ledger, bound, store, editor,
+                            artifact_sha256="0"*64, **kwargs)
+                    assert not any(editor.iterdir())
+                    initial, binding, plan_sha = local_pipeline_editor.accept(
+                        ledger, bound, store, editor, artifact_sha256=job.artifact_sha256, **kwargs)
+                    assert initial.number == 0 and initial.plan_sha256 == plan_sha
+                    assert initial.manifest().source_sha256 == imported.source_sha256
+                    assert local_pipeline.result(ledger, bound) == snapshot
+                    uid = initial.clip_uids[0][1]
+                    projected = accepted_editor.project_current(store, project_id=initial.project_id,
+                        clip_uid=uid, expected_revision=0, expected_plan_sha256=plan_sha)
+                    reel = initial.manifest().reels[0]
+                    index = next(i for i in projected.word_indices if len(reel.subtitles[i].word)<100
+                                 and not any(c.isspace() for c in reel.subtitles[i].word))
+                    original = reel.subtitles[index].word
+                    correction = editor_revisions.Correction(project_id=initial.project_id,
+                        op_id="c1-edit", clip_uid=uid, base_revision=0, base_plan_sha256=plan_sha,
+                        word_index=index, expected_text=original, replacement=original+"!")
+                    registered_history.apply(store, correction, max_revision=100)
+                    edited = store.current(initial.project_id)
+                    assert edited.number == 1 and edited.plan_sha256 != plan_sha
+                    replay, _, _ = local_pipeline_editor.accept(ledger, bound, store, editor,
+                        artifact_sha256=job.artifact_sha256, **kwargs)
+                    assert replay == edited
+                    # Existing exact revision export, same full source, same Ledger.
+                    (export / "incoming").mkdir()
+                    shutil.copyfile(source, export / "incoming" / binding.source_name)
+                    assert pipeline_gateway.register_fixture_source(export, intent=binding.intent,
+                        inventory=inventory, workspace_target_id="ci-desktop", verify=decode) == binding
+                    frozen = accepted_editor.prepare_registered_export(editor, export, store,
+                        project_id=initial.project_id, source_binding=binding, inventory=inventory,
+                        workspace_target_id="ci-desktop", initial_plan_sha256=plan_sha,
+                        expected_revision=1, expected_plan_sha256=edited.plan_sha256,
+                        clip_uid=uid, job_id="c1-export", gate="ui-c1")
+                    assert frozen.bound.request.plan_sha256 == edited.plan_sha256
+                ledger.submit(frozen.bound.request)
+                def validate(output):
+                    decode(output)
+                    assert output.stat().st_size <= 64 * 1024**2
+                rendered = staged_executor.run_supervised_bound(ledger, frozen.bound,
+                    worker_id="ci-worker", clock_ms=lambda: time.monotonic_ns() // 1_000_000,
+                    fixture_argv=(sys.executable, str(Path(__file__).with_name("staged_fixture_child.py")),
+                                  str(export), imported.source_id, "r01", "ui-c1"),
+                    verify=validate, timeout_sec=60)
+                output = export / "reels-out" / imported.source_id / "_gate/ui-c1/r01.mp4"
+                assert rendered.status == "success" and rendered.artifact_sha256 == sha(output)
+                assert local_pipeline.result(ledger, bound) == snapshot
+                assert not (work / "reviews" / (imported.source_id + ".review.json")).exists()
+                print("UX-C1 PASS: full queued pipeline (ASR spy) -> explicit proposal -> editor revision -> decoded MP4")
+                return
+            with pytest.raises(execution.Conflict):
+                local_pipeline.result(ledger, bound)
+        path = work / "manifests" / (imported.source_id + ".json")
+        tx_path, = (work / "cache").glob("*.transcript.json")
+        from autoreels.core.models import Transcript
+        tx = Transcript.model_validate_json(tx_path.read_bytes())
+        snapshot = review_draft.read_draft(work, imported.source_id)
+        assert not calls  # only child invoked its separate test-only spy
+        print("UX-B2E PASS: durable explicit full pipeline queue -> actual supervised child -> truthful empty, replay without restart")
+    else:
+        path, tx, snapshot = local_transcription.prepare_and_propose(root, work, **args)
+        assert len(calls) == 1
+    assert tx.provider == "faster_whisper" and tx.source_sha256 == imported.source_sha256
+    assert [w.word for w in tx.words] == ["Тест.", "Проверка."]
+    manifest = Manifest.model_validate_json(path.read_bytes())
+    assert manifest.source_sha256 == sha(source) == imported.source_sha256
+    assert manifest.source_hash_scheme == "full" and manifest.source_path == ""
+    assert manifest.transcript_params_key == transcript_identity(tx)
+    assert cli._resolve_cached_transcript(manifest, work / "cache") == tx
+    assert not manifest.reels
+    assert snapshot is not None
+    assert snapshot.recorded_source_id == "full:" + imported.source_sha256
+    assert not snapshot.candidates  # 3 seconds cannot meet existing clip duration rules
+    speech = json.loads((work / "transcripts" / (imported.source_id + ".speechmap.json")).read_text())
+    thought = json.loads((work / "transcripts" / (imported.source_id + ".map.json")).read_text())
+    assert speech["source_sha256"] == thought["source_sha256"] == imported.source_sha256
+    assert thought["transcript_key"] == manifest.transcript_params_key
+    al = json.loads((work / "transcripts" / (imported.source_id + ".align.json")).read_text())
+    pros = json.loads((work / "transcripts" / (imported.source_id + ".prosody.json")).read_text())
+    assert al["source_sha256"] == pros["source_sha256"] == imported.source_sha256
+    assert len(al["words"]) == len(tx.words) and not al["failed_chunks"]
+    assert pros["align_transcript"] == al["transcript"]
+    assert not (work / "reviews" / (imported.source_id + ".review.json")).exists()
+    assert sha(work / "inputs" / manifest.source) == sha(source)
+    receipt, original = local_intake.verified_source(root, True,
+        source_id=imported.source_id, source_sha256=imported.source_sha256)
+    assert sha(original) == receipt.binding.intent.source_sha256
+    with pytest.raises(ValueError, match="fresh trusted"):
+        local_transcription.prepare(root, work, **args)
+    assert len(calls) == (0 if supervised else 1)
+    print("UX-B2C PASS: actual imported MP4/audio extraction -> offline ASR interface (inference spy) -> full-hash transcript/Manifest")
+    print("UX-B2D PASS: same-source acoustic map -> offline thought map -> checked Autocut draft; truthful empty result")
+
+
+def test_d3a_persistent_local_library(tmp_path, monkeypatch):
+    """Two actual generated uploads; no fake recognition or execution grant."""
+    import asyncio
+    from uuid import uuid4
+    from fastapi import HTTPException, Request
+    from autoreels.orchestr import local_library, local_intake
+    root = tmp_path / "library"
+    root.mkdir()
+    def upload(path, rid):
+        with path.open("rb") as handle:
+            async def receive():
+                block = handle.read(1024 * 1024)
+                return {"type":"http.request","body":block,"more_body":bool(block)}
+            request = Request({"type":"http","method":"PUT",
+                "headers":[(b"content-length",str(path.stat().st_size).encode())]}, receive)
+            return asyncio.run(local_library.admit(root, True, "same-name.mp4", rid, request))
+    inputs = []
+    for i, freq in enumerate((440, 660)):
+        path = tmp_path / f"generated-{i}.mp4"
+        run("-v","error","-nostdin","-f","lavfi","-i","testsrc2=s=160x120:r=24:d=2",
+            "-f","lavfi","-i",f"sine=frequency={freq}:sample_rate=48000:duration=2",
+            "-c:v","libx264","-threads","2","-preset","ultrafast","-pix_fmt","yuv420p",
+            "-c:a","aac","-shortest",path)
+        inputs.append(path)
+    assert local_library.projects(root, True) == ()
+    assert not (root / local_library.DIRECTORY).exists()
+    with pytest.raises(HTTPException) as e:
+        local_library.projects(root, False)
+    assert e.value.status_code == 404
+    first = upload(inputs[0], str(uuid4()))
+    # Preserve a marker in the first work directory; this is a storage
+    # isolation assertion, not a claim that analysis or export ran.
+    first.editor.mkdir()
+    marker = first.editor / "preserve.txt"
+    marker.write_text("first project stays", encoding="utf-8")
+    second = upload(inputs[1], str(uuid4()))
+    assert first.directory != second.directory
+    assert first.view.source_id != second.view.source_id
+    assert first.view.source_sha256 != second.view.source_sha256
+    assert first.view.filename == second.view.filename
+    assert marker.read_text() == "first project stays"
+    # Stateless reconstruction, as after restarting the application.
+    restored = {p.view.source_id:p for p in local_library.projects(root, True)}
+    assert restored == {first.view.source_id:first,second.view.source_id:second}
+    for project, original in zip((first,second),inputs):
+        p, source = local_library.verified_source(root, True,
+            source_id=project.view.source_id,source_sha256=project.view.source_sha256)
+        assert p == project and sha(source) == sha(original)
+        assert project.analysis.parent == project.control.parent == project.editor.parent == project.directory
+    # Ordinary metadata inspection must not reread the large originals.
+    def forbidden(*args, **kwargs):
+        raise AssertionError("metadata must not hash media")
+    with monkeypatch.context() as mp:
+        mp.setattr(local_intake.reviews,"artifact_hash",forbidden)
+        assert len(local_library.projects(root, True)) == 2
+        assert local_library.lookup(root, True, source_id=first.view.source_id,
+            source_sha256=first.view.source_sha256) == first
+    with pytest.raises(HTTPException) as e:
+        upload(inputs[1], first.request_id)
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:
+        local_library.lookup(root,True,source_id=first.view.source_id,source_sha256=second.view.source_sha256)
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:
+        upload(inputs[0], "../escape")
+    assert e.value.status_code == 422
+    # A failed/incomplete upload never removes existing accepted projects.
+    pending = root / local_library.DIRECTORY / str(uuid4())
+    pending.mkdir()
+    assert len(local_library.projects(root, True)) == 2
+    assert marker.read_text() == "first project stays"
+    p, source = local_library.verified_source(root, True,
+        source_id=first.view.source_id,source_sha256=first.view.source_sha256)
+    assert sha(source) == sha(inputs[0])
+    # Capacity remains bounded; no silently evicted source or reservation.
+    with monkeypatch.context() as mp:
+        mp.setattr(local_library,"MAX_PROJECTS",3)
+        with pytest.raises(HTTPException) as e:
+            upload(inputs[1], str(uuid4()))
+        assert e.value.status_code == 409
+        assert len(local_library.projects(root,True)) == 2
+    print("UX-D3A PASS: two actual generated imports, isolated workspaces, receipt reopen, exact source binding and no overwrite")
+
+    # D3C-B: only explicitly provisioned synthetic projects gain a control.
+    # Reuse the two actual admitted sources and existing storage adapters.
+    from autoreels.orchestr import (local_library_control, local_pipeline,
+        local_analysis_http, registered_editor, registered_render,
+        editor_revisions, ingest, pipeline_gateway)
+    from autoreels.core.media_input import restricted_input
+    model = tmp_path / "library-model"
+    model.mkdir()
+    for name in ("model.bin", "config.json", "tokenizer.json", "mms-fa.pt"):
+        (model / name).write_bytes(b"synthetic placeholder only")
+    for project in (first,second):
+        with pytest.raises(HTTPException) as e:
+            local_library_control.recover(root,True,source_id=project.view.source_id,
+                source_sha256=project.view.source_sha256,model_dir=model)
+        assert e.value.status_code == 404
+    # The marker above proves first-workspace retention. Remove only that
+    # test-owned marker before provisioning the fresh editor Store.
+    marker.unlink()
+    controls = []
+    for project in (first,second):
+        project.analysis.mkdir()
+        _stage_config(project.analysis,monkeypatch)
+        (project.analysis/"inputs").rmdir()
+        (project.analysis/"reviews").rmdir()
+        project.control.mkdir()
+        _stage_config(project.control,monkeypatch)
+        (project.control/"incoming").mkdir()
+        _, original = local_library.verified_source(root,True,source_id=project.view.source_id,
+            source_sha256=project.view.source_sha256)
+        intent = ingest.SourceIntent(stem=project.view.source_id,
+            source_sha256=project.view.source_sha256,source_size=project.view.size_bytes,
+            target_id=registered_editor.TARGET,target_kind="desktop",mode="auto")
+        shutil.copyfile(original,project.control/"incoming"/(intent.stem+".mp4"))
+        def decode(path):
+            run("-v","error","-nostdin","-xerror",*restricted_input(path,"mov"),
+                "-map","0:v:0","-map","0:a:0","-f","null","-")
+        pipeline_gateway.register_fixture_source(project.control,intent=intent,
+            inventory=registered_editor.inventory(),workspace_target_id=registered_editor.TARGET,verify=decode)
+        (project.control/registered_render.CONTROL/"worker").mkdir(parents=True)
+        project.editor.mkdir(exist_ok=True)
+        with closing(sqlite3.connect(project.editor/registered_editor.DB)) as db:
+            editor_revisions.Store(db)
+        with closing(sqlite3.connect(project.control/"jobs.sqlite")) as db:
+            execution.Ledger(db)
+        bound=local_pipeline.bind(project.intake,project.analysis,project.control,enabled=True,
+            source_id=project.view.source_id,source_sha256=project.view.source_sha256,model_dir=model)
+        control=local_library_control.seal(root,True,bound=bound)
+        assert local_library_control.seal(root,True,bound=bound)==control
+        controls.append(control)
+    one,two=controls
+    assert one.ledger_path!=two.ledger_path and one.editor_root!=two.editor_root
+    assert local_analysis_http.view(one).status=="ready"
+    assert local_analysis_http.view(two).status=="ready"
+    body=local_analysis_http.LocalAnalysisStart(source_id=one.bound.source_id,source_sha256=one.bound.source_sha256)
+    assert local_analysis_http.start(one,body).status=="queued"
+    assert local_analysis_http.view(two).status=="ready"
+    with pytest.raises(HTTPException) as e:
+        local_analysis_http.start(two,body)
+    assert e.value.status_code==409
+    # Fresh process state is not necessary for reconstructing the exact
+    # controls. Ordinary recovery never rehashes the original or model.
+    with monkeypatch.context() as mp:
+        mp.setattr(local_pipeline,"_file_digest",forbidden)
+        mp.setattr(local_intake.reviews,"artifact_hash",forbidden)
+        for expected,status in ((one,"queued"),(two,"ready")):
+            recovered=local_library_control.recover(root,True,source_id=expected.bound.source_id,
+                source_sha256=expected.bound.source_sha256,model_dir=model)
+            assert recovered==expected
+            assert local_analysis_http.view(recovered).status==status
+    # A receipt copied from another project must not route to its Ledger.
+    path=second.control/local_library_control.RECEIPT
+    saved=path.read_bytes()
+    path.chmod(0o600)
+    try:
+        path.write_bytes((first.control/local_library_control.RECEIPT).read_bytes())
+        with pytest.raises(HTTPException) as e:
+            local_library_control.recover(root,True,source_id=two.bound.source_id,
+                source_sha256=two.bound.source_sha256,model_dir=model)
+        assert e.value.status_code==409
+    finally:
+        path.write_bytes(saved)
+        path.chmod(0o400)
+    assert local_analysis_http.view(one).status=="queued"
+    assert local_analysis_http.view(two).status=="ready"
+    # No worker was started, no ASR or output is asserted by this check.
+    print("UX-D3C-B PASS: two explicitly sealed source controls, separate Ledger/Store, exact recovery and cross-project rejection")
+
+    # D3C-C1: actual authenticated ASGI routing, no worker or real media.
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+    from autoreels.orchestr import settings
+    from autoreels.orchestr.app import app
+    origin="https://127.0.0.1:8768"
+    password="synthetic-library-routing-test"
+    async def loopback(scope,receive,send):
+        if scope["type"]=="http":
+            scope=dict(scope,client=("127.0.0.1",12345))
+        await app(scope,receive,send)
+    def selector(control):
+        return dict(source_id=control.bound.source_id,source_sha256=control.bound.source_sha256)
+    with monkeypatch.context() as mp:
+        mp.setattr(settings,"settings",settings.Settings(root=root,port=8768,local_intake=True,
+            local_library=True,local_library_model_dir=model,private_origin=origin,
+            owner_digest=SecretStr(hashlib.sha256(password.encode()).hexdigest())))
+        with TestClient(loopback,base_url=origin) as client:
+            assert client.get("/api/local-analysis",params=selector(one)).status_code==401
+            client.auth=("owner",password)
+            assert client.get("/api/local-analysis").status_code==404
+            assert client.get("/api/local-analysis",params={"source_id":one.bound.source_id}).status_code==422
+            mixed=dict(source_id=one.bound.source_id,source_sha256=two.bound.source_sha256)
+            assert client.get("/api/local-analysis",params=mixed).status_code==409
+            duplicate=[*selector(one).items(),("source_id",two.bound.source_id)]
+            assert client.get("/api/local-analysis",params=duplicate).status_code==422
+            for control,status in ((one,"queued"),(two,"ready")):
+                query=selector(control)
+                response=client.get("/api/local-analysis",params=query)
+                assert response.status_code==200,response.text
+                assert response.json()["source_id"]==control.bound.source_id
+                assert response.json()["status"]==status
+                for route in ("/api/registered-editor","/api/registered-export"):
+                    response=client.get(route,params=query)
+                    assert response.status_code==200,response.text
+                    assert response.json()["enabled"] is False
+            headers={"Origin":origin}
+            assert client.put("/api/local-analysis",params=selector(two),json=selector(two)).status_code==403
+            assert client.put("/api/local-analysis",json=selector(two),headers=headers).status_code==404
+            assert client.put("/api/local-analysis",params=selector(two),json=selector(one),headers=headers).status_code==409
+            assert client.get("/api/local-analysis",params=selector(two)).json()["status"]=="ready"
+            response=client.put("/api/local-analysis",params=selector(two),json=selector(two),headers=headers)
+            assert response.status_code==200,response.text
+            assert response.json()["status"]=="queued"
+            assert client.get("/api/local-analysis",params=selector(one)).json()["status"]=="queued"
+            for route in ("/api/registered-editor","/api/registered-export","/api/autocut-proposal"):
+                assert client.get(route,params=mixed).status_code==409
+    print("UX-D3C-C1 PASS: authenticated source-scoped analysis admission and editor/export routing, no cross-project fallback")
+

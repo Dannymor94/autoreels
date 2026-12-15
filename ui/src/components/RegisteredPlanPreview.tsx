@@ -1,15 +1,15 @@
 import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject} from "react";
-import type {ClipPlanView} from "../api/client";
+import {scopedUrl,type ClipPlanView,type SourceScope} from "../api/client";
 
 // Source-window preview only, not a final crop/effects/audio render.
-export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onStart}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean;stopRef:MutableRefObject<(()=>void)|null>;onStart:()=>void}){
+export function RegisteredPlanPreview({plan,revision,clipUid,locked,stopRef,onStart,scope}:{plan:ClipPlanView;revision:number;clipUid:string;locked:boolean;stopRef:MutableRefObject<(()=>void)|null>;onStart:()=>void;scope?:SourceScope}){
   const media=useRef<HTMLVideoElement>(null),windowIndex=useRef(0),running=useRef(false),seeking=useRef(false);
   const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(false);
   const duration=plan.planned_duration_s;
   const windows=plan.windows;
   const supported=windows.length>0&&Number.isFinite(duration)&&duration>0&&windows.every(w=>
     [w.source_start,w.source_end,w.plan_start,w.plan_end].every(Number.isFinite)&&w.source_end>w.source_start&&w.plan_end>w.plan_start);
-  const src="/api/registered-editor/source?"+new URLSearchParams({revision:String(revision),plan_sha256:plan.revision_sha256,clip_uid:clipUid});
+  const src=scopedUrl("/api/registered-editor/source?"+new URLSearchParams({revision:String(revision),plan_sha256:plan.revision_sha256,clip_uid:clipUid}),scope);
   function stop(){
     running.current=false;media.current?.pause();setPlaying(false);
   }

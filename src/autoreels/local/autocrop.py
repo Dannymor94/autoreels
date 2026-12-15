@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+from autoreels.core.media_input import input_args, probe_input_args
 from pathlib import Path
 
 FACES_VERSION = 1
 
 
 def _duration(video: Path, ffprobe: str) -> float:
-    out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+    out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", *probe_input_args(video)],
                          capture_output=True, text=True, check=True).stdout.strip()
     return float(out or 0.0)
 
@@ -27,7 +28,7 @@ def _gray_frame(video: Path, t: float, size: tuple[int, int], ffmpeg: str, pre_v
     import numpy as np
     w, h = size
     vf = f"scale={w}:{h},format=gray"
-    cmd = [ffmpeg, "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-an",
+    cmd = [ffmpeg, "-v", "error", "-ss", f"{t:.3f}", *input_args(video), "-frames:v", "1", "-an",
            "-vf", f"{pre_vf},{vf}" if pre_vf else vf, "-f", "rawvideo", "pipe:1"]
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
     if len(raw) < w * h:
@@ -90,7 +91,7 @@ def _color_frame(video: Path, t: float, size: tuple[int, int], ffmpeg: str, pre_
     import numpy as np
     w, h = size
     vf = f"scale={w}:{h},format=bgr24"
-    cmd = [ffmpeg, "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-an",
+    cmd = [ffmpeg, "-v", "error", "-ss", f"{t:.3f}", *input_args(video), "-frames:v", "1", "-an",
            "-vf", f"{pre_vf},{vf}" if pre_vf else vf, "-f", "rawvideo", "pipe:1"]
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
     if len(raw) < w * h * 3:

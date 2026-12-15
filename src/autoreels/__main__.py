@@ -4595,12 +4595,24 @@ def cmd_render(
                   and (gate_name!="ui-registered-export" or reels_filter=="r01"))
         autocut = (_manifest_paths == [root / "reviews" / "v.review.json"]
                    and reels_filter=="r01" and gate_name=="ui-registered-export")
+        import re as _registered_re
+        local_stem = None
+        if (isinstance(_manifest_paths, list) and len(_manifest_paths)==1
+                and reels_filter=="r01" and gate_name=="ui-registered-export"):
+            name = Path(_manifest_paths[0]).name
+            if _registered_re.fullmatch(r"local-[0-9a-f]{32}\.review\.json",name):
+                candidate = name.removesuffix(".review.json")
+                if _manifest_paths == [root/"reviews"/name]:
+                    local_stem = candidate
         if (pull_first or archive_source or fallback or auto_recrop or allow_stale
-                or not (legacy or autocut)):
+                or not (legacy or autocut or local_stem)):
             raise ValueError("registered word projection requires exact isolated render route")
         if autocut:
             from autoreels.orchestr.autocut_policy import require_render_plan
             require_render_plan(root)
+        elif local_stem:
+            from autoreels.orchestr.autocut_policy import require_local_render_plan
+            require_local_render_plan(root, local_stem)
     if pull_first:
         _git_pull(root, what="манифесты")       # свежие манифесты с Mac (после run)
     render_cfg = load_render_config(root / "config" / "render.yaml")
@@ -11567,6 +11579,7 @@ def cmd_prosody(
     inputs_dir: str | None = None,
     transcripts_dir: str | None = None,
     force: bool = False,
+    restricted_mp4: bool = False,
 ) -> int:
     """M2.2: sentence-end intonation → transcripts/<stem>.prosody.json (needs the alignment).
 
@@ -11616,7 +11629,7 @@ def cmd_prosody(
     ff = resolve_ffmpeg(None, render_cfg=render_cfg)
     print(f"source: {source}\nout:    {out_path}", flush=True)
     t_start = _time.time()
-    t, f0 = pitch_track(ffmpeg_reader(source, ff), total,
+    t, f0 = pitch_track(ffmpeg_reader(source, ff, **({"restricted_mp4": True} if restricted_mp4 else {})), total,
                         progress=lambda s: print(f"  высота голоса {s:6.0f}/{total:.0f} с", flush=True))
     payload = compute_prosody(align, t, f0)
     write_prosody(out_path, payload, manifest.source_sha256)
@@ -11687,6 +11700,7 @@ def cmd_speech_map(
     transcripts_dir: str | None = None,
     cache_dir: str | None = None,
     force: bool = False,
+    restricted_mp4: bool = False,
 ) -> int:
     """Build (or load cached) the energy-based speech map for a source.
 
@@ -11784,6 +11798,7 @@ def cmd_speech_map(
         pause_min_sec=_smap_cfg.pause_min_sec,
         min_edge_dist=_smap_cfg.min_edge_dist,
         untranscribed_min_sec=_smap_cfg.untranscribed_min_sec,
+        **({"restricted_mp4": True} if restricted_mp4 else {}),
     )
 
     intervals = smap["intervals"]

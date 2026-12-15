@@ -77,7 +77,10 @@ def accept(root,config,body):
 
 def source(root,config,revision,plan_sha256,clip_uid,request):
     try:
-        _require(root,config)
+        if config is not None and config.profile=="local-pipeline-v1":
+            registered_editor._path(root,config)
+        else:
+            _require(root,config)
         with registered_editor._store(root,config) as store:
             snap=registered_editor._snapshot(store,clip_uid,project=registered_editor.project_id(config))
             if (snap.revision,snap.plan_sha256,snap.clip_uid)!=(revision,plan_sha256,clip_uid):

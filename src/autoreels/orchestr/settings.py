@@ -13,6 +13,9 @@ class Settings(BaseModel):
     port: int = 8765
     no_browser: bool = False
     synthetic_jobs: bool = False
+    local_intake: bool = False  # Explicit trusted local synthetic intake profile only.
+    local_library: bool = False  # Separate synthetic multi-source storage profile.
+    local_library_model_dir: Path | None = None  # Trusted explicit synthetic bootstrap only.
     synthetic_editor: bool = False
     registered_editor: RegisteredEditorConfig | None = None
     private_origin: str | None = None
@@ -22,6 +25,19 @@ class Settings(BaseModel):
     def validate_private(self):
         if (self.private_origin is None) != (self.owner_digest is None):
             raise ValueError("private origin and owner digest must be configured together")
+        if self.local_library and (not self.local_intake or self.registered_editor is not None
+                or self.synthetic_jobs or self.synthetic_editor):
+            raise ValueError("library requires isolated private intake without legacy workers")
+        if self.local_library_model_dir is not None:
+            model = self.local_library_model_dir
+            if (not self.local_library or not model.is_absolute() or model != model.resolve()
+                    or not model.is_dir() or model.is_relative_to(self.root.resolve())
+                    or self.root.resolve().is_relative_to(model)):
+                raise ValueError("library controls require a separate trusted model directory")
+        if self.local_intake and (os.name != "posix" or self.private_origin != f"https://127.0.0.1:{self.port}"):
+            raise ValueError("local intake requires explicit POSIX loopback HTTPS")
+        if self.registered_editor is not None and self.registered_editor.profile == "local-pipeline-v1":
+            raise ValueError("full pipeline requires explicit private fixture control")
         if self.registered_editor is not None and self.registered_editor.profile == "autocut-v1" and self.private_origin is None:
             raise ValueError("Autocut pilot requires private HTTPS")
         if self.private_origin is not None:
