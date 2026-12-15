@@ -42,16 +42,17 @@ CUT_PAUSE_MIN_SEC: float = 0.35
 
 # ── audio extraction ─────────────────────────────────────────────────────────
 
-def extract_pcm(source: Path, ffmpeg: str = "ffmpeg") -> tuple[np.ndarray, int]:
+def extract_pcm(source: Path, ffmpeg: str = "ffmpeg", *, restricted_mp4: bool = False) -> tuple[np.ndarray, int]:
     """Extract mono 16 kHz float32 PCM from video/audio via ffmpeg pipe."""
     sr = 16000
+    from autoreels.core.media_input import input_args
     cmd = [
-        ffmpeg, "-i", str(source), "-vn",
+        ffmpeg, *input_args(source, restricted_mp4=restricted_mp4), "-vn",
         "-ac", "1", "-ar", str(sr),
         "-f", "f32le", "pipe:1",
         "-loglevel", "error",
     ]
-    result = subprocess.run(cmd, capture_output=True)
+    result = subprocess.run(cmd, capture_output=True, **({"timeout": 600} if restricted_mp4 else {}))
     if result.returncode != 0:
         raise RuntimeError(
             f"ffmpeg PCM extraction failed for {source}: "
@@ -299,6 +300,7 @@ def build_or_load(
     epsilon: float = DEFAULT_WORD_EPSILON,
     min_edge_dist: float = _MIN_EDGE_DIST,
     untranscribed_min_sec: float = _UNTRANSCRIBED_MIN_SEC,
+    restricted_mp4: bool = False,
 ) -> dict:
     """Build the speech map (or load cached) and return the map dict.
 
@@ -322,7 +324,7 @@ def build_or_load(
         except (json.JSONDecodeError, KeyError):
             pass
 
-    samples, sr = extract_pcm(source, ffmpeg=ffmpeg)
+    samples, sr = extract_pcm(source, ffmpeg=ffmpeg, **({"restricted_mp4": True} if restricted_mp4 else {}))
     intervals, noise_floor, threshold = build_speech_intervals(
         samples, sr,
         frame_sec=frame_sec, noise_percentile=noise_percentile,

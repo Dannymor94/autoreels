@@ -11579,6 +11579,7 @@ def cmd_prosody(
     inputs_dir: str | None = None,
     transcripts_dir: str | None = None,
     force: bool = False,
+    restricted_mp4: bool = False,
 ) -> int:
     """M2.2: sentence-end intonation → transcripts/<stem>.prosody.json (needs the alignment).
 
@@ -11628,7 +11629,7 @@ def cmd_prosody(
     ff = resolve_ffmpeg(None, render_cfg=render_cfg)
     print(f"source: {source}\nout:    {out_path}", flush=True)
     t_start = _time.time()
-    t, f0 = pitch_track(ffmpeg_reader(source, ff), total,
+    t, f0 = pitch_track(ffmpeg_reader(source, ff, **({"restricted_mp4": True} if restricted_mp4 else {})), total,
                         progress=lambda s: print(f"  высота голоса {s:6.0f}/{total:.0f} с", flush=True))
     payload = compute_prosody(align, t, f0)
     write_prosody(out_path, payload, manifest.source_sha256)
@@ -11699,6 +11700,7 @@ def cmd_speech_map(
     transcripts_dir: str | None = None,
     cache_dir: str | None = None,
     force: bool = False,
+    restricted_mp4: bool = False,
 ) -> int:
     """Build (or load cached) the energy-based speech map for a source.
 
@@ -11796,6 +11798,7 @@ def cmd_speech_map(
         pause_min_sec=_smap_cfg.pause_min_sec,
         min_edge_dist=_smap_cfg.min_edge_dist,
         untranscribed_min_sec=_smap_cfg.untranscribed_min_sec,
+        **({"restricted_mp4": True} if restricted_mp4 else {}),
     )
 
     intervals = smap["intervals"]

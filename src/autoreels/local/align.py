@@ -247,11 +247,13 @@ def transcript_identity(words: Sequence) -> dict:
     return {"n_words": len(words), "t0_hash": h}
 
 
-def ffmpeg_reader(src: Path, ffmpeg: str = "ffmpeg") -> Callable[[float, float], np.ndarray]:
+def ffmpeg_reader(src: Path, ffmpeg: str = "ffmpeg", *, restricted_mp4: bool = False) -> Callable[[float, float], np.ndarray]:
+    from autoreels.core.media_input import input_args
     def read(start: float, dur: float) -> np.ndarray:
-        cmd = [ffmpeg, "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src),
+        cmd = [ffmpeg, "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", *input_args(src, restricted_mp4=restricted_mp4),
                "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "pipe:1"]
-        raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+        raw = subprocess.run(cmd, capture_output=True, check=True,
+                             **({"timeout": 120} if restricted_mp4 else {})).stdout
         return np.frombuffer(raw, dtype=np.float32).copy()
     return read
 

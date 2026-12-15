@@ -228,13 +228,8 @@ def _format(path):
 
 
 def _input(path, fmt):
-    # Force the limited demuxer; do not allow playlists/concat/network URLs.
-    options = ["-protocol_whitelist", "file", "-max_alloc", "67108864",
-               "-probesize", "8388608", "-analyzeduration", "5000000",
-               "-f", fmt]
-    if fmt == "mov":
-        options += ["-enable_drefs", "0", "-use_absolute_path", "0"]
-    return options + ["-i", str(path)]
+    from autoreels.core.media_input import restricted_input
+    return restricted_input(path, fmt)
 
 
 def _probe(probe, path, fmt):

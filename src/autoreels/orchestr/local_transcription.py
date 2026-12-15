@@ -72,10 +72,10 @@ def prepare(root: Path, workspace: Path, *, enabled: bool, source_id: str,
                                                 source_sha256=source_sha256)[0] != receipt):
             raise ValueError("local source changed during staging")
         setup = load_or_auto_calibrate(workspace / "calibrations", source_sha256, source.name,
-            get_frame_size=lambda: _probe_frame_size_for_auto(source, ffprobe=probe))
+            get_frame_size=lambda: _probe_frame_size_for_auto(source, ffprobe=probe, restricted_mp4=True))
         cache = workspace / "cache"
         audio = extract_audio(source, render_cfg.audio_extract, cache,
-                              ffmpeg=ffmpeg, source_sha=source_sha256)
+                              ffmpeg=ffmpeg, source_sha=source_sha256, restricted_mp4=True)
         backend = FasterWhisperBackend(model_size=str(model_dir), device="cpu",
                                        compute_type="int8", local_files_only=True)
         tx = transcribe(audio, cache, backend=backend, language=language,
@@ -165,7 +165,7 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         # Use the acoustic map, not gaps in Whisper timestamps. Existing
         # CLI implements all proposal mechanics; never turn off check=True.
         if cli.cmd_speech_map(str(path), root=workspace, inputs_dir=str(workspace / "inputs"),
-                              cache_dir=str(cache)) != 0:
+                              cache_dir=str(cache), restricted_mp4=True) != 0:
             raise ValueError("speech map preparation failed")
         speech_raw = read(speech)
         if json.loads(speech_raw).get("source_sha256") != source_sha256:
@@ -183,7 +183,7 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         use = [round(w.t0 * 1000) in kept for w in tx.words]
         smap = json.loads(speech_raw)
         _, ffmpeg = local_intake._tools()
-        payload = align.align_transcript(tx.words, use, align.ffmpeg_reader(source, ffmpeg),
+        payload = align.align_transcript(tx.words, use, align.ffmpeg_reader(source, ffmpeg, restricted_mp4=True),
             smap.get("intervals") or [], align.MMSBackend(local_model_dir=model_dir),
             total_sec=float(smap.get("duration_sec") or 0) or None)
         align.write_alignment(alignment, payload, source_sha256)
@@ -198,7 +198,7 @@ def prepare_and_propose(root: Path, workspace: Path, *, enabled: bool,
         keys = {round(w["t0"] * 1000) for w in verified_align["words"] if w.get("start") is not None}
         if needed and sum(round(w.t0 * 1000) in keys for w in needed) / len(needed) < 0.9:
             raise ValueError("forced alignment coverage below existing 90% gate")
-        if cli.cmd_prosody(str(path), root=workspace, inputs_dir=str(workspace / "inputs")) != 0:
+        if cli.cmd_prosody(str(path), root=workspace, inputs_dir=str(workspace / "inputs"), restricted_mp4=True) != 0:
             raise ValueError("prosody preparation failed")
         prosody_raw = read(prosody)
         if load_prosody(prosody, source_sha256, verified_align) is None:
