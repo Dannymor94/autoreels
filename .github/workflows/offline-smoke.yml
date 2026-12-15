@@ -40,4 +40,5 @@ jobs:
             tests/test_models.py \
             tests/test_models_m116.py \
             tests/test_media_input.py \
-            tests/ui/test_mac_d4_launcher.py
+            tests/ui/test_mac_d4_launcher.py \
+            tests/test_owner_resource_policy.py
