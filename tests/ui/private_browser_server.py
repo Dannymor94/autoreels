@@ -14,9 +14,14 @@ root = Path(os.environ["ARL_PRIVATE_TEST_ROOT"]).resolve()
 autocut = sys.argv[1:] == ["--autocut"]
 analysis = sys.argv[1:] == ["--analysis"]
 full = sys.argv[1:] == ["--full-pipeline"]
-library = sys.argv[1:] == ["--library"]
+library_full = sys.argv[1:] in (["--library-full"], ["--library-full-resume"])
+library_resume = sys.argv[1:] == ["--library-full-resume"]
+library = sys.argv[1:] == ["--library"] or library_full
 port = 8768 if autocut or analysis or full or library else 8766
-if autocut or analysis or full or library:
+if library_resume:
+    if not root.is_dir():
+        raise ValueError("existing library required")
+elif autocut or analysis or full or library:
     root.mkdir(mode=0o700)
 else:
     source = root / "reels-out" / "DEMO"
@@ -26,7 +31,27 @@ else:
 from registered_pilot_bootstrap import prepare_registered_pilot, prepare_autocut_pilot
 from registered_pilot_server import PilotServer
 from autoreels.orchestr import registered_batch, registered_render
-if library:
+model_dir=None
+if library_full:
+    import pytest
+    from autoreels.orchestr import local_library_worker
+    seed=root.with_name(root.name+"-seed")
+    repo=Path(__file__).resolve().parents[2]
+    sys.path.insert(0,str(repo))
+    try:
+        if library_resume:
+            model_dir,stubs=seed/"model",seed/"test-asr"
+        else:
+            from library_full_bootstrap import prepare
+            with pytest.MonkeyPatch.context() as mp:
+                model_dir,stubs=prepare(root,seed,mp)
+    finally:
+        sys.path.remove(str(repo))
+    old=os.environ.get("PYTHONPATH","")
+    os.environ["PYTHONPATH"]=str(stubs)+(os.pathsep+old if old else "")
+    config=None
+    executor=local_library_worker
+elif library:
     config = None
     executor = None
 elif full:
@@ -107,7 +132,7 @@ else:
     executor = registered_render if autocut else registered_batch
 settings.settings = settings.Settings(
     registered_editor=config,
-    root=root, port=port, local_intake=autocut or analysis or full or library, local_library=library, private_origin=f"https://127.0.0.1:{port}",
+    root=root, port=port, local_intake=autocut or analysis or full or library, local_library=library, local_library_model_dir=model_dir, private_origin=f"https://127.0.0.1:{port}",
     owner_digest=SecretStr(hashlib.sha256(b"synthetic-only-not-a-real-password").hexdigest()),
 )
 dist = Path(__file__).resolve().parents[2] / "ui" / "dist"
@@ -116,7 +141,10 @@ app.mount("/", StaticFiles(directory=dist, html=True), name="static")
 import threading
 stop=threading.Event()
 worker=None
-if not library:
+if library_full:
+    worker=threading.Thread(target=executor.worker_loop,args=(root,model_dir,stop),daemon=False)
+    worker.start()
+elif not library:
     worker=threading.Thread(target=executor.full_worker_loop if full else executor.worker_loop,
         args=(control,stop) if analysis or full else (root,config,stop),daemon=False)
     worker.start()
