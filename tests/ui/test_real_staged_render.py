@@ -1290,7 +1290,8 @@ def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=
                   encoding="utf-8")
     monkeypatch.delenv("ARL_AUTOCUT_TRACE", raising=False)
     source = tmp_path / "generated.mp4"
-    editor_case = supervised == "editor"
+    owner_case = supervised == "owner"
+    editor_case = supervised in ("editor", "owner")
     duration = 3
     if editor_case:
         # Long deterministic synthetic text, never an actual recording or
@@ -1318,7 +1319,17 @@ def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=
         return {"type": "http.request", "body": raw, "more_body": False}
     request = Request({"type": "http", "method": "PUT",
         "headers": [(b"content-length", str(len(raw)).encode())]}, receive)
-    imported = asyncio.run(local_intake.admit(root, True, "generated.mp4", str(uuid4()), request))
+    if owner_case:
+        from autoreels.orchestr import local_library, owner_context
+        library=tmp_path/"library"
+        library.mkdir()
+        project=asyncio.run(local_library.admit(library,True,"generated.mp4",str(uuid4()),request))
+        imported=project.view
+        owner_context.prepare(library,source_id=imported.source_id,
+            source_sha256=imported.source_sha256,template=work/"config",enabled=True)
+        root,work=project.intake,project.analysis
+    else:
+        imported = asyncio.run(local_intake.admit(root, True, "generated.mp4", str(uuid4()), request))
     model = tmp_path / "model"
     model.mkdir()
     args = dict(enabled=True, source_id=imported.source_id,
@@ -1421,6 +1432,47 @@ def _exercise_local_pipeline(tmp_path, monkeypatch, supervised, *, prepare_only=
                 encoding="utf-8")
         old_path = os.environ.get("PYTHONPATH", "")
         monkeypatch.setenv("PYTHONPATH", str(stubs) + (os.pathsep + old_path if old_path else ""))
+        if owner_case:
+            from autoreels.orchestr import (owner_editor,owner_export_source,owner_export_plan,
+                owner_render,editor_revisions,registered_editor,registered_history)
+            bound,job=owner_editor.analyze_generated(library,model_dir=model,
+                source_id=imported.source_id,source_sha256=imported.source_sha256,enabled=True)
+            assert job.status=="success",job
+            with closing(sqlite3.connect(project.control/"jobs.sqlite")) as db:
+                ledger=execution.Ledger(db,initialize=False)
+                snapshot=local_pipeline.result(ledger,bound)
+                initial=owner_editor.accept_generated(library,bound,label=snapshot.candidates[0].label,
+                    artifact_sha256=job.artifact_sha256,enabled=True)
+                uid=initial.clip_uids[0][1]
+                from autoreels.orchestr import accepted_editor
+                view=accepted_editor.project_current
+                with closing(sqlite3.connect(project.editor/registered_editor.DB)) as edb:
+                    store=editor_revisions.Store(edb,initialize=False)
+                    projection=view(store,project_id=initial.project_id,clip_uid=uid,
+                        expected_revision=initial.number,expected_plan_sha256=initial.plan_sha256)
+                    reel=initial.manifest().reels[0]
+                    index=next(i for i in projection.word_indices if len(reel.subtitles[i].word)<100
+                               and not any(c.isspace() for c in reel.subtitles[i].word))
+                    word=reel.subtitles[index].word
+                    registered_history.apply(store,editor_revisions.Correction(
+                        project_id=initial.project_id,op_id="owner-edit",clip_uid=uid,
+                        base_revision=initial.number,base_plan_sha256=initial.plan_sha256,
+                        word_index=index,expected_text=word,replacement=word+"!"),max_revision=100)
+                    edited=store.current(initial.project_id)
+                assert edited.number==initial.number+1
+                ids=dict(source_id=bound.source_id,source_sha256=bound.source_sha256,enabled=True)
+                owner_export_source.stage(library,**ids)
+                owner_export_plan.freeze(library,expected_revision=edited.number,
+                    expected_plan_sha256=edited.plan_sha256,clip_uid=uid,**ids)
+                result=owner_render.run_generated(ledger,project.control,bound.source_id,enabled=True)
+                assert result.status=="success",result
+                output=project.control/"reels-out"/bound.source_id/"_gate"/owner_render.GATE/"r01.mp4"
+                assert sha(output)==result.artifact_sha256
+                _,original=local_library.verified_source(library,True,
+                    source_id=bound.source_id,source_sha256=bound.source_sha256)
+                assert sha(original)==sha(source)==bound.source_sha256
+                print("D4-C4 PASS: real import, offline analysis with inference spies, selection, edit, frozen revision, supervised decoded MP4")
+            return
         control = tmp_path / "control"
         control.mkdir()
         bound = local_pipeline.bind(root, work, control, **args)
@@ -1851,3 +1903,7 @@ def test_owner_render_generated_mp4(tmp_path, monkeypatch):
         assert sha(source)==digest and sha(plan)==plan_sha
         with pytest.raises(execution.Conflict):
             owner_render.run_generated(ledger,root,stem,enabled=True)
+
+
+def test_owner_full_pipeline_generated(tmp_path, monkeypatch):
+    _exercise_local_pipeline(tmp_path, monkeypatch, "owner")
