@@ -4597,15 +4597,19 @@ def cmd_render(
                    and reels_filter=="r01" and gate_name=="ui-registered-export")
         import re as _registered_re
         local_stem = None
+        owner_stem = None
         if (isinstance(_manifest_paths, list) and len(_manifest_paths)==1
-                and reels_filter=="r01" and gate_name=="ui-registered-export"):
+                and reels_filter=="r01" and gate_name in ("ui-registered-export", "ui-owner-export")):
             name = Path(_manifest_paths[0]).name
             if _registered_re.fullmatch(r"local-[0-9a-f]{32}\.review\.json",name):
                 candidate = name.removesuffix(".review.json")
                 if _manifest_paths == [root/"reviews"/name]:
-                    local_stem = candidate
+                    if gate_name == "ui-owner-export":
+                        owner_stem = candidate
+                    else:
+                        local_stem = candidate
         if (pull_first or archive_source or fallback or auto_recrop or allow_stale
-                or not (legacy or autocut or local_stem)):
+                or not (legacy or autocut or local_stem or owner_stem)):
             raise ValueError("registered word projection requires exact isolated render route")
         if autocut:
             from autoreels.orchestr.autocut_policy import require_render_plan
@@ -4613,6 +4617,9 @@ def cmd_render(
         elif local_stem:
             from autoreels.orchestr.autocut_policy import require_local_render_plan
             require_local_render_plan(root, local_stem)
+        elif owner_stem:
+            from autoreels.orchestr.owner_render import bind as bind_owner_render
+            bind_owner_render(root, owner_stem)
     if pull_first:
         _git_pull(root, what="манифесты")       # свежие манифесты с Mac (после run)
     render_cfg = load_render_config(root / "config" / "render.yaml")
