@@ -41,6 +41,22 @@ TEXT = {
            "Then it identifies the boundaries of words and sentences. "
            "All calculations happen on this computer."),
 }
+OWNER_TEXT = {
+    "ru": (" Хороший монтаж начинается не с эффектов, а с ясной мысли. "
+           "Что именно должен понять зритель за одну минуту? "
+           "Если ответ известен, проще выбрать начало, убрать лишние паузы и сохранить смысл. "
+           "Важно не вырезать слова только потому, что между ними есть тишина. "
+           "Иногда именно пауза делает объяснение понятным. "
+           "Поэтому сначала проверяем текст, затем смотрим на звук и лишь после этого выбираем фрагмент. "
+           "В результате короткое видео остаётся самостоятельным рассказом."),
+    "en": (" Good editing starts with a clear idea, not a visual effect. "
+           "What should the viewer understand in one minute? "
+           "A clear answer helps us choose a beginning, remove unnecessary pauses, and preserve the meaning. "
+           "Do not remove words merely because there is silence between them. "
+           "Sometimes a pause makes the explanation easier to understand. "
+           "Check the text first, then listen, and only then choose a useful segment. "
+           "The resulting short video should tell a complete story."),
+}
 MARKERS = {"ru": ("проверк", "реч", "видео", "компьютер"),
            "en": ("local", "speech", "video", "computer")}
 
@@ -153,12 +169,16 @@ def inspect(model_dir: Path, language: str, voice: str | None):
     return report
 
 
-def exercise(report, model_dir, session, stop):
+def exercise(report, model_dir, session, stop, *, owner_cycle=False):
     """Only newly generated source; actual existing worker, no test inference doubles."""
     import pytest
     from fastapi import Request
     from autoreels.core.models import Transcript
     from autoreels.orchestr import execution, local_intake, local_pipeline, process_supervisor
+    from autoreels.orchestr import (local_library, owner_analysis, owner_context,
+        owner_editor, owner_export_source, owner_export_plan, owner_render,
+        editor_revisions, registered_editor, registered_history, accepted_editor,
+        owner_resource_policy)
     from test_real_staged_render import _stage_config
 
     # Existing supervisor must work on this host, not just expose the names.
@@ -168,6 +188,10 @@ def exercise(report, model_dir, session, stop):
         raise RuntimeError(f"Local supervisor probe: {probe.status}")
     tools = report["tools"]
     root, work, control = (session / p for p in ("intake", "analysis", "control"))
+    report["owner_cycle_status"] = "pending" if owner_cycle else "not_requested"
+    if owner_cycle and shutil.disk_usage(session).free < (owner_resource_policy.FREE_FLOOR +
+            owner_resource_policy.ANALYSIS_BUDGET + owner_resource_policy.MAX_OUTPUT_BYTES + 128*1024**2):
+        raise RuntimeError("Insufficient space for the owner-cycle candidate budget.")
     for p in (root, work, control):
         p.mkdir(mode=0o700)
     # Same bounded render/analysis configuration as the synthetic fixture,
@@ -179,12 +203,12 @@ def exercise(report, model_dir, session, stop):
 
     aiff, source = session / "generated.aiff", session / "generated.mp4"
     _run([tools["say"], "-v", report["voice"], "-r", "160", "-o", aiff,
-          TEXT[report["language"]]], timeout=60)
+          TEXT[report["language"]] + (OWNER_TEXT[report["language"]] if owner_cycle else "")], timeout=60)
     _run([tools["ffmpeg"], "-v", "error", "-nostdin", "-n",
           "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24",
           "-i", aiff, "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-shortest",
-          "-t", "45", "-movflags", "+faststart", source], timeout=60)
+          "-t", "75" if owner_cycle else "45", "-movflags", "+faststart", source], timeout=60)
     if not 0 < source.stat().st_size <= 64 * 1024**2:
         raise RuntimeError("Generated source exceeds fixture limit.")
     if stop.is_set():
@@ -195,10 +219,24 @@ def exercise(report, model_dir, session, stop):
             return {"type": "http.request", "body": data, "more_body": bool(data)}
         request = Request({"type": "http", "method": "PUT",
             "headers": [(b"content-length", str(source.stat().st_size).encode("ascii"))]}, receive)
-        admitted = asyncio.run(local_intake.admit(root, True, source.name, str(uuid4()), request))
-    bound = local_pipeline.bind(root, work, control, enabled=True,
-        source_id=admitted.source_id, source_sha256=admitted.source_sha256,
-        model_dir=model_dir, language=report["language"])
+        if owner_cycle:
+            # Fresh diagnostic-owned library; the only admission is the file
+            # generated above. No user paths, HTTP server or execution settings.
+            library = root
+            project = asyncio.run(local_library.admit(library, True, source.name, str(uuid4()), request))
+            admitted = project.view
+        else:
+            admitted = asyncio.run(local_intake.admit(root, True, source.name, str(uuid4()), request))
+    if owner_cycle:
+        ids = dict(source_id=admitted.source_id, source_sha256=admitted.source_sha256, enabled=True)
+        owner_context.prepare(library, template=work/"config", **ids)
+        root, work, control = project.intake, project.analysis, project.control
+        bound = owner_analysis.bind_candidate(library, model_dir=model_dir,
+            language=report["language"], **ids)
+    else:
+        bound = local_pipeline.bind(root, work, control, enabled=True,
+            source_id=admitted.source_id, source_sha256=admitted.source_sha256,
+            model_dir=model_dir, language=report["language"])
     report["source_sha256"] = bound.source_sha256
     report["config_sha256"] = bound.request.config_sha256
 
@@ -238,12 +276,60 @@ def exercise(report, model_dir, session, stop):
                 or prosody["source_sha256"] != bound.source_sha256
                 or prosody["align_transcript"] != alignment["transcript"]):
             raise RuntimeError("Generated phrase alignment/prosody gate failed.")
-        report["candidate_count"] = (len(local_pipeline.result(ledger, bound).candidates)
-                                     if job.status == "success" else 0)
-    report["actual_inference"] = True
-    report["status"] = "generated_models_pass"
-    # This proves runtime on a short TTS fixture, not real video quality,
-    # production readiness, or a full browser/render acceptance.
+        snapshot = local_pipeline.result(ledger, bound) if job.status == "success" else None
+        report["candidate_count"] = len(snapshot.candidates) if snapshot else 0
+        report["actual_inference"] = True
+        if owner_cycle:
+            # Empty is a valid inference result, but cannot certify export.
+            if not snapshot or not snapshot.candidates:
+                report["owner_cycle_status"] = "no_candidate"
+                raise RuntimeError("Models passed; no eligible generated clip for owner-cycle render.")
+            if stop.is_set():
+                raise RuntimeError("Stopped before selection.")
+            initial = owner_editor.accept_generated(library, bound,
+                label=snapshot.candidates[0].label, artifact_sha256=job.artifact_sha256, enabled=True)
+            uid = initial.clip_uids[0][1]
+            with closing(sqlite3.connect(project.editor/registered_editor.DB)) as edb:
+                store = editor_revisions.Store(edb, initialize=False)
+                projection = accepted_editor.project_current(store, project_id=initial.project_id,
+                    clip_uid=uid, expected_revision=initial.number,
+                    expected_plan_sha256=initial.plan_sha256)
+                reel = initial.manifest().reels[0]
+                index = next(i for i in projection.word_indices
+                    if 0 < len(reel.subtitles[i].word) < 100
+                    and not any(ch.isspace() for ch in reel.subtitles[i].word))
+                word = reel.subtitles[index].word
+                registered_history.apply(store, editor_revisions.Correction(
+                    project_id=initial.project_id, op_id="generated-diagnostic-edit", clip_uid=uid,
+                    base_revision=initial.number, base_plan_sha256=initial.plan_sha256,
+                    word_index=index, expected_text=word, replacement=word+"!"), max_revision=100)
+                edited = store.current(initial.project_id)
+                if edited.number != initial.number + 1:
+                    raise RuntimeError("Generated edit did not create an exact new revision.")
+            if stop.is_set():
+                raise RuntimeError("Stopped before export.")
+            owner_export_source.stage(library, **ids)
+            owner_export_plan.freeze(library, expected_revision=edited.number,
+                expected_plan_sha256=edited.plan_sha256, clip_uid=uid, **ids)
+            rendered = owner_render.run_generated(ledger, control, bound.source_id,
+                enabled=True, stop=stop)
+            if rendered.status != "success":
+                raise RuntimeError(f"Generated owner render stopped: {rendered.status}")
+            import hashlib
+            def digest(path):
+                with path.open("rb") as handle:
+                    return hashlib.file_digest(handle, "sha256").hexdigest()
+            _, original = local_library.verified_source(library, True,
+                source_id=bound.source_id, source_sha256=bound.source_sha256)
+            output = control/"reels-out"/bound.source_id/"_gate"/owner_render.GATE/"r01.mp4"
+            if digest(output) != rendered.artifact_sha256 or digest(original) != digest(source) or digest(source) != bound.source_sha256:
+                raise RuntimeError("Generated source/output digest mismatch.")
+            report.update(owner_cycle_status="pass", output=str(output),
+                output_sha256=rendered.artifact_sha256, revision=edited.number,
+                plan_sha256=edited.plan_sha256)
+    report["status"] = "generated_owner_cycle_pass" if owner_cycle else "generated_models_pass"
+    # This proves only the selected generated TTS diagnostic scope,
+    # never production readiness, real video quality, or browser acceptance.
 
 
 def main():
@@ -254,7 +340,11 @@ def main():
     parser.add_argument("--voice")
     parser.add_argument("--run", action="store_true",
                         help="run actual installed models on generated speech; disconnect network first")
+    parser.add_argument("--owner-cycle", action="store_true",
+                        help="also accept, edit and render a generated clip through the owner candidate")
     args = parser.parse_args()
+    if args.owner_cycle and not args.run:
+        parser.error("--owner-cycle requires --run")
     os.umask(0o077)
     model = args.model_dir.expanduser()
     report = inspect(model, args.language, args.voice)
@@ -271,9 +361,11 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         previous[sig] = signal.signal(sig, lambda *_: stop.set())
     try:
-        exercise(report, model, session, stop)
+        exercise(report, model, session, stop, owner_cycle=args.owner_cycle)
     except Exception as exc:
         report["status"] = "blocked"
+        if report.get("owner_cycle_status") == "pending":
+            report["owner_cycle_status"] = "blocked"
         report["blockers"].append(f"{type(exc).__name__}: {exc}")
     finally:
         for sig, old in previous.items():
@@ -281,7 +373,7 @@ def main():
         raw = json.dumps(report, ensure_ascii=False, indent=2)
         (session / "report.json").write_text(raw + "\n", encoding="utf-8")
         print(raw)
-    return 0 if report["status"] == "generated_models_pass" else 1
+    return 0 if report["status"] in ("generated_models_pass", "generated_owner_cycle_pass") else 1
 
 
 if __name__ == "__main__":
