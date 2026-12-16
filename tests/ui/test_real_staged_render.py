@@ -1819,7 +1819,7 @@ def test_owner_render_generated_mp4(tmp_path, monkeypatch):
         duration_preset="shorts",run_key="synthetic",
         setup=SetupProfile(setup_id="synthetic",crop=Crop(x=184,y=0,w=270,h=480),
             frame=[640,480],scale=[360,640]),
-        reels=[Reel(id="r01",start=0.5,end=3.5,score=80,hook="h",
+        reels=[Reel(id="r01",start=0.5,end=3.5,score=80,hook="h",planned=True,
             title="synthetic",description="synthetic",
             subtitles=[Word(word="ПРИВЕТ",t0=0.9,t1=2.8)])])
     raw=manifest.model_dump_json().encode()
