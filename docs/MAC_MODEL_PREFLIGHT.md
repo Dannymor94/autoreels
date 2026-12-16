@@ -16,3 +16,16 @@ The official PyPI releases of torch and torchaudio 2.8.0 provide ARM64 macOS whe
 
 ## D4 preparation wrapper (candidate)
 Based on D3C-D dbae51ed (4/4 CI PASS). In a fresh dedicated checkout only, `bash scripts/mac-d4.sh --prepare` installs Python dependencies and builds the UI after native ARM64/Python, existing tools, 12 GiB free checkout storage, font family and libass checks. This is a conservative preparation floor, not a measured model/resource budget. Installation uses the existing package metadata and npm lock, not a fully locked Python environment. No global installation, font/model download, or deletion. If interrupted, retain the incomplete checkout and prepare a new one; automatic resume is not implemented. `--check` is read-only with respect to installation; `--run` performs the generated speech test after manually disconnecting network. Exact font weight and installed model checks remain in the Python diagnostic. Eight shell contract tests use fake platform/interpreter responses, not physical Mac or actual inference. Existing production launcher and arbitrary user uploads remain out of scope.
+
+
+## D4-C4 / C5 integrated generated-media diagnostic
+
+D4-C4 exact `f0474628`: offline smoke and UI build workflows succeeded (49871467752 / 49871467516); all four required jobs PASS. Actual FFmpeg job 153682517569: 31 passed. The owner adapter test used generated video and inference spies, real admission/context, checked proposal, acceptance, correction, frozen plan, supervised decoded MP4 and original/output digest validation. This is not actual model or Mac proof.
+
+D4-C5 adds a separate explicit generated-only qualification mode in the existing diagnostic. After the reviewed isolated preparation, with previously installed trusted local models/voice and network disconnected:
+
+```bash
+.venv/bin/python tests/ui/mac_model_preflight.py --run --owner-cycle
+```
+
+This uses a longer generated TTS fixture and the owner context/admission/analysis, immutable editor revision, freeze and render adapters. It chooses the first eligible proposal only from that fixture, applies a synthetic punctuation correction, and validates source/output digests. The report distinguishes successful installed inference from an empty proposal (`owner_cycle_status=no_candidate`), failure, and `generated_owner_cycle_pass`. No thresholds are lowered to force a candidate. The existing model-only mode remains available. No user media, HTTP owner-route activation, cloud/model download, merger, or production permission. C5 actual Mac execution is pending; syntax and CLI gate checked locally.
