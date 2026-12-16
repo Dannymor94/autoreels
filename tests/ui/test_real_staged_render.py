@@ -1801,3 +1801,53 @@ def test_d3a_persistent_local_library(tmp_path, monkeypatch):
                 assert client.get(route,params=mixed).status_code==409
     print("UX-D3C-C1 PASS: authenticated source-scoped analysis admission and editor/export routing, no cross-project fallback")
 
+
+
+def test_owner_render_generated_mp4(tmp_path, monkeypatch):
+    from autoreels.orchestr import (owner_render, owner_context, owner_export_source,
+        owner_export_plan, owner_resource_policy as policy, editor_revisions, registered_editor)
+    root=tmp_path/"control"
+    root.mkdir()
+    _stage_config(root,monkeypatch)
+    stem="local-"+"a"*32
+    source=root/"inputs"/(stem+".mp4")
+    run("-v","error","-nostdin","-f","lavfi","-i","testsrc2=s=640x480:r=30:d=4",
+        "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=4",
+        "-c:v","libx264","-threads","2","-pix_fmt","yuv420p","-c:a","aac","-t","4",source)
+    digest=sha(source)
+    manifest=Manifest(source=source.name,source_sha256=digest,source_hash_scheme="full",
+        duration_preset="shorts",run_key="synthetic",
+        setup=SetupProfile(setup_id="synthetic",crop=Crop(x=184,y=0,w=270,h=480),
+            frame=[640,480],scale=[360,640]),
+        reels=[Reel(id="r01",start=0.5,end=3.5,score=80,hook="h",
+            title="synthetic",description="synthetic",
+            subtitles=[Word(word="ПРИВЕТ",t0=0.9,t1=2.8)])])
+    raw=manifest.model_dump_json().encode()
+    plan_sha=hashlib.sha256(raw).hexdigest()
+    editor=tmp_path/"editor"
+    editor.mkdir()
+    with closing(sqlite3.connect(editor/registered_editor.DB)) as db:
+        store=editor_revisions.Store(db)
+        rev=store.import_initial("project",raw,expected_sha256=plan_sha)
+    # Use actual Store revision and actual rendering. Intake/owner preparation
+    # are tested separately; this harness constructs their exact receipt shape.
+    hashes={p.name:sha(p) for p in (root/"config").iterdir()}
+    base=dict(profile=policy.PROFILE,source_id=stem,source_sha256=digest,execution_enabled=False)
+    (root/owner_context.RECEIPT).write_text(json.dumps(base|dict(config_sha256=hashes,
+        fps=30.,minimum_free_bytes=0)))
+    (root/owner_export_source.RECEIPT).write_text(json.dumps(base|dict(size_bytes=source.stat().st_size)))
+    (root/owner_export_plan.RECEIPT).write_text(json.dumps(base|dict(config_sha256=hashes,
+        project_id="project",revision=rev.number,plan_sha256=plan_sha,clip_uid=rev.clip_uids[0][1])))
+    plan=root/"reviews"/(stem+".review.json")
+    plan.write_bytes(raw)
+    with closing(sqlite3.connect(root/"jobs.sqlite")) as db:
+        ledger=execution.Ledger(db)
+        with pytest.raises(ValueError,match="disabled"):
+            owner_render.run_generated(ledger,root,stem)
+        job=owner_render.run_generated(ledger,root,stem,enabled=True)
+        assert job.status=="success",job
+        output=root/"reels-out"/stem/"_gate"/owner_render.GATE/"r01.mp4"
+        assert sha(output)==job.artifact_sha256
+        assert sha(source)==digest and sha(plan)==plan_sha
+        with pytest.raises(execution.Conflict):
+            owner_render.run_generated(ledger,root,stem,enabled=True)
