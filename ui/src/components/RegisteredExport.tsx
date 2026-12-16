@@ -1,17 +1,18 @@
 import {useRef,useState,type RefObject} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {api,type RegisteredEditorView,type ExportCommand,type ExportView} from "../api/client";
-const key=["registered-export"];
+import {sourceOperations,scopedKey,scopedUrl,type SourceScope,type RegisteredEditorView,type ExportCommand,type ExportView} from "../api/client";
 const labels:Record<ExportView["status"],string>={disabled:"Выключено",idle:"Готов к запуску",preparation_unconfirmed:"Подготовка не подтверждена",queued:"В очереди",running:"Рендер",cancelling:"Отмена",reconcile:"Требуется сверка",success:"Готово",empty:"Нет результата",failed:"Ошибка",cancelled:"Отменено"};
 const active=(s?:ExportView["status"])=>s==="queued"||s==="running"||s==="cancelling";
 
-export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart}:{editor:RegisteredEditorView;locked:boolean;mediaRef:RefObject<HTMLVideoElement>;onPlaybackOrRenderStart:()=>void}){
+export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart,scope}:{editor:RegisteredEditorView;locked:boolean;mediaRef:RefObject<HTMLVideoElement>;onPlaybackOrRenderStart:()=>void;scope?:SourceScope}){
+  const key=scopedKey(["registered-export"],scope),operations=sourceOperations(scope);
   const [starting,setStarting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false);
   const startGuard=useRef(false),actionGuard=useRef(false);
   const qc=useQueryClient();
-  const q=useQuery({queryKey:key,queryFn:api.registeredExport,retry:false,
+  const q=useQuery({queryKey:key,queryFn:()=>operations.registeredExport(),retry:false,
     refetchInterval:query=>starting||active(query.state.data?.status)?500:false});
   const state=q.data;
+  if(scope&&state?.clip_uid&&state.clip_uid!==editor.clip_uid)return <p role="alert">Экспорт относится к другому клипу. Обновите проект.</p>;
   if(!state?.enabled)return q.isError?<p role="alert">Экспорт недоступен. <button onClick={()=>void q.refetch()}>Обновить</button></p>:null;
   async function send(command:ExportCommand){
     const isStart=command.action==="start",guard=isStart?startGuard:actionGuard;
@@ -19,9 +20,9 @@ export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart
     guard.current=true;
     if(isStart)onPlaybackOrRenderStart();
     (isStart?setStarting:setBusy)(true);setError(false);
-    try{await api.commandRegisteredExport(command);}
+    try{await operations.commandRegisteredExport(command);}
     catch{setError(true);}
-    finally{await qc.invalidateQueries({queryKey:key});guard.current=false;(isStart?setStarting:setBusy)(false);}
+    finally{await qc.invalidateQueries({queryKey:key,exact:true});guard.current=false;(isStart?setStarting:setBusy)(false);}
   }
   function change(action:"cancel"|"reconcile"){
     if(!state||busy||state.op_id===null||state.editor_revision===null||state.plan_sha256===null||state.clip_uid===null||state.job_revision===null)return;
@@ -41,8 +42,8 @@ export function RegisteredExport({editor,locked,mediaRef,onPlaybackOrRenderStart
     {state.status==="preparation_unconfirmed"&&<p>Слот заблокирован до ручной сверки. Повторный запуск запрещён.</p>}
     {state.artifact_ready&&state.artifact_sha256&&<><video ref={mediaRef} className="synthetic-preview-video" controls playsInline preload="metadata"
       onPlay={e=>{if(!e.currentTarget.paused)onPlaybackOrRenderStart();}}
-      src={"/api/registered-export/artifact?artifact="+state.artifact_sha256} aria-label="Готовый тестовый MP4"/>
-      <a href={"/api/registered-export/artifact?artifact="+state.artifact_sha256} download="registered-export.mp4">Скачать MP4</a></>}
+      src={scopedUrl("/api/registered-export/artifact?artifact="+state.artifact_sha256,scope)} aria-label="Готовый тестовый MP4"/>
+      <a href={scopedUrl("/api/registered-export/artifact?artifact="+state.artifact_sha256,scope)} download="registered-export.mp4">Скачать MP4</a></>}
     {state.status==="success"&&!state.artifact_ready&&<p role="alert">Сохранённый артефакт недоступен или изменён.</p>}
     {(error||q.isError)&&<p role="alert">Ответ не подтверждён. Проверьте состояние перед следующим действием.</p>}
     <button disabled={busy||starting} onClick={()=>void q.refetch().then(r=>{if(r.isSuccess)setError(false);})}>Обновить состояние</button>

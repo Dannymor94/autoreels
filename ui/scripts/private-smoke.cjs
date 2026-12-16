@@ -47,7 +47,12 @@ async function main() {
       await editor.getByRole("button",{name:"Превет",exact:true}).click();
       await editor.getByLabel("Исправить написание").fill("Черновик");
       const leave=editor.getByRole("region",{name:"Несохранённая правка"});
-      await page.getByRole("button",{name:"К проектам",exact:true}).click();
+      await page.getByRole("button",{name:"К моим видео",exact:true}).click();
+      await leave.waitFor();
+      assert.equal(await page.evaluate(()=>location.hash),"#/editor");
+      await leave.getByRole("button",{name:"Остаться",exact:true}).click();
+      assert.equal(await editor.getByLabel("Исправить написание").inputValue(),"Черновик");
+      await page.getByRole("button",{name:"Добавить видео",exact:true}).click();
       await leave.waitFor();
       assert.equal(await page.evaluate(()=>location.hash),"#/editor");
       await leave.getByRole("button",{name:"Остаться",exact:true}).click();
@@ -64,7 +69,7 @@ async function main() {
       assert.equal(await editor.getByLabel("Исправить написание").count(),0);
       await editor.getByRole("button",{name:"Превет",exact:true}).click();
       await editor.getByLabel("Исправить написание").fill("Привет");
-      await page.getByRole("button",{name:"К проектам",exact:true}).click();
+      await page.getByRole("button",{name:"К моим видео",exact:true}).click();
       await leave.getByRole("button",{name:"Сохранить и выйти",exact:true}).click();
       await page.waitForURL(/#\/$/);
       await editor.waitFor({state:"detached"});
@@ -148,7 +153,7 @@ async function main() {
         await Promise.race([putArrived,new Promise((_,reject)=>setTimeout(()=>reject(Error("delayed edit PUT missing")),5000))]);
         assert.equal(await clip1.isDisabled(),true);
         assert.equal(await editor.getByRole("button",{name:"Отменить правку"}).isDisabled(),true);
-        await page.getByRole("button",{name:"К проектам",exact:true}).click();
+        await page.getByRole("button",{name:"К моим видео",exact:true}).click();
         await editor.getByText(/Переход заблокирован/).waitFor();
         assert.equal(await page.evaluate(()=>location.hash),"#/editor");
       }finally{releasePut();if(startedPut)await putFinished;await page.unroute(putPattern,delayedPut);}

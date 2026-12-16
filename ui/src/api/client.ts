@@ -1,5 +1,8 @@
 import type { components } from "./types.gen";
 
+export type LocalIntakeView = components["schemas"]["LocalIntakeView"];
+export type LocalAnalysisView = components["schemas"]["LocalAnalysisView"];
+export type LocalAnalysisStart = components["schemas"]["LocalAnalysisStart"];
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type JobInventory = components["schemas"]["JobInventory"];
 export type SyntheticJob = components["schemas"]["SyntheticJob"];
@@ -62,6 +65,19 @@ function comparisonUrl(stem: string, clip: string, left: string, right: string) 
 }
 
 export const api = {
+  localIntake: () => get<LocalIntakeView>("/api/local-intake",true),
+  localLibrary: async (requestId?:string):Promise<LocalIntakeView[]|null> => {
+    try{return await get<LocalIntakeView[]>("/api/local-library"+(requestId===undefined?"":"?"+new URLSearchParams({request_id:requestId})),true);}
+    catch(e){if(e instanceof ApiResponseError&&e.status===404&&requestId===undefined)return null;throw e;}
+  },
+  localAnalysis: () => get<LocalAnalysisView>("/api/local-analysis",true),
+  startLocalAnalysis: (body:LocalAnalysisStart) => put<LocalAnalysisView>("/api/local-analysis",body),
+  admitLocalFile: async (file:File, requestId:string, signal:AbortSignal):Promise<LocalIntakeView> => {
+    const response=await fetch("/api/local-intake?"+new URLSearchParams({name:file.name,request_id:requestId}),
+      {method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:file,signal});
+    if(!response.ok)throw new ApiResponseError(response.status,"local intake rejected");
+    return response.json();
+  },
   comparison: (stem: string, clip: string, left: string, right: string) =>
     get<ComparisonState>(comparisonUrl(stem, clip, left, right), true),
   saveComparison: (stem: string, clip: string, left: string, right: string, body: ComparisonInput) =>
@@ -124,3 +140,32 @@ export const api = {
     return `/api/media/${encodeURIComponent(stem)}/${encodeURIComponent(clip)}${query ? "?" + query : ""}`;
   },
 };
+
+/** Exact project scope, captured by the mounted view; never a global active video. */
+export type SourceScope=Readonly<{source_id:string;source_sha256:string}>;
+export function scopedUrl(path:string,scope?:SourceScope):string{
+  if(!scope)return path;
+  if(!/^local-[0-9a-f]{32}$/.test(scope.source_id)||!/^[0-9a-f]{64}$/.test(scope.source_sha256))
+    throw Error("invalid library source scope");
+  return path+(path.includes("?")?"&":"?")+new URLSearchParams(scope);
+}
+export function scopedKey(key:readonly string[],scope?:SourceScope):readonly string[]{
+  return scope?[...key,"library",scope.source_id,scope.source_sha256]:key;
+}
+/** Legacy callers continue using api; scoped screens cannot accidentally fall back. */
+export function sourceOperations(scope?:SourceScope){
+  if(!scope)return api;
+  return {
+    localAnalysis:()=>get<LocalAnalysisView>(scopedUrl("/api/local-analysis",scope),true),
+    startLocalAnalysis:(body:LocalAnalysisStart)=>put<LocalAnalysisView>(scopedUrl("/api/local-analysis",scope),body),
+    autocutProposal:()=>get<AutocutProposal>(scopedUrl("/api/autocut-proposal",scope),true),
+    acceptAutocutProposal:(body:AutocutSelection)=>put<RegisteredEditorView>(scopedUrl("/api/autocut-proposal",scope),body),
+    registeredEditor:(uid?:string)=>get<RegisteredEditorView>(scopedUrl("/api/registered-editor"+(uid===undefined?"":"?"+new URLSearchParams({clip_uid:uid})),scope),true),
+    editTimeline:(body:TimelineCommand)=>put<RegisteredEditorView>(scopedUrl("/api/registered-editor/timeline",scope),body),
+    editRegistered:(body:DemoCommand)=>put<RegisteredEditorView>(scopedUrl("/api/registered-editor",scope),body),
+    registeredExport:()=>get<ExportView>(scopedUrl("/api/registered-export",scope),true),
+    commandRegisteredExport:(body:ExportCommand)=>put<ExportView>(scopedUrl("/api/registered-export",scope),body),
+    registeredBatch:()=>get<BatchMemberView[]>(scopedUrl("/api/registered-batch",scope),true),
+    commandRegisteredBatch:(body:ExportCommand[])=>put<BatchMemberView[]>(scopedUrl("/api/registered-batch",scope),body),
+  };
+}

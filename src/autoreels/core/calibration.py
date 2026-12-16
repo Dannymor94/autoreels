@@ -435,16 +435,20 @@ def display_size_from_stream(stream: dict) -> tuple[int, int]:
     return (w, h)
 
 
-def _probe_frame_size_for_auto(video: str | Path, *, ffprobe: str = "ffprobe") -> tuple[int, int]:
+def _probe_frame_size_for_auto(video: str | Path, *, ffprobe: str = "ffprobe",
+                               restricted_mp4: bool = False) -> tuple[int, int]:
     """ffprobe → ОТОБРАЖАЕМЫЕ (display, после rotation-метаданных) width×height исходника.
 
     Это единое пространство координат калибратора и рендера: ffmpeg по умолчанию autorotate,
     и калибровка, и crop-фильтр видят кадр в этой ориентации. НЕ кодированное (иначе для
     телефонных видео с rotation ш/в перепутаны). Точка подмены в тестах."""
+    from autoreels.core.media_input import probe_input_args
+    source_args = probe_input_args(video, restricted_mp4=restricted_mp4)
     proc = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0",
-         "-show_streams", "-of", "json", str(video)],
+         "-show_streams", "-of", "json", *source_args],
         capture_output=True, text=True, check=False,
+        **({"timeout": 30} if restricted_mp4 else {}),
     )
     try:
         streams = json.loads(proc.stdout or "{}").get("streams") or []

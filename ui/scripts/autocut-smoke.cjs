@@ -1,19 +1,91 @@
 // Explicit generated Autocut plan through the actual existing private editor.
 const assert=require("node:assert/strict");
+const {execFileSync}=require("node:child_process");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),crypto=require("node:crypto");
+// Record browser process exit/stderr, not request payloads.
+process.env.DEBUG=[process.env.DEBUG,"pw:browser"].filter(Boolean).join(",");
 const {chromium}=require(process.env.ARL_PLAYWRIGHT||"playwright");
 const base="https://127.0.0.1:8768";
 async function main(){
   const browser=await chromium.launch({channel:"chrome",headless:true});
   try{
-    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},
-      httpCredentials:{username:"owner",password:"synthetic-only-not-a-real-password"}});
+    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+    // Playwright httpCredentials enables Chromium Fetch interception, which
+    // can materialize large request bodies in the debugger. Use preemptive
+    // Basic auth only in this isolated generated-source test. The server
+    // still checks the exact same auth/Origin/Host and streams all bytes.
+    // No real credentials; no production auth change. Other HTTPS smoke
+    // continues to exercise the actual Basic challenge via httpCredentials.
+    const unauthenticated=await context.request.get(base+"/api/health");
+    assert.equal(unauthenticated.status(),401);
+    assert.match(unauthenticated.headers()["www-authenticate"],/^Basic /);
+    await context.setExtraHTTPHeaders({Authorization:"Basic "+Buffer.from("owner:synthetic-only-not-a-real-password").toString("base64")});
     try{
       const page=await context.newPage();
+      let phase="setup";
+      const diagnostics=()=>{
+        const files=["/sys/fs/cgroup/memory.events","/sys/fs/cgroup/memory.current","/proc/meminfo"];
+        for(const p of files){try{console.error(p,fs.readFileSync(p,"utf8").split("\n").slice(0,8).join("\n"));}catch{}}
+        console.error("node memory",process.memoryUsage());
+      };
+      page.on("crash",()=>{console.error("browser page crashed in",phase);diagnostics();});
+      browser.on("disconnected",()=>{if(phase==="large intake"){console.error("browser disconnected during large intake");diagnostics();}});
+      // Real protected HTTPS: generated local file -> browser blob -> explicit
+      // streaming admission -> immutable receipt -> compatible local preview.
+      const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"arl-intake-"));
+      try{
+        const input=path.join(tmp,"generated.mp4");
+        execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=160x96:r=24","-t","2","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",input]);
+        // Valid MP4 with a standard trailing free atom: generate a sparse
+        // source comparable to the reported 1271.73 MiB input, but transfer
+        // and hash ALL bytes across actual localhost HTTPS. No whole-file buffer.
+        const size=1280*1024**2,fd=fs.openSync(input,"r+");
+        try{
+          const at=fs.fstatSync(fd).size,header=Buffer.alloc(8);
+          header.writeUInt32BE(size-at,0);header.write("free",4,"ascii");
+          fs.writeSync(fd,header,0,8,at);fs.ftruncateSync(fd,size);
+        }finally{fs.closeSync(fd);}
+        const hash=crypto.createHash("sha256");
+        for await(const chunk of fs.createReadStream(input))hash.update(chunk);
+        const sha=hash.digest("hex");
+        assert.equal(fs.statSync(input).size,size);
+        const response=await page.goto(base+"/#/add");
+        assert.ok(response.headers()["content-security-policy"].includes("media-src 'self' blob:;"));
+        const picker=page.getByRole("region",{name:"Добавление видео"});
+        await picker.getByText(/Тестовый импорт на этот компьютер/).waitFor();
+        await picker.getByLabel("Выбрать видео",{exact:true}).setInputFiles(input);
+        await picker.getByText(/^Предпросмотр доступен: 160×96/).waitFor();
+        phase="large intake";
+        console.log("UX-A2 selected 1280 MiB; starting actual authenticated upload");
+        page.on("requestfailed",r=>{if(r.method()==="PUT"&&new URL(r.url()).pathname==="/api/local-intake")console.error("intake request failed",r.failure()?.errorText);});
+        page.on("response",r=>{if(r.request().method()==="PUT"&&new URL(r.url()).pathname==="/api/local-intake")console.log("intake response status",r.status());});
+        const card=page.getByRole("region",{name:"Добавленное видео"});
+        const success=card.getByText("Видео добавлено на компьютер",{exact:true});
+        const failure=picker.getByText(/^(Добавление не подтверждено|Не удалось проверить видео|Недостаточно свободного места)/);
+        try{
+          await picker.getByRole("button",{name:"Добавить на компьютер",exact:true}).click();
+          await success.or(failure).first().waitFor({timeout:180000});
+          if(!await success.isVisible())throw Error(await failure.first().textContent({timeout:1000}).catch(()=>"intake not confirmed"));
+        }catch(e){
+          diagnostics();
+          if(!page.isClosed())console.error("intake UI",await picker.innerText({timeout:1000}).catch(()=>"unavailable"));
+          throw e;
+        }
+        phase="receipt";
+        const receipt=await page.evaluate(async()=>{const r=await fetch("/api/local-intake");return r.json();});
+        assert.equal(receipt.source_sha256,sha);assert.equal(receipt.size_bytes,size);
+        assert.equal(receipt.width,160);assert.match(receipt.preview_sha256,/^[a-f0-9]{64}$/);
+        await page.waitForFunction(()=>{const v=document.querySelector("video[aria-label='Совместимый предпросмотр']");return v&&v.readyState>=1&&v.videoWidth>0;});
+        await page.reload();await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
+        await picker.getByRole("button",{name:"Закрыть",exact:true}).click();
+        await card.getByText("Видео добавлено на компьютер",{exact:true}).waitFor();
+        console.log("UX-A2 PASS: actual HTTPS 1280 MiB blob selection, streamed generated import and full SHA-256, FFmpeg probe/preview, persisted receipt and library");
+      }finally{fs.rmSync(tmp,{recursive:true,force:true});}
       await page.goto(base+"/#/editor");
       const editor=page.getByRole("region",{name:"Зарегистрированный редактор"});
       const get=path=>page.evaluate(async p=>{const r=await fetch(p);if(!r.ok)throw Error(String(r.status));return r.json();},path);
-      const offer=page.getByRole("region",{name:"Предложение Autocut"});
-      await offer.getByRole("button",{name:"Утвердить клип"}).waitFor();
+      const offer=page.getByRole("region",{name:"Предложенный ролик"});
+      await offer.getByRole("button",{name:"Редактировать ролик"}).waitFor();
       const proposal=await get("/api/autocut-proposal");
       assert.equal(proposal.accepted,false);
       assert.equal((await get("/api/registered-editor")).enabled,false);
@@ -24,8 +96,8 @@ async function main(){
       },proposal);
       assert.equal(reject,409);
       assert.equal((await get("/api/autocut-proposal")).accepted,false);
-      await offer.getByRole("button",{name:"Утвердить клип"}).click();
-      await editor.getByText("Autocut · утверждённый синтетический клип",{exact:true}).waitFor();
+      await offer.getByRole("button",{name:"Редактировать ролик"}).click();
+      await editor.getByText("Тестовый ролик · готов к монтажу",{exact:true}).waitFor();
       const initial=await get("/api/registered-editor");
       assert.equal((await get("/api/autocut-proposal")).accepted,true);
       assert.equal(initial.plan_sha256,proposal.plan_sha256);

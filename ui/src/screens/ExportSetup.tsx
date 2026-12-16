@@ -78,6 +78,7 @@ export function ExportSetup({route,settings=false}:{route:Extract<Route,{name:"e
     <details className="settings-disclosure"><summary>Расширенные параметры монтажа и рендера</summary><PipelineSettingsPanel/></details>
     <details className="settings-disclosure"><summary>Локальные медиа</summary><LocalMediaShelf/></details>
     <button className="render-start" disabled>Запустить рендер</button>
-    <p className="secondary">Запуск ещё не подключён. Автоматического переключения на другой узел нет.</p></>}
+    <p className="secondary">Запуск ещё не подключён. Автоматического переключения на другой узел нет.</p>
+    <details className="settings-disclosure"><summary>Диагностика и тестирование</summary><p className="secondary">Учебные инструменты не обрабатывают реальные видео.</p><button className="v2-button" type="button" onClick={()=>navigate({name:"jobs"})}>Тестовая очередь</button></details></>}
   </main>;
 }

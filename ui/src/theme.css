@@ -686,3 +686,8 @@ body:has(.editor-focus) { overflow:hidden; }
 .registered-result video{display:block;width:min(100%,240px);max-height:55vh;aspect-ratio:9/16;background:#000;object-fit:contain;}
 .timeline-ruler:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
 @media(min-width:901px){.project-filter-fields{flex-wrap:wrap;}.project-filter-fields>.v2-button{white-space:nowrap;}}
+
+/* UX-SIMPLE A1: two primary routes and a compact settings gear. */
+.app-nav .nav-settings {margin-left:auto;flex:0 0 52px;min-width:44px;}
+.editor-entry-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+@media(max-width:700px){.app-nav .nav-settings{flex:0 0 52px;}.editor-entry-actions{width:100%;}}

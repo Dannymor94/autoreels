@@ -16,6 +16,8 @@ from starlette.responses import JSONResponse
 from . import settings as cfg
 
 MAX_BODY = 16 * 1024
+# Narrow binary admission exception, never a global JSON limit increase.
+from .local_intake import MAX_SOURCE_BYTES, INTAKE_PATH
 MAX_QUERY = 4096
 MAX_HEADER = 8192
 _RANGE = re.compile(rb"bytes=(?:[0-9]{1,20}-[0-9]{0,20}|-[0-9]{1,20})")
@@ -76,7 +78,11 @@ class AccessBoundary:
                     message = dict(message)
                     message["headers"] = [(k, v) for k, v in message.get("headers", [])
                                           if k.lower() not in PRIVATE_HEADERS]
-                    message["headers"].extend(PRIVATE_HEADERS.items())
+                    policy = PRIVATE_HEADERS
+                    if s.local_intake:
+                        policy = {**PRIVATE_HEADERS, b"content-security-policy":
+                            PRIVATE_HEADERS[b"content-security-policy"].replace(b"media-src 'self';", b"media-src 'self' blob:;")}
+                    message["headers"].extend(policy.items())
             await send(message)
 
         async def deny(status, detail, extra=None):
@@ -131,7 +137,24 @@ class AccessBoundary:
                 if range_header and not _RANGE.fullmatch(range_header):
                     await deny(416, "unsupported byte range")
                     return
-            if method == "PUT":
+            if method == "PUT" and scope.get("path") == INTAKE_PATH:
+                if not private or not s.local_intake:
+                    await deny(404, "local intake disabled")
+                    return
+                if (_one(headers, b"content-type").strip().lower() != b"application/octet-stream"
+                        or _one(headers, b"content-encoding") or _one(headers, b"transfer-encoding")):
+                    await deny(415, "unencoded binary file required")
+                    return
+                length = _one(headers, b"content-length")
+                if not length or not length.isdigit() or len(length) > 10 or int(length) == 0:
+                    await deny(411, "valid file length required")
+                    return
+                if int(length) > MAX_SOURCE_BYTES:
+                    await deny(413, "file too large")
+                    return
+                # Do not consume or concatenate media here. The exact route
+                # streams and bounds actual bytes under its own exclusive lock.
+            elif method == "PUT":
                 if _one(headers, b"content-type").split(b";", 1)[0].strip().lower() != b"application/json":
                     await deny(415, "JSON required")
                     return

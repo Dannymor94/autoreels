@@ -253,7 +253,7 @@ async function main() {
         await page.goto(base + "/#/");
         await page.locator(".source-row").first().waitFor();
         await captureV2(page,width+"-projects-dark");
-        assert.equal(await page.getByRole("button", {name: /Задания/}).isDisabled(), false);
+        assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).getByRole("button",{name:/Задания|Тестовая очередь/}).count(),0);
         assert.equal(await page.getByRole("button", {name: "Настройки",exact:true}).isDisabled(), false);
         if (width === 390) {
           const theme=page.getByLabel("Тема оформления");
@@ -269,9 +269,9 @@ async function main() {
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
           await page.getByLabel("Поиск",{exact:true}).fill("");
           await page.getByRole("button",{name:"Фильтры",exact:true}).click();
-          await page.getByLabel("Фильтр проектов").selectOption("ready");
+          await page.getByLabel("Фильтр видео").selectOption("ready");
           await page.waitForFunction(()=>document.querySelectorAll(".source-row").length===1);
-          await page.getByLabel("Фильтр проектов").selectOption("all");
+          await page.getByLabel("Фильтр видео").selectOption("all");
           await page.getByRole("button",{name:"Компактный список",exact:true}).click();
           assert.equal(await page.locator(".project-list-compact").count(),1);
           await page.reload();await page.locator(".project-list-compact").waitFor();
@@ -282,37 +282,39 @@ async function main() {
           const wizardWrites=[];const observeWizard=req=>{if(!["GET","HEAD"].includes(req.method()))wizardWrites.push(req.url());};
           page.on("request",observeWizard);
           try{
-            await page.getByRole("button",{name:"Новый проект",exact:true}).click();
-            const wizard=page.getByRole("region",{name:"Создание проекта"});
-            assert.equal(await page.locator(".project-list").count(),0,"wizard is a dedicated view");
-            assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false,"mobile wizard has no global navigation");
+            await page.getByRole("button",{name:"Добавить видео",exact:true}).click();
+            const wizard=page.getByRole("region",{name:"Добавление видео"});
+            await wizard.waitFor();
+            assert.equal(await page.locator(".project-list").count(),0,"selection is a dedicated view");
+            assert.equal(await page.getByRole("navigation",{name:"Разделы приложения"}).isVisible(),false,"mobile file view has no global navigation");
+            await wizard.getByText("Пока доступен только просмотр файла. Обработка собственных видео ещё не подключена.",{exact:true}).waitFor();
             const choose=wizard.getByLabel("Выбрать видео",{exact:true});
-            const forward=wizard.getByRole("button",{name:"Продолжить",exact:true});
             await choose.setInputFiles({name:"broken.mp4",mimeType:"video/mp4",buffer:Buffer.from("not video")});
             await wizard.getByRole("alert").waitFor();
-            assert.equal(await forward.isDisabled(),true);
+            await wizard.getByText(/Сам файл не проверен/).waitFor();
             await choose.setInputFiles({name:"synthetic.mp4",mimeType:"video/mp4",buffer:fixture});
-            await wizard.getByText("Видео проверено: 32×48 · 00:01",{exact:true}).waitFor();
+            await wizard.getByText("Предпросмотр доступен: 32×48 · 00:01",{exact:true}).waitFor();
             await wizard.getByText("Заменить видео",{exact:true}).waitFor();
             await wizard.getByText(/^Выбрано: synthetic\.mp4/).waitFor();
             const preview=wizard.locator("video");
             assert.ok(await preview.evaluate(v=>v.src.startsWith("blob:")&&v.videoWidth===32&&v.videoHeight===48));
             await captureV2(page,"390-wizard-video");
-            await forward.click();
-            await wizard.getByRole("radio",{name:/Ручной монтаж/}).check();
-            await captureV2(page,"390-wizard-mode");
-            await wizard.getByRole("button",{name:"Продолжить",exact:true}).click();
-            await wizard.getByText("Локальный черновик",{exact:true}).waitFor();
-            for(const name of ["Mac / ПК","Доверенный сервер","Телефон"]){
-              const choice=wizard.getByRole("radio",{name:new RegExp(name)});
-              await choice.check();
-              await wizard.getByText("Нет подтверждённых исполнителей этого типа.",{exact:true}).waitFor();
-              assert.equal(await choice.isChecked(),true);
-              assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
-            }
-            await captureV2(page,"390-wizard-draft");
-            assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).isDisabled(),true);
-            await wizard.getByRole("button",{name:"Закрыть черновик",exact:true}).click();
+            assert.equal(await wizard.getByRole("button",{name:"Начать обработку",exact:true}).count(),0);
+            assert.equal(await wizard.getByRole("radio").count(),0);
+            await wizard.getByRole("button",{name:"Закрыть",exact:true}).click();
+            await page.locator(".source-row").first().waitFor();
+            // The editor uses exactly the same file view and returns to itself.
+            await page.getByRole("button",{name:"Редактор",exact:true}).click();
+            await page.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).waitFor();
+            await page.getByRole("button",{name:"Выйти из полноэкранного режима",exact:true}).click();
+            await page.getByRole("button",{name:"Добавить видео",exact:true}).click();
+            await page.waitForURL(/#\/add\/editor$/);
+            await wizard.getByText("Видео ещё не выбрано.",{exact:true}).waitFor();
+            await wizard.getByRole("button",{name:"Закрыть",exact:true}).click();
+            await page.waitForURL(/#\/editor$/);
+            await page.getByRole("button",{name:"К моим видео",exact:true}).click();
+            await page.locator(".source-row").first().waitFor();
+            await page.evaluate(()=>localStorage.removeItem("arl.mobileFocus"));
             assert.deepEqual(wizardWrites,[]);
           }finally{page.off("request",observeWizard);}
           }
@@ -953,7 +955,9 @@ async function main() {
           });
           console.log("PASS custom subtitle controls and decoded MP4 color");
 
-          await page.getByRole("button",{name:"Задания",exact:true}).click();
+          await page.getByRole("button",{name:"Настройки",exact:true}).click();
+          await page.getByText("Диагностика и тестирование",{exact:true}).click();
+          await page.getByRole("button",{name:"Тестовая очередь",exact:true}).click();
           await page.getByRole("button",{name:"Новое тестовое задание",exact:true}).click();
           await page.getByLabel("Тестовый исполнитель").selectOption("mobile");
           await page.getByRole("button",{name:"Создать тестовое задание",exact:true}).click();
@@ -1159,7 +1163,7 @@ async function main() {
           await captureV2(page,"390-settings");
           await layout(page,"390 render modes/settings");
           console.log("PASS read-only configured settings and typed override preview");
-          await page.getByRole("button",{name:"Проекты",exact:true}).click();
+          await page.getByRole("button",{name:"Мои видео",exact:true}).click();
           await page.locator(".source-row").first().waitFor();
           console.log("PASS explicit render mode, no fake ready target or launch");
         }
@@ -1172,7 +1176,7 @@ async function main() {
           await page.waitForFunction(()=>document.querySelector(".cut-preview-video")?.readyState>=1);
           await layout(page,"1440 editor");
           await captureV2(page,"1440-editor-workbench");
-          await page.getByRole("button",{name:"Проекты",exact:true}).click();
+          await page.getByRole("button",{name:"Мои видео",exact:true}).click();
           await page.locator(".source-row").first().waitFor();
         }
         assert.equal(await page.locator(".source-row").getByText("Не обработан", {exact: true}).count(), 1);
@@ -1266,7 +1270,7 @@ async function main() {
         assert.match(await page.locator(".review-video").getAttribute("src"), /variant=_gate%2Fvariant_b/);
         await page.goBack();
         await page.getByRole("button", {name: "Смотреть по порядку"}).waitFor();
-        await page.getByRole("button", {name: "Проекты", exact: true}).click();
+        await page.getByRole("button", {name: "Мои видео", exact: true}).click();
         await page.locator(".source-row").first().waitFor();
         assert.deepEqual(errors, []);
         console.log("PASS responsive project/overview/review/navigation " + width + "px");
@@ -1277,7 +1281,7 @@ async function main() {
       try {
         await mock(page, mode);
         await page.goto(base + "/#/");
-        await page.getByText(mode === "empty" ? "Источников нет" : /Ошибка:/).waitFor({timeout: 20000});
+        await page.getByText(mode === "empty" ? "Пока нет видео" : /Ошибка:/).waitFor({timeout: 20000});
         await layout(page, mode);
         console.log("PASS " + mode);
       } finally { await page.close(); }

@@ -38,7 +38,7 @@ def _ffmpeg_not_found_msg(ffmpeg: str) -> str:
     )
 
 
-def _probe_duration_sec(ffmpeg_bin: str, source: Path) -> float | None:
+def _probe_duration_sec(ffmpeg_bin: str, source: Path, *, restricted_mp4: bool = False) -> float | None:
     """Длительность источника через ffprobe (для процента бара). None — если не удалось
     (нет ffprobe/битый вывод): тогда показываем живой спиннер без %, а не падаем."""
     ffprobe = shutil.which("ffprobe")
@@ -48,11 +48,14 @@ def _probe_duration_sec(ffmpeg_bin: str, source: Path) -> float | None:
         ffprobe = str(cand) if cand.is_file() else None
     if ffprobe is None:
         return None
+    from autoreels.core.media_input import input_args
+    source_args = input_args(source, restricted_mp4=True) if restricted_mp4 else [str(source)]
     try:
         proc = subprocess.run(
             [ffprobe, "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+             "-of", "default=noprint_wrappers=1:nokey=1", *source_args],
             capture_output=True, text=True,
+            **({"timeout": 30} if restricted_mp4 else {}),
         )
         return float(proc.stdout.strip()) or None
     except (ValueError, OSError):
@@ -122,11 +125,13 @@ def build_extract_cmd(
     source: Path,
     out: Path,
     audio_cfg: AudioExtract,
+    *, restricted_mp4: bool = False,
 ) -> list[str]:
     """Собрать команду ffmpeg для извлечения аудио под Whisper. Чистая функция (без ФС)."""
+    from autoreels.core.media_input import input_args
     cmd = [
         str(ffmpeg), "-y", "-loglevel", "error",
-        "-i", str(source),
+        *input_args(source, restricted_mp4=restricted_mp4),
         "-vn",
         "-ac", str(audio_cfg.channels),
         "-ar", str(audio_cfg.sample_rate),
@@ -145,6 +150,7 @@ def extract_audio(
     *,
     ffmpeg: str = "ffmpeg",
     source_sha: str | None = None,
+    restricted_mp4: bool = False,
 ) -> Path:
     """Извлечь аудиодорожку из `source` в `cache_dir`/<sha256>.<format>.
 
@@ -173,8 +179,9 @@ def extract_audio(
         if cached_dur is not None and cached_dur > 0:
             return out
 
-    cmd = build_extract_cmd(ffmpeg_bin, source, out, audio_cfg)
-    duration = _probe_duration_sec(ffmpeg_bin, source)
+    opts = {"restricted_mp4": True} if restricted_mp4 else {}
+    cmd = build_extract_cmd(ffmpeg_bin, source, out, audio_cfg, **opts)
+    duration = _probe_duration_sec(ffmpeg_bin, source, **opts)
     returncode, stderr_text = _run_extract_with_progress(cmd, duration_sec=duration)
     if returncode != 0:
         out.unlink(missing_ok=True)
