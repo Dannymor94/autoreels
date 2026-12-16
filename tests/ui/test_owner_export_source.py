@@ -2,10 +2,10 @@ import hashlib
 import json
 from types import SimpleNamespace
 import pytest
-from autoreels.orchestrator import owner_export_source as e
-from autoreels.orchestrator import owner_resource_policy as policy
-from autoreels.orchestrator import owner_source_preflight as p
-from autoreels.orchestrator import owner_context as c
+from autoreels.orchestr import owner_export_source as e
+from autoreels.orchestr import owner_resource_policy as policy
+from autoreels.orchestr import owner_source_preflight as p
+from autoreels.orchestr import owner_context as c
 
 
 @pytest.fixture
